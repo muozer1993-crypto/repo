@@ -1639,6 +1639,7 @@ export function sendReminders(db: Database, now: Date = new Date()): number {
     .all(iso) as UserRow[];
 
   const claim = db.prepare('INSERT OR IGNORE INTO reminders_sent (user_id, day_key) VALUES (?, ?)');
+  const claimed = db.prepare('SELECT 1 FROM reminders_sent WHERE user_id = ? AND day_key = ?');
   // Where today's rows in the reader's live çelınclar came from. The reminder
   // is the one daily prompt to type something, and anything typed today means
   // they have been here. A row the phone wrote by itself (`DEVICE_SOURCES`: a
@@ -1703,6 +1704,10 @@ export function sendReminders(db: Database, now: Date = new Date()): number {
       continue;
     }
     if (hour < Number(user.reminder_hour)) continue;
+    // Already reminded today: the claim below would fail anyway, and their
+    // çelınclar were scored again on every pass until midnight. Only a claimed
+    // day is skipped; with nothing open nothing is claimed (below).
+    if (claimed.get(user.id, dayKey)) continue;
     const sources = (sourcesToday.all(user.id, dayKey) as { source: string }[]).map((row) => row.source);
     if (sources.some((source) => !isDeviceSource(source))) continue;
     // before the claim: a çelınc accepted later this evening still gets today's

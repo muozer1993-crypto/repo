@@ -420,6 +420,50 @@ describe('challenge lifecycle', () => {
     expect(sendReminders(db, app.now())).toBe(1);
   });
 
+  /** The SQL of every statement read with `.all()` while `fn` runs. */
+  function readsDuring(db: TestApp['db'], fn: () => void): string[] {
+    type All = (this: { source: string }, ...args: unknown[]) => unknown;
+    const proto = Object.getPrototypeOf(db.prepare('SELECT 1')) as { all: All };
+    const all = proto.all;
+    const read: string[] = [];
+    const spy = vi.spyOn(proto, 'all').mockImplementation(function (this: { source: string }, ...args: unknown[]) {
+      read.push(this.source);
+      return all.apply(this, args);
+    });
+    try {
+      fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return read;
+  }
+
+  it('reads nothing more for somebody already reminded today, on every pass until midnight', async () => {
+    harness = await makeApp({ now: '2026-01-05T17:30:00.000Z' }); // Monday 20:30 in Istanbul
+    const { app, db } = harness;
+    const ali = await registerUser(app, 'ali', { reminderHour: 20 });
+    const veli = await registerUser(app, 'veli', { reminderHour: 20 });
+    seedChallenge(app, {
+      creatorId: ali.me.id,
+      accepted: [ali.me.id, veli.me.id],
+      startsAt: '2026-01-05T08:00:00.000Z',
+      endsAt: '2026-01-09T08:00:00.000Z',
+      status: 'active',
+    });
+    expect(sendReminders(db, app.now())).toBe(2);
+
+    harness.advance(30_000);
+    let sent = -1;
+    const read = readsDuring(db, () => {
+      sent = sendReminders(db, app.now());
+    });
+    expect(sent).toBe(0);
+    // neither what they typed today nor their live çelınclar
+    expect(read.filter((sql) => /e\.source|p_timezone/.test(sql))).toEqual([]);
+    expect(listByType(db, ali.me.id, 'reminder')).toHaveLength(1);
+    expect(listByType(db, veli.me.id, 'reminder')).toHaveLength(1);
+  });
+
   it('does not spend the day\'s reminder on a disk that takes the claim and not the notification', async () => {
     harness = await makeApp({ now: '2026-01-05T17:30:00.000Z' }); // Monday 20:30 in Istanbul
     const { app, db } = harness;
