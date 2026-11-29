@@ -30,6 +30,28 @@ describe('ApiClient', () => {
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer abc');
   });
 
+  it("names this phone's push token to GET /me only when given one", async () => {
+    // the server says whose the account's push slot is only when it hears it
+    const spy = mockFetch(() => json({}));
+    const client = new ApiClient({ baseUrl: BASE, token: 'abc' });
+
+    await client.me({ pushToken: 'ExponentPushToken[bu-telefon]' });
+    expect(spy.mock.calls[0][0]).toBe(`${BASE}/me`);
+    const withToken = spy.mock.calls[0][1] as RequestInit;
+    expect(withToken.method).toBe('GET');
+    expect(withToken.headers).toEqual({
+      'X-Push-Token': 'ExponentPushToken[bu-telefon]',
+      Accept: 'application/json',
+      Authorization: 'Bearer abc',
+    });
+
+    await client.me();
+    expect((spy.mock.calls[1][1] as RequestInit).headers).toEqual({
+      Accept: 'application/json',
+      Authorization: 'Bearer abc',
+    });
+  });
+
   it('drops a trailing slash from the base url', async () => {
     const spy = mockFetch(() => json({}));
     await new ApiClient({ baseUrl: `${BASE}/` }).me();
