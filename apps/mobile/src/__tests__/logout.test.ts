@@ -136,6 +136,22 @@ describe("a logout's push clear the server did not hear", () => {
     await flushPendingPushClear();
     expect(await getJson(StorageKeys.pendingPushClear)).toBeNull();
   });
+
+  it("is kept over a reply that is not the server's: a sleeping PC's tunnel, a login page, a 5xx", async () => {
+    const entry = { serverUrl: 'https://eski.trycloudflare.com', sessionToken: 'tok', pushToken: TABLET };
+    await removeItem(StorageKeys.token);
+    const replies = [
+      () => new Response('<html>error code: 1033</html>', { status: 530 }),
+      () => new Response('<html>Giriş yap</html>', { status: 404 }),
+      () => new Response('{"error":{"code":"internal","message":"Sunucuda bir şeyler ters gitti."}}', { status: 500 }),
+    ];
+    for (const reply of replies) {
+      await setJson(StorageKeys.pendingPushClear, entry);
+      global.fetch = jest.fn(async () => reply()) as unknown as typeof fetch;
+      await flushPendingPushClear();
+      expect(await getJson(StorageKeys.pendingPushClear)).toEqual(entry);
+    }
+  });
 });
 
 describe('a 401 from the server', () => {
