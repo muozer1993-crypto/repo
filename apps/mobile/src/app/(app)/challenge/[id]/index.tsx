@@ -436,7 +436,8 @@ export default function ChallengeDetailScreen() {
               <Text variant="tiny" faint>
                 İkinci kişi kabul edince başlar, ama bitiş tarihi kaymaz. {waitingNote(type)} Kimse
                 kabul etmezse bitişte kendiliğinden iptal olur.
-                {isCreator ? ' İstersen aşağıdan şimdi iptal edebilirsin.' : ''}
+                {/* "İptal et" is only there for a creator still in it */}
+                {isCreator && isPlayer ? ' İstersen aşağıdan şimdi iptal edebilirsin.' : ''}
               </Text>
             </>
           ) : startedUnseen ? (

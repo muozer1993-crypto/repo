@@ -1028,7 +1028,8 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             starts with the second yes and the end does not move; a steps çelınc says the phones' days
                             already go in (all of them count), any other "Başlayana kadar giriş yapılamaz." (typing is
                             refused, and a screen-time average only counts from the day before the second yes); nobody
-                            in by the end → cancelled; the creator is pointed at "İptal et" below,
+                            in by the end → cancelled; the creator, while still `accepted`, is pointed at "İptal et"
+                            below,
                             `pending` past `startsAt` with two accepted (a detail from before the server's next pass: the
                             PC asleep, no signal) → "Bitmesine" with the end countdown and "Başlamış olmalı, sunucuya
                             ulaşınca burada da görünür." (L1 "Başlama saati geçti, çelınc başlamış olmalı. Sunucuya

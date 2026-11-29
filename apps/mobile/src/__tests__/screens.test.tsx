@@ -7282,10 +7282,10 @@ describe('saying no to a çelınc', () => {
   // their cancel, and the red button called off the others' race for them.
   it('gives "İptal et" to the creator only while they are still in it', async () => {
     searchParams.id = 'c-1';
-    const created = (mine: 'accepted' | 'left') => {
+    const created = (mine: 'accepted' | 'left', startsIn = 86_400_000) => {
       const detail = challengeDetail();
       const me = { ...detail.me, status: mine };
-      const startsAt = new Date(Date.now() + 86_400_000).toISOString();
+      const startsAt = new Date(Date.now() + startsIn).toISOString();
       return { ...detail, challenge: { ...detail.challenge, status: 'pending' as const, startsAt }, participants: [me], me };
     };
     api.challenge = jest.fn(async () => created('accepted'));
@@ -7298,6 +7298,15 @@ describe('saying no to a çelınc', () => {
     const walkedOut = renderScreen(<ChallengeScreen />);
     await settle();
     expect(rendered(walkedOut)).not.toContain('İPTAL ET');
+
+    // past its start it waits for a second yes, and the hero must not point
+    // the one who left at a button that is not there
+    api.challenge = jest.fn(async () => created('left', -3_600_000));
+    const stalled = renderScreen(<ChallengeScreen />);
+    await settle();
+    expect(rendered(stalled)).toMatch(/KABUL BEKLENİYOR/);
+    expect(rendered(stalled)).not.toContain('iptal edebilirsin');
+    expect(rendered(stalled)).not.toContain('İPTAL ET');
   });
 
   it('lets a declined invite back in with "Katıl"', async () => {
