@@ -327,18 +327,24 @@ export function checkinDaysShort(
  * stops counting (`scoredDays`). One that server finished keeps every day
  * (`scored_whole_window`, migration 020): its stored results were counted on
  * them, and its `days` and `myDays` must say the same.
+ *
+ * `bar` is the part that is the same in every zone (`scoringBar`): a caller
+ * reading many players' windows of one çelınc works it out once and passes it.
  */
-export function scoringWindow(db: Database, challenge: ChallengeRow, tz: string): string[] {
+export function scoringWindow(
+  db: Database,
+  challenge: ChallengeRow,
+  tz: string,
+  bar: ScoringBar | null = scoringBar(db, challenge),
+): string[] {
   const window = challengeWindow(challenge, tz);
+  if (!bar) return window;
   const type = typeForChallenge(challenge);
-  if (!SCORED_PER_DAY.includes(type.metricType) || challenge.scored_whole_window === 1) return window;
   const zone = readableZone(tz);
-  const creatorTz = creatorTimezone(db, challenge);
+  const { creatorTz, creatorDays, days } = bar;
   const creatorZone = readableZone(creatorTz) === zone;
 
   if (type.metricType === 'checkin_deadline') {
-    const creatorDays = checkinPlayableDays(challenge, type, creatorTz).length;
-    const days = Math.min(creatorDays, fewestCheckinDays(db, challenge, type));
     // the creator's own zone has the creator's days, unless a player has fewer
     if (creatorZone && days === creatorDays) return window;
     const slot = checkinSlot(challenge, type, zone);
@@ -361,7 +367,6 @@ export function scoringWindow(db: Database, challenge: ChallengeRow, tz: string)
 
   // the creator's own zone has the creator's days, whatever the metric
   if (creatorZone) return window;
-  const days = challengeWindow(challenge, creatorTz).length;
   if (days === 0 || window.length <= days) return window;
 
   const start = Date.parse(challenge.starts_at);
@@ -373,6 +378,38 @@ export function scoringWindow(db: Database, challenge: ChallengeRow, tz: string)
     return trimEnds(window, days, (key) => (key === lastKey ? -DAY_MS : covered(key)));
   }
   return trimEnds(window, days, covered);
+}
+
+/**
+ * What `scoringWindow` holds every zone of one çelınc to: the creator's zone,
+ * the creator's number of days (their check-in days on a check-in çelınc,
+ * `checkinPlayableDays`, else their day keys) and the most days anybody is
+ * scored on, which a check-in çelınc lowers to `fewestCheckinDays`. Null on a
+ * metric not scored per day, and on one an older server finished.
+ */
+export interface ScoringBar {
+  creatorTz: string;
+  creatorDays: number;
+  days: number;
+}
+
+/**
+ * Works out `ScoringBar` for one çelınc. It is the same for every player, and
+ * on a check-in çelınc it reads every joined player's days, so worked out per
+ * player it cost a standings read the players squared times the days: a pass
+ * over the players (`rankAccepted`, `scoredOnly`, `sendReminders`) works it out
+ * once. Only for that pass: a yes, a leave or a pinned zone changes it.
+ */
+export function scoringBar(db: Database, challenge: ChallengeRow): ScoringBar | null {
+  const type = typeForChallenge(challenge);
+  if (!SCORED_PER_DAY.includes(type.metricType) || challenge.scored_whole_window === 1) return null;
+  const creatorTz = creatorTimezone(db, challenge);
+  if (type.metricType !== 'checkin_deadline') {
+    const creatorDays = challengeWindow(challenge, creatorTz).length;
+    return { creatorTz, creatorDays, days: creatorDays };
+  }
+  const creatorDays = checkinPlayableDays(challenge, type, creatorTz).length;
+  return { creatorTz, creatorDays, days: Math.min(creatorDays, fewestCheckinDays(db, challenge, type)) };
 }
 
 /**
@@ -503,9 +540,10 @@ function scoredDays(
   challenge: ChallengeRow,
   tz: string,
   entries: ScoreInput['entries'],
+  bar: ScoringBar | null,
 ): { window: string[]; entries: ScoreInput['entries'] } {
   const full = challengeWindow(challenge, tz);
-  const window = scoringWindow(db, challenge, tz);
+  const window = scoringWindow(db, challenge, tz, bar);
   if (window.length === full.length) return { window, entries };
   const dropped = new Set(full.filter((key) => !window.includes(key)));
   return { window, entries: entries.filter((entry) => !dropped.has(entry.dayKey)) };
@@ -519,7 +557,12 @@ function scoredDays(
  * refused, and one filed before the update starts no clock, holds no result
  * and throws nothing out (`disputeDeadlines`, `disputedEntries`).
  */
-export function unscoredEntry(db: Database, challenge: ChallengeRow, entry: Pick<EntryRow, 'user_id' | 'day_key'>): boolean {
+export function unscoredEntry(
+  db: Database,
+  challenge: ChallengeRow,
+  entry: Pick<EntryRow, 'user_id' | 'day_key'>,
+  bar: ScoringBar | null = scoringBar(db, challenge),
+): boolean {
   const participant = db
     .prepare('SELECT timezone FROM challenge_participants WHERE challenge_id = ? AND user_id = ?')
     .get(challenge.id, entry.user_id) as { timezone: string | null } | undefined;
@@ -527,7 +570,7 @@ export function unscoredEntry(db: Database, challenge: ChallengeRow, entry: Pick
     | { timezone: string | null }
     | undefined;
   const tz = participantTimezone(participant, user);
-  return challengeWindow(challenge, tz).includes(entry.day_key) && !scoringWindow(db, challenge, tz).includes(entry.day_key);
+  return challengeWindow(challenge, tz).includes(entry.day_key) && !scoringWindow(db, challenge, tz, bar).includes(entry.day_key);
 }
 
 /**
@@ -566,12 +609,13 @@ function rankAccepted(
   const trims = SCORED_PER_DAY.includes(type.metricType);
   const days = new Map<string, number>();
   const playable = perUserWindow ? playableFrom(db, challenge) : 0;
+  const bar = trims ? scoringBar(db, challenge) : null;
 
   const inputs: ScoreInput[] = accepted.map((participant) => {
     const tz = participantTimezone(participant, users.get(participant.user_id));
     let entries = entriesByUser.get(participant.user_id) ?? [];
     let window: string[] = [];
-    if (trims) ({ window, entries } = scoredDays(db, challenge, tz, entries));
+    if (trims) ({ window, entries } = scoredDays(db, challenge, tz, entries, bar));
     if (perUserWindow) {
       const floor = lateJoinFloor(participant, challenge, tz, playable);
       if (floor) {
@@ -650,35 +694,50 @@ function lastPhoneSyncs(db: Database, challenge: ChallengeRow, type: ChallengeTy
  * declined / left participants are appended with `rank: 0` (unranked) so the app
  * can still show them. A finished challenge reports the scores stored at
  * finalization time, so results never drift.
+ *
+ * When every accepted player's score, rank and days are stored, a finished
+ * challenge is not scored again at all: the home list asks for every çelınc
+ * its reader ever played once a minute, and re-scored each one to throw the
+ * scores away. One finished before `final_days` (migration 021) is.
  */
 export function computeStandings(db: Database, challenge: ChallengeRow, now: Date = new Date()): ParticipantView[] {
   const type = typeForChallenge(challenge);
   const participants = participantRows(db, challenge.id);
   const users = userMap(db, participants.map((p) => p.user_id));
-
-  const entries = db
-    .prepare('SELECT * FROM entries WHERE challenge_id = ?')
-    .all(challenge.id) as EntryRow[];
+  const accepted = participants.filter((p) => p.status === 'accepted');
+  const finished = challenge.status === 'finished';
+  const stored = finished && accepted.every((p) => p.final_rank !== null && p.final_days !== null);
 
   const byUser = new Map<string, ScoreInput['entries']>();
   const lastEntryAt = new Map<string, string>();
   /** the newest number each player typed here, as opposed to one their phone sent */
   const lastTypedAt = new Map<string, string>();
-  for (const entry of entries) {
-    const list = byUser.get(entry.user_id) ?? [];
-    list.push({ dayKey: entry.day_key, value: Number(entry.value), status: entry.status as ScoreInput['entries'][number]['status'] });
-    byUser.set(entry.user_id, list);
-    const previous = lastEntryAt.get(entry.user_id);
-    if (!previous || entry.created_at > previous) lastEntryAt.set(entry.user_id, entry.created_at);
-    if (!isDeviceSource(entry.source)) {
-      const typed = lastTypedAt.get(entry.user_id);
-      if (!typed || entry.updated_at > typed) lastTypedAt.set(entry.user_id, entry.updated_at);
+  if (stored) {
+    // nothing reports a phone's last word once it finished (`lastPhoneSyncs`)
+    const latest = db
+      .prepare('SELECT user_id, MAX(created_at) AS at FROM entries WHERE challenge_id = ? GROUP BY user_id')
+      .all(challenge.id) as { user_id: string; at: string }[];
+    for (const row of latest) lastEntryAt.set(row.user_id, row.at);
+  } else {
+    const entries = db
+      .prepare('SELECT * FROM entries WHERE challenge_id = ?')
+      .all(challenge.id) as EntryRow[];
+    for (const entry of entries) {
+      const list = byUser.get(entry.user_id) ?? [];
+      list.push({ dayKey: entry.day_key, value: Number(entry.value), status: entry.status as ScoreInput['entries'][number]['status'] });
+      byUser.set(entry.user_id, list);
+      const previous = lastEntryAt.get(entry.user_id);
+      if (!previous || entry.created_at > previous) lastEntryAt.set(entry.user_id, entry.created_at);
+      if (!isDeviceSource(entry.source)) {
+        const typed = lastTypedAt.get(entry.user_id);
+        if (!typed || entry.updated_at > typed) lastTypedAt.set(entry.user_id, entry.updated_at);
+      }
     }
   }
 
-  const accepted = participants.filter((p) => p.status === 'accepted');
-  const { ranking, days } = rankAccepted(db, challenge, type, accepted, users, byUser, now);
-  const byUserResult = new Map(ranking.results.map((r) => [r.userId, r]));
+  const scored = stored ? null : rankAccepted(db, challenge, type, accepted, users, byUser, now);
+  const days = scored?.days ?? new Map(accepted.map((p) => [p.user_id, Number(p.final_days)]));
+  const byUserResult = new Map(scored?.ranking.results.map((r) => [r.userId, r]));
   const syncs = lastPhoneSyncs(db, challenge, type, accepted.map((p) => p.user_id));
   // A number typed after the phone's last word is the newest one here: the
   // player types now, and "telefonu sustu, sayı bayat" would sit under a number
@@ -689,7 +748,6 @@ export function computeStandings(db: Database, challenge: ChallengeRow, now: Dat
     return sync !== undefined && (typed === undefined || sync > typed) ? sync : null;
   };
 
-  const finished = challenge.status === 'finished';
   const views: ParticipantView[] = [];
   // a row with nobody in `invited_by` is the wizard's or a rematch's, and the creator's own has nobody
   const invitedBy = (participant: ParticipantRow): string | null =>
@@ -1245,7 +1303,7 @@ export function finalizeChallenge(db: Database, challenge: ChallengeRow, now: Da
     byUser.set(entry.user_id, list);
   }
 
-  const { ranking } = rankAccepted(db, challenge, type, accepted, users, byUser, now);
+  const { ranking, days } = rankAccepted(db, challenge, type, accepted, users, byUser, now);
 
   const winnerId = ranking.winnerId;
   const isTie = ranking.isTie;
@@ -1264,12 +1322,18 @@ export function finalizeChallenge(db: Database, challenge: ChallengeRow, now: Da
   const leaders = leaderUsers.map((leader) => leader.display_name);
   const leaderScore = scoreLabel(type, ranking.results[0]?.score ?? 0);
 
+  // The days are stored for every later read (`computeStandings`), which counts
+  // a finished çelınc's whole window. Not when the dev route finishes one before
+  // its end: a screen-time player was just scored on the days over by then
+  // (`rankAccepted`), and a read goes on working its days out as before.
+  const daysFinal = now.getTime() >= Date.parse(challenge.ends_at);
   const run = db.transaction(() => {
     const updateParticipant = db.prepare(
-      'UPDATE challenge_participants SET final_score = ?, final_rank = ? WHERE challenge_id = ? AND user_id = ?',
+      'UPDATE challenge_participants SET final_score = ?, final_rank = ?, final_days = ? WHERE challenge_id = ? AND user_id = ?',
     );
     for (const result of ranking.results) {
-      updateParticipant.run(result.score, result.rank, challenge.id, result.userId);
+      const finalDays = daysFinal ? (days.get(result.userId) ?? null) : null;
+      updateParticipant.run(result.score, result.rank, finalDays, challenge.id, result.userId);
     }
     db.prepare(
       "UPDATE challenges SET status = 'finished', finalized_at = ?, winner_id = ?, is_tie = ? WHERE id = ?",
@@ -1672,6 +1736,12 @@ export function sendReminders(db: Database, now: Date = new Date()): number {
   const filledToday = db.prepare(
     `SELECT 1 FROM entries WHERE challenge_id = ? AND user_id = ? AND day_key = ? AND status <> 'rejected' LIMIT 1`,
   );
+  // each çelınc's `scoringBar` once in this pass, not once for each of its players
+  const bars = new Map<string, ScoringBar | null>();
+  const barOf = (challenge: ChallengeRow): ScoringBar | null => {
+    if (!bars.has(challenge.id)) bars.set(challenge.id, scoringBar(db, challenge));
+    return bars.get(challenge.id) ?? null;
+  };
   const stillToPlay = (user: UserRow): ChallengeRow[] =>
     (live.all(iso, user.id) as (ChallengeRow & { p_timezone: string | null })[]).filter((challenge) => {
       const type = typeForChallenge(challenge);
@@ -1680,7 +1750,7 @@ export function sendReminders(db: Database, now: Date = new Date()): number {
         const today = todayKey(tz, now);
         if (type.deviceMetric && filledToday.get(challenge.id, user.id, today)) return false;
         if (!SCORED_PER_DAY.includes(type.metricType)) return true;
-        if (!scoringWindow(db, challenge, tz).includes(today)) return false;
+        if (!scoringWindow(db, challenge, tz, barOf(challenge)).includes(today)) return false;
         if (type.metricType !== 'checkin_deadline') return true;
         // a day the çelınc gives no slot (it ends before the evening opens)
         if (!(checkinSlot(challenge, type, readableZone(tz))(today).cover > 0)) return false;

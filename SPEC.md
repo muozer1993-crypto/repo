@@ -378,10 +378,12 @@ challenges(id TEXT PK, creator_id TEXT, type_key TEXT, metric_type TEXT, directi
   -- scored_whole_window: 1 on a çelınc already `finished` when migration 020 ran: an older server scored it on every day
   -- of each player's `dayKeysBetween`, and `scoringWindow` keeps those days for it (2.3)
 challenge_participants(challenge_id TEXT, user_id TEXT, status TEXT, invited_at TEXT, joined_at TEXT,
-      final_score REAL, final_rank INTEGER, invited_by TEXT, days_checked INTEGER DEFAULT 1, PRIMARY KEY(challenge_id, user_id))
+      final_score REAL, final_rank INTEGER, invited_by TEXT, days_checked INTEGER DEFAULT 1, final_days INTEGER,
+      PRIMARY KEY(challenge_id, user_id))
   -- invited_by: the player whose /invite brought them in (migration 015); NULL means the creator
   -- days_checked: 0 on an invite into a check-in çelınc an older server sent without checking the invitee's
   -- check-in days (migration 019 marks every one still waiting in a pending or active çelınc), 1 otherwise
+  -- final_days: the player's `days` written with final_score/rank (migration 021); NULL on a row finished before it
 entries(id TEXT PK, challenge_id TEXT, user_id TEXT, day_key TEXT, value REAL, source TEXT, note TEXT, proof_url TEXT,
       status TEXT DEFAULT 'ok', client_time TEXT, session_id TEXT, created_at TEXT, updated_at TEXT, answer_by TEXT,
       answer_from TEXT)
@@ -662,8 +664,9 @@ After every write: recompute standings (in memory via shared `rankParticipants`)
    filed; an itiraz filed in the hour or that half hour holds the result only by the next rule. Whatever the type, it also waits while
    one of its entries is inside a dispute answer window (1b): the owner was promised those hours even when the dispute came a minute before the
    end, so it stays `active` (the same wait) until a photo (2.2) or the window running out; the app says it is
-   waiting for proof. Finalize: accepted participants with `rankParticipants`; write final_score/rank,
-   winner_id/is_tie, `finished`, `finalized_at`; notifications: winner → `challenge_finished` with data
+   waiting for proof. Finalize: accepted participants with `rankParticipants`; write final_score/rank/days (a finished
+   çelınc whose accepted players all have the three is read from them, never scored again), winner_id/is_tie,
+   `finished`, `finalized_at`; notifications: winner → `challenge_finished` with data
    `{ role: 'winner' }`, losers → `{ role: 'loser', winnerId }` ("… bitti. Kazanan Ali (10 bardak), senin skorun 4
    bardak."; never naming a winner the loser has a block with, either way: "… bitti, senin skorun 4 bardak.", nor
    opening with the `challenge_finished_lost` sentence then: its "Rövanş isteyebilirsin." / "Kazanan ağzını açarsa

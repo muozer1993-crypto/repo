@@ -194,6 +194,7 @@ describe('migrations', () => {
       '018_read_answered_requests',
       '019_unchecked_invites',
       '020_whole_window_results',
+      '021_participant_final_days',
     ]);
     // the first start of the new version writes the pause from here
     expect(readLastBeat(db)?.toISOString()).toBe('2026-11-16T20:19:00.000Z');
@@ -212,6 +213,8 @@ describe('migrations', () => {
       { id: 'done', scored_whole_window: 1 },
       { id: 'steps', scored_whole_window: 0 },
     ]);
+    // no row has stored days yet: a çelınc finished before is scored as before
+    expect(db.prepare('SELECT COUNT(final_days) AS n FROM challenge_participants').get()).toEqual({ n: 0 });
 
     // one at 016 that already beats keeps its own beat, even behind a later request
     writeLastBeat(db, new Date('2026-11-16T21:00:00.000Z'));

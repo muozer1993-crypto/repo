@@ -154,6 +154,8 @@ export interface ParticipantRow {
   joined_at: string | null;
   final_score: number | null;
   final_rank: number | null;
+  /** The `days` stored with them at finalization (migration 021); NULL on a row finished before it. */
+  final_days: number | null;
   /** Timezone pinned when the user joined; NULL for rows predating the column. */
   timezone: string | null;
   /** The player whose invite brought them in (migration 015); NULL means the creator. */

@@ -4,9 +4,17 @@
  * Everything runs against an in-memory database with an injected clock
  * (`makeApp`), so "now" is exact and no test depends on wall-clock timing.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS, TAUNTS, addDays, todayKey, DEFAULT_TIMEZONE, type ChallengeDetail, type ChallengeResults, type ChallengeSummary, type LeaderboardEntry, type Challenge } from '@koydum/shared';
-import { invitableFor, runSchedulerOnce, sendNudges, sendReminders } from '../src/services/challenges.js';
+import {
+  computeStandings,
+  getChallengeRow,
+  invitableFor,
+  runSchedulerOnce,
+  sendNudges,
+  sendReminders,
+} from '../src/services/challenges.js';
+import { disputedEntries } from '../src/services/entries.js';
 import { listByType } from '../src/services/notifications.js';
 import { authed, befriend, makeApp, registerUser, type RegisteredUser, type TestApp } from './helpers.js';
 
@@ -3824,6 +3832,228 @@ describe('GET /leaderboard', () => {
     // talking is not scoring: the taunt count is no longer part of the board
     expect(board[0]).not.toHaveProperty('tauntsSent');
     expect(board.some((e) => e.user.id === outsider.me.id)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What one read works out
+// ---------------------------------------------------------------------------
+
+describe('what one read works out', () => {
+  /** How many times a statement whose SQL matches `pattern` is read with `.all()` while `fn` runs. */
+  async function reads(h: TestApp, pattern: RegExp, fn: () => unknown): Promise<number> {
+    type All = (this: { source: string }, ...args: unknown[]) => unknown;
+    const proto = Object.getPrototypeOf(h.db.prepare('SELECT 1')) as { all: All };
+    const all = proto.all;
+    let count = 0;
+    const spy = vi.spyOn(proto, 'all').mockImplementation(function (this: { source: string }, ...args: unknown[]) {
+      if (pattern.test(this.source)) count += 1;
+      return all.apply(this, args);
+    });
+    try {
+      await fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return count;
+  }
+
+  /** `participantRows`: once for the standings, and once per `scoringBar` on a check-in çelınc */
+  const PLAYERS = /FROM challenge_participants WHERE challenge_id = \? ORDER BY invited_at/;
+  /** every entry of the çelınc, which only scoring it reads */
+  const ENTRIES = /^SELECT \* FROM entries WHERE challenge_id = \?$/;
+
+  function get(h: TestApp, user: RegisteredUser, url: string) {
+    return authed(h.app, user.token)({ method: 'GET', url });
+  }
+
+  /** Everything every reader is answered about one çelınc, byte for byte. */
+  async function everything(h: TestApp, readers: RegisteredUser[], challengeId: string): Promise<string[]> {
+    const bodies: string[] = [];
+    for (const reader of readers) {
+      for (const url of ['/challenges', `/challenges/${challengeId}`, `/challenges/${challengeId}/results`]) {
+        const response = await get(h, reader, url);
+        bodies.push(`${reader.me.username} ${url} ${response.statusCode} ${response.body}`);
+      }
+    }
+    return bodies;
+  }
+
+  /** The standings every reader is shown of one çelınc: on the list, the detail and the results. */
+  async function standingsOf(h: TestApp, readers: RegisteredUser[], challengeId: string): Promise<unknown[]> {
+    const shown: unknown[] = [];
+    for (const reader of readers) {
+      const list = (await get(h, reader, '/challenges')).json<ChallengeSummary[]>();
+      shown.push(list.find((summary) => summary.challenge.id === challengeId)?.participants ?? null);
+      shown.push((await get(h, reader, `/challenges/${challengeId}`)).json<ChallengeDetail>().participants);
+      shown.push((await get(h, reader, `/challenges/${challengeId}/results`)).json<ChallengeResults>().standings);
+    }
+    return shown;
+  }
+
+  function table(detail: ChallengeDetail) {
+    return detail.participants.map((p) => [p.user.displayName, p.status, p.score, p.days, p.rank]);
+  }
+
+  // Ali's seven-day erken_yat from 12:50 in Istanbul. Leyla plays from London,
+  // Sam from Sydney, and an older server let Mert in from New York with six
+  // evenings, so everybody is scored on six (`fewestCheckinDays`). Can taps
+  // twice and leaves; he still counts for that six.
+  it('scores a check-in çelınc across zones as before while working its days out once, and reads it back once finished', async () => {
+    harness = await makeApp({ now: '2026-11-10T09:50:00.000Z' });
+    const h = harness;
+    const ali = await registerUser(h.app, 'ali', { displayName: 'Ali' });
+    const leyla = await registerUser(h.app, 'leyla', { displayName: 'Leyla', timezone: 'Europe/London' });
+    const sam = await registerUser(h.app, 'sam', { displayName: 'Sam', timezone: 'Australia/Sydney' });
+    const can = await registerUser(h.app, 'can', { displayName: 'Can' });
+    const mert = await registerUser(h.app, 'mert', { displayName: 'Mert', timezone: 'America/New_York' });
+    for (const friend of [leyla, sam, can]) befriend(h.app, ali.me.id, friend.me.id);
+    const created = await createChallenge(h, ali, {
+      typeKey: 'erken_yat',
+      deadlineTime: '23:00',
+      participantIds: [leyla.me.id, sam.me.id, can.me.id],
+      endsAt: '2026-11-16T20:59:59.999Z',
+    });
+    expect(created.statusCode).toBe(201);
+    const challengeId = created.json<Challenge>().id;
+    for (const friend of [leyla, sam, can]) {
+      expect((await authed(h.app, friend.token)({ method: 'POST', url: `/challenges/${challengeId}/accept` })).statusCode).toBe(200);
+    }
+    h.db
+      .prepare(
+        `INSERT INTO challenge_participants (challenge_id, user_id, status, invited_at, joined_at, final_score, final_rank, timezone)
+         VALUES (?, ?, 'accepted', ?, ?, NULL, NULL, 'America/New_York')`,
+      )
+      .run(challengeId, mert.me.id, iso(h), iso(h));
+
+    // 21:00 where each lives: Ali and Leyla on all six evenings, Sam on five,
+    // Mert on four, Can on the first two before he leaves
+    const taps: [string, RegisteredUser, string][] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const day = addDays('2026-11-10', i);
+      taps.push([`${day}T18:00:00.000Z`, ali, day]);
+      taps.push([`${day}T21:00:00.000Z`, leyla, day]);
+      if (i !== 2) taps.push([`${addDays(day, 1)}T10:00:00.000Z`, sam, addDays(day, 1)]);
+      if (i < 4) taps.push([`${addDays(day, 1)}T02:00:00.000Z`, mert, day]);
+      if (i < 2) taps.push([`${day}T18:30:00.000Z`, can, day]);
+    }
+    taps.sort((a, b) => a[0].localeCompare(b[0]));
+    const tapped = new Map<string, string>();
+    const tapUntil = async (until: string) => {
+      while (taps.length > 0 && taps[0]![0] < until) {
+        const [at, user, day] = taps.shift()!;
+        h.setNow(at);
+        const response = await postEntry(h, user, challengeId, { dayKey: day, value: 1, source: 'checkin', clientTime: iso(h) });
+        expect(response.statusCode).toBe(201);
+        tapped.set(`${user.me.username} ${day}`, response.json<{ entry: { id: string } }>().entry.id);
+        if (user === can && day === '2026-11-11') {
+          expect((await authed(h.app, can.token)({ method: 'POST', url: `/challenges/${challengeId}/leave` })).statusCode).toBe(200);
+        }
+      }
+    };
+
+    // Friday noon: two lone itirazlar from Sam on Mert's evenings
+    await tapUntil('2026-11-13T09:00:00.000Z');
+    h.setNow('2026-11-13T09:00:00.000Z');
+    for (const day of ['2026-11-10', '2026-11-11']) {
+      const disputed = await authed(h.app, sam.token)({
+        method: 'POST',
+        url: `/challenges/${challengeId}/entries/${tapped.get(`mert ${day}`)}/dispute`,
+        payload: { reason: 'Uyuyordu' },
+      });
+      expect(disputed.statusCode).toBe(201);
+    }
+    const running = getChallengeRow(h.db, challengeId)!;
+    // the days everybody is scored on are worked out once, not once a player or a disputed row
+    expect(await reads(h, PLAYERS, () => computeStandings(h.db, running, h.now()))).toBe(2);
+    expect(await reads(h, PLAYERS, () => disputedEntries(h.db, challengeId))).toBe(1);
+    expect(disputedEntries(h.db, challengeId).map((row) => row.id)).toEqual([
+      tapped.get('mert 2026-11-10'),
+      tapped.get('mert 2026-11-11'),
+    ]);
+    const detail = async (user: RegisteredUser) => (await get(h, user, `/challenges/${challengeId}`)).json<ChallengeDetail>();
+    // and the standings are what they always were
+    expect(table(await detail(ali))).toEqual([
+      ['Ali', 'accepted', 3, 3, 1],
+      ['Leyla', 'accepted', 3, 3, 1],
+      ['Mert', 'accepted', 3, 3, 1],
+      ['Sam', 'accepted', 2, 2, 4],
+      ['Can', 'left', 0, 0, 0],
+    ]);
+    expect((await detail(ali)).myDays).toEqual({ first: '2026-11-10', last: '2026-11-15' });
+    expect((await detail(leyla)).myDays).toEqual({ first: '2026-11-10', last: '2026-11-15' });
+    expect((await detail(sam)).myDays).toEqual({ first: '2026-11-11', last: '2026-11-16' });
+    expect((await detail(mert)).myDays).toEqual({ first: '2026-11-10', last: '2026-11-15' });
+    expect((await detail(can)).myDays).toEqual({ first: '2026-11-10', last: '2026-11-15' });
+
+    await tapUntil('2026-11-17T00:00:00.000Z');
+    h.setNow('2026-11-16T22:00:00.000Z');
+    runSchedulerOnce(h.db, h.now());
+    const outcome = h.db.prepare('SELECT status, winner_id, is_tie FROM challenges WHERE id = ?').get(challengeId);
+    expect(outcome).toEqual({ status: 'finished', winner_id: null, is_tie: 1 });
+    const stored = h.db
+      .prepare('SELECT user_id, final_score, final_rank, final_days FROM challenge_participants WHERE challenge_id = ? ORDER BY rowid')
+      .all(challengeId) as { user_id: string; final_score: number | null; final_rank: number | null; final_days: number | null }[];
+    // Ali, Leyla, Sam, Can (who left) and Mert
+    expect(stored.map((row) => [row.final_score, row.final_rank, row.final_days])).toEqual([
+      [6, 1, 6],
+      [6, 1, 6],
+      [5, 3, 5],
+      [null, null, null],
+      [4, 4, 4],
+    ]);
+
+    // Finished, it is read from what was stored, not scored again on every poll,
+    // and answers byte for byte what scoring it answers (a row finished before
+    // `final_days` still is)
+    const readers = [ali, leyla, sam, can, mert];
+    const answered = await everything(h, readers, challengeId);
+    expect(await reads(h, ENTRIES, () => get(h, ali, '/challenges'))).toBe(0);
+    expect(await reads(h, ENTRIES, () => get(h, ali, `/challenges/${challengeId}`))).toBe(0);
+    h.db.prepare('UPDATE challenge_participants SET final_days = NULL WHERE challenge_id = ?').run(challengeId);
+    expect(await reads(h, ENTRIES, () => get(h, ali, '/challenges'))).toBe(1);
+    expect(await everything(h, readers, challengeId)).toEqual(answered);
+    const restore = h.db.prepare('UPDATE challenge_participants SET final_days = ? WHERE challenge_id = ? AND user_id = ?');
+    for (const row of stored) restore.run(row.final_days, challengeId, row.user_id);
+
+    // and nothing that happens to a row afterwards moves its days
+    const shown = await standingsOf(h, readers, challengeId);
+    h.db.prepare("UPDATE entries SET status = 'rejected' WHERE id = ?").run(tapped.get('leyla 2026-11-15'));
+    expect(await standingsOf(h, readers, challengeId)).toEqual(shown);
+    h.db.prepare('UPDATE challenge_participants SET final_days = NULL WHERE challenge_id = ?').run(challengeId);
+    expect(table(await detail(ali))[1]).toEqual(['Leyla', 'accepted', 6, 5, 1]);
+  });
+
+  it('stores no days for a screen-time çelınc the dev route finishes before its end, and shows them as before', async () => {
+    harness = await makeApp({ now: NOW });
+    const h = harness;
+    const ali = await registerUser(h.app, 'ali', { displayName: 'Ali' });
+    const veli = await registerUser(h.app, 'veli', { displayName: 'Veli' });
+    befriend(h.app, ali.me.id, veli.me.id);
+    const created = await createChallenge(h, ali, {
+      typeKey: 'ekran_suresi_beyani',
+      endsAt: '2026-01-07T20:59:59.999Z',
+      participantIds: [veli.me.id],
+    });
+    const id = created.json<Challenge>().id;
+    await authed(h.app, veli.token)({ method: 'POST', url: `/challenges/${id}/accept` });
+    for (const [i, user] of [[0, ali], [0, veli], [1, ali]] as const) {
+      h.setNow(new Date(Date.parse(NOW) + i * 24 * 60 * 60 * 1000));
+      const payload = { dayKey: today(h), value: 60, source: 'manual', proofUrl: '/uploads/ekran.jpg', clientTime: iso(h) };
+      expect((await postEntry(h, user, id, payload)).statusCode).toBe(201);
+    }
+
+    // Tuesday noon: Ali was just scored on Monday alone, but a finished read counts Tuesday too
+    expect((await h.app.inject({ method: 'POST', url: `/dev/finalize/${id}` })).statusCode).toBe(200);
+    expect(h.db.prepare('SELECT final_days FROM challenge_participants WHERE challenge_id = ? ORDER BY rowid').all(id)).toEqual([
+      { final_days: null },
+      { final_days: null },
+    ]);
+    const detail = (await get(h, ali, `/challenges/${id}`)).json<ChallengeDetail>();
+    expect(detail.participants.map((p) => [p.user.displayName, p.days])).toEqual([
+      ['Ali', 2],
+      ['Veli', 1],
+    ]);
   });
 });
 

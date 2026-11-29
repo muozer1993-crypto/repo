@@ -464,6 +464,35 @@ describe('challenge lifecycle', () => {
     expect(listByType(db, veli.me.id, 'reminder')).toHaveLength(1);
   });
 
+  it("works a check-in çelınc's days out once in a reminder pass, not once for each player it reminds", async () => {
+    harness = await makeApp({ now: '2026-01-05T17:30:00.000Z' }); // Monday 20:30 in Istanbul, the 23:00 check-in ahead
+    const { app, db } = harness;
+    const players = [
+      await registerUser(app, 'ali', { reminderHour: 20 }),
+      await registerUser(app, 'veli', { reminderHour: 20 }),
+      await registerUser(app, 'ayse', { reminderHour: 20 }),
+    ];
+    seedChallenge(app, {
+      creatorId: players[0]!.me.id,
+      accepted: players.map((player) => player.me.id),
+      startsAt: '2026-01-05T08:00:00.000Z',
+      endsAt: '2026-01-09T20:59:59.999Z',
+      status: 'active',
+      typeKey: 'erken_yat',
+      metricType: 'checkin_deadline',
+      unit: 'gün',
+      title: 'Erken Yatma Sözü',
+    });
+
+    let sent = -1;
+    const read = readsDuring(db, () => {
+      sent = sendReminders(db, app.now());
+    });
+    expect(sent).toBe(3);
+    // the players' list, read for the fewest check-in days anybody has (`scoringBar`)
+    expect(read.filter((sql) => /FROM challenge_participants WHERE challenge_id = \? ORDER BY invited_at/.test(sql))).toHaveLength(1);
+  });
+
   it('does not spend the day\'s reminder on a disk that takes the claim and not the notification', async () => {
     harness = await makeApp({ now: '2026-01-05T17:30:00.000Z' }); // Monday 20:30 in Istanbul
     const { app, db } = harness;

@@ -433,7 +433,9 @@ silinen bir giriş eski sayfadan geri gelip itiraz düğmesiyle 404 vermesin.
 `packages/shared/src/scoring.ts` saf bir fonksiyondur: girdi olarak çelınc tipi, gün listesi ve
 girişler alır, sıralamayı döndürür. Veritabanına, tarihe veya ağa dokunmaz. Sunucu her yazma
 sonrası bunu bellekte yeniden çalıştırır; kaydedilmiş bir "skor" alanı yoktur, sadece çelınc
-kapanırken sonuç `challenge_participants.final_score` alanına yazılır.
+kapanırken sonuç `challenge_participants.final_score` alanına yazılır (sırası ve gün sayısıyla,
+`final_rank`, `final_days`). Bitmiş çelınc bir daha puanlanmaz, sıralaması bu üçünden okunur;
+`final_days`'ten (migration 021) önce bitmiş olan eskisi gibi puanlanır.
 
 Altı metrik türü vardır ve hepsi aynı arayüze oturur: `auto_steps`, `focus_minutes`,
 `checkin_deadline`, `daily_boolean`, `manual_count`, `manual_lower_is_better`. Yeni bir çelınc

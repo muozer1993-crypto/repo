@@ -42,6 +42,7 @@ import {
   challengeWindow,
   getChallengeRow,
   participantTimezone,
+  scoringBar,
   scoringWindow,
   typeForChallenge,
   unscoredEntry,
@@ -611,7 +612,10 @@ export function disputedEntries(
 function scoredOnly<T extends Pick<EntryRow, 'user_id' | 'day_key'>>(db: Database, challengeId: string, rows: T[]): T[] {
   if (rows.length === 0) return rows;
   const challenge = getChallengeRow(db, challengeId);
-  return challenge ? rows.filter((row) => !unscoredEntry(db, challenge, row)) : rows;
+  if (!challenge) return rows;
+  // the same for every row, so worked out once, not once a row
+  const bar = scoringBar(db, challenge);
+  return rows.filter((row) => !unscoredEntry(db, challenge, row, bar));
 }
 
 /**

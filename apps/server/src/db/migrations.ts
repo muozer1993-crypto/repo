@@ -486,6 +486,16 @@ ALTER TABLE challenges ADD COLUMN scored_whole_window INTEGER NOT NULL DEFAULT 0
 UPDATE challenges SET scored_whole_window = 1 WHERE status = 'finished';
 `;
 
+/**
+ * Each player's `days` when the çelınc finished, stored next to `final_score`
+ * and `final_rank` (`finalizeChallenge`): with all three, a finished çelınc's
+ * standings are read, not scored again on every list poll (`computeStandings`).
+ * A row finished before this stays NULL and is scored as before.
+ */
+const PARTICIPANT_FINAL_DAYS = `
+ALTER TABLE challenge_participants ADD COLUMN final_days INTEGER;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { id: '001_init', sql: INIT },
   { id: '002_indexes', sql: INDEXES },
@@ -507,4 +517,5 @@ export const MIGRATIONS: Migration[] = [
   { id: '018_read_answered_requests', sql: READ_ANSWERED_REQUESTS },
   { id: '019_unchecked_invites', sql: UNCHECKED_INVITES },
   { id: '020_whole_window_results', sql: WHOLE_WINDOW_RESULTS },
+  { id: '021_participant_final_days', sql: PARTICIPANT_FINAL_DAYS },
 ];
