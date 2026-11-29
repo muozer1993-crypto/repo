@@ -327,16 +327,20 @@ export function canTauntList(db: Database, challenge: ChallengeRow, userId: stri
  * Nor is a rival with a block between the two, either way: a block mid-race
  * leaves both in, but the poke route refuses them with 403 `blocked`, so
  * offering "Dürt" would only earn that.
+ *
+ * `known` is the standings the caller already computed for this `now`
+ * (`buildDetail`'s summary), so one read does not score the çelınc twice.
  */
 export function pokeTargetList(
   db: Database,
   challenge: ChallengeRow,
   userId: string,
   now: Date,
+  known?: ParticipantView[],
 ): CanTaunt[] {
   if (challenge.status !== 'active') return [];
   if (now.getTime() >= Date.parse(challenge.ends_at)) return [];
-  const standings = computeStandings(db, challenge, now);
+  const standings = known ?? computeStandings(db, challenge, now);
   const mine = standings.find((view) => view.user.id === userId);
   if (!mine || mine.status !== 'accepted') return [];
 
@@ -399,7 +403,7 @@ export function buildDetail(
   bootAt?: Date,
 ): ChallengeDetail {
   const summary = buildSummary(db, challenge, userId, now);
-  const pokeTargets = pokeTargetList(db, challenge, userId, now);
+  const pokeTargets = pokeTargetList(db, challenge, userId, now, summary.participants);
   const disputesClose = disputesOpenUntil(db, challenge, now, bootAt);
   return {
     ...summary,

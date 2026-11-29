@@ -574,7 +574,7 @@ export default async function socialRoutes(app: FastifyInstance): Promise<void> 
       // the whole results screen.
       const runnerUp = summary.participants.find((p) => p.status === 'accepted' && p.user.id !== me.id);
       const loser = runnerUp ? getUserRow(db, runnerUp.user.id) : undefined;
-      results.tauntTemplatesForWinner = tauntPreviewsForWinner(db, challenge, me.row, loser, app.now());
+      results.tauntTemplatesForWinner = tauntPreviewsForWinner(db, challenge, me.row, loser, app.now(), summary.participants);
       // each loser's own context: the picker would otherwise only know the margin
       results.tauntContexts = tauntContextsForWinner(db, challenge, me.id, summary.participants);
     }

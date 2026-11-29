@@ -358,17 +358,21 @@ export function sendTaunt(db: Database, input: SendTauntInput): SendTauntResult 
   return { taunt: row, template };
 }
 
-/** Rendered previews the winner sees in the taunt picker (SPEC 2.2 results). */
+/**
+ * Rendered previews the winner sees in the taunt picker (SPEC 2.2 results).
+ * `known` is the standings the caller already has (the results route's summary).
+ */
 export function tauntPreviewsForWinner(
   db: Database,
   challenge: ChallengeRow,
   winner: UserRow,
   loser: UserRow | undefined,
   now: Date = new Date(),
+  known?: ParticipantView[],
 ): TauntTemplate[] {
   const type = typeForChallenge(challenge);
-  const standings = computeStandings(db, challenge, now);
   if (!loser) return [];
+  const standings = known ?? computeStandings(db, challenge, now);
   const vars = tauntVars(type, challenge, winner, loser, standings);
   const context = contextAgainst(db, type, challenge, standings, winner.id, loser.id);
   return tauntsFor(context, 3, type.metricType).map((template) => ({

@@ -14,6 +14,7 @@ import {
   sendNudges,
   sendReminders,
 } from '../src/services/challenges.js';
+import { pokeTargetList } from '../src/services/challengeViews.js';
 import { disputedEntries } from '../src/services/entries.js';
 import { listByType } from '../src/services/notifications.js';
 import { authed, befriend, makeApp, registerUser, type RegisteredUser, type TestApp } from './helpers.js';
@@ -3862,6 +3863,8 @@ describe('what one read works out', () => {
   const PLAYERS = /FROM challenge_participants WHERE challenge_id = \? ORDER BY invited_at/;
   /** every entry of the çelınc, which only scoring it reads */
   const ENTRIES = /^SELECT \* FROM entries WHERE challenge_id = \?$/;
+  /** the newest entry per player, which a finished çelınc's stored standings read instead */
+  const NEWEST = /MAX\(created_at\) AS at FROM entries/;
 
   function get(h: TestApp, user: RegisteredUser, url: string) {
     return authed(h.app, user.token)({ method: 'GET', url });
@@ -4054,6 +4057,39 @@ describe('what one read works out', () => {
       ['Ali', 2],
       ['Veli', 1],
     ]);
+  });
+
+  it("works the standings out once for a detail and for the winner's results", async () => {
+    harness = await makeApp({ now: NOW });
+    const h = harness;
+    const { ali, veli, challengeId } = await leadingChallenge(h);
+
+    // the detail's poke targets come from the summary's standings
+    expect(await reads(h, ENTRIES, () => get(h, ali, `/challenges/${challengeId}`))).toBe(1);
+    const pokeTargets = async () => (await get(h, ali, `/challenges/${challengeId}`)).json<ChallengeDetail>().pokeTargets;
+    const fresh = () => pokeTargetList(h.db, getChallengeRow(h.db, challengeId)!, ali.me.id, h.now());
+    expect(await pokeTargets()).toEqual([{ toUserId: veli.me.id, done: false }]);
+    expect(await pokeTargets()).toEqual(fresh());
+    const poked = await authed(h.app, ali.token)({
+      method: 'POST',
+      url: `/challenges/${challengeId}/poke`,
+      payload: { toUserId: veli.me.id },
+    });
+    expect(poked.statusCode).toBe(201);
+    expect(await pokeTargets()).toEqual([{ toUserId: veli.me.id, done: true }]);
+    expect(await pokeTargets()).toEqual(fresh());
+
+    // finished on the scheduler's pass after its end: Ali won
+    h.setNow(iso(h, 3 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000));
+    runSchedulerOnce(h.db, h.now());
+    expect(getChallengeRow(h.db, challengeId)?.winner_id).toBe(ali.me.id);
+    const results = () => get(h, ali, `/challenges/${challengeId}/results`);
+    expect(await reads(h, NEWEST, results)).toBe(1);
+    const answered = (await results()).body;
+    expect(JSON.parse(answered).tauntTemplatesForWinner.length).toBeGreaterThan(0);
+    // the same as scoring it again answers
+    h.db.prepare('UPDATE challenge_participants SET final_days = NULL WHERE challenge_id = ?').run(challengeId);
+    expect((await results()).body).toBe(answered);
   });
 });
 
