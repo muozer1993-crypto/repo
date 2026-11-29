@@ -202,6 +202,27 @@ describe('the headless background task', () => {
     expect(mockDeliverNewInbox).toHaveBeenCalledTimes(1);
   });
 
+  it("sends a logout's stored push clear again, signed out too", async () => {
+    // a tablet signed out while the owner's PC slept; nobody opens it since
+    const TABLET = 'ExponentPushToken[tablet]';
+    await removeItem(StorageKeys.token);
+    await setJson(StorageKeys.pendingPushClear, { serverUrl: 'http://pc', sessionToken: 'tok', pushToken: TABLET });
+    const fetchSpy = jest.fn(async () => new Response('{"ok":true,"hasPushToken":false}', { status: 200 }));
+    (global as unknown as { fetch: unknown }).fetch = fetchSpy;
+
+    await runBackgroundWork();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://pc/me/push-token');
+    expect(init.method).toBe('DELETE');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+    expect(JSON.parse(String(init.body))).toEqual({ token: TABLET });
+    expect(await getJson(StorageKeys.pendingPushClear)).toBeNull();
+    // and nothing else runs without a session
+    expect(mockSyncStepsNow).not.toHaveBeenCalled();
+  });
+
   it('gets through the run when the reminders cannot be planned', async () => {
     await setJson(StorageKeys.tokenRenewedAt, new Date().toISOString());
     await setJson(StorageKeys.me, { id: 'me-1', vulgarityMax: 2, timezone: 'Europe/Istanbul' });

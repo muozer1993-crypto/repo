@@ -9,6 +9,9 @@
  * A start of a phone that already sent its token for the account leaves the
  * slot alone while the server holds one: after a move it is the new phone's,
  * and the old phone's logout would then clear it.
+ *
+ * Signed out, a foreground sends a logout's DELETE that the server did not
+ * hear again, so a signed-out tablet does not keep the slot.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Me } from '@koydum/shared';
@@ -19,6 +22,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ToastProvider } from '@/components/Toast';
 import { ApiClient } from '@/lib/api';
+import { StorageKeys, getJson, setJson } from '@/lib/storage';
 import { useAuth } from '@/store/auth';
 
 jest.mock('expo-router', () => ({
@@ -241,5 +245,29 @@ describe('push token registration', () => {
     act(() => appStateListeners.forEach((listener) => listener('active')));
     await settle();
     expect(sentWith()).toEqual(['oturum-1']);
+  });
+
+  it("sends a logout's stored push clear again at a foreground while signed out", async () => {
+    // a tablet signed out while the owner's PC slept: its DELETE never got there
+    const TABLET = 'ExponentPushToken[tablet]';
+    await setJson(StorageKeys.pendingPushClear, { serverUrl: 'http://pc', sessionToken: 'eski', pushToken: TABLET });
+    useAuth.setState({ token: null, me: null });
+    const fetchMock = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(async () => new Response('{"ok":true,"hasPushToken":false}', { status: 200 }));
+    renderBridge();
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    act(() => appStateListeners.forEach((listener) => listener('active')));
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://pc/me/push-token');
+    expect(init.method).toBe('DELETE');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer eski');
+    expect(JSON.parse(String(init.body))).toEqual({ token: TABLET });
+    expect(await getJson(StorageKeys.pendingPushClear)).toBeNull();
   });
 });

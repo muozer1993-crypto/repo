@@ -152,6 +152,25 @@ describe("a logout's push clear the server did not hear", () => {
       expect(await getJson(StorageKeys.pendingPushClear)).toEqual(entry);
     }
   });
+
+  it('is sent again by the next start, signed out', async () => {
+    await removeItem(StorageKeys.token);
+    await setJson(StorageKeys.pendingPushClear, { serverUrl: 'http://pc', sessionToken: 'tok', pushToken: TABLET });
+    useAuth.setState({ token: null, me: null, hydrated: false });
+    const fetchMock = jest.fn(async () => new Response('{"ok":true,"hasPushToken":false}', { status: 200 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await useAuth.getState().hydrate();
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://pc/me/push-token');
+    expect(init.method).toBe('DELETE');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer tok');
+    expect(JSON.parse(String(init.body))).toEqual({ token: TABLET });
+    expect(await getJson(StorageKeys.pendingPushClear)).toBeNull();
+  });
 });
 
 describe('a 401 from the server', () => {
