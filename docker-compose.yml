@@ -7,9 +7,13 @@ services:
       # only, so nobody reaches the container around it:
       # - "127.0.0.1:4000:4000"
     environment:
-      # Leave empty to build invite and download links from the address each
-      # request came in on (right at home and through a tunnel alike); set it
-      # when the server has one fixed public address, e.g. https://koydum.example.com
+      # Set it to the address the phones use: https://koydum.example.com behind a
+      # proxy or tunnel, or http://<this computer's LAN address>:4000 at home.
+      # Empty still gives working invite and download links (they follow the
+      # address each request came in on), but the server can then vouch only for
+      # the container's own address (172.x), which no phone dials: a friend whose
+      # server moved to a new address has to log out and sign in again instead of
+      # "Yeni adrese geç (çıkış yok)".
       PUBLIC_URL: ${PUBLIC_URL:-}
       # Which hops may set X-Forwarded-For; empty means loopback. Seen from inside
       # the container, a proxy or tunnel in front of it (Caddy, nginx, cloudflared)

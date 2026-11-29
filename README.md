@@ -632,7 +632,9 @@ docker compose up -d --build
 ```
 
 Veriler `koydum-data` adlı bir volume'de durur. `PUBLIC_URL` ortam değişkenine kankaların
-bağlandığı internet adresini yaz:
+bağlandığı adresi yaz. Önünde vekil ya da tünel varsa internet adresini, Docker'ı evde
+çalıştırıyorsan bilgisayarın ev ağındaki adresini (`http://192.168.1.20:4000` gibi) yaz. Boş
+bırakma: konteynerin kendi adresi, telefonların bağlandığı adres değildir.
 
 ```bash
 PUBLIC_URL=https://koydum.example.com docker compose up -d
