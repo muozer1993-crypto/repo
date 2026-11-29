@@ -1336,10 +1336,16 @@ biri de gerçek adres için bir cevap alır, telefon onu reddeder. Bunun için a
 Host ya da X-Forwarded-* başlığından gelmez: aradaki biri oraya kendi adresini yazar (telefon
 zaten bağlandığı adresi yazar). Adres PUBLIC_URL'dir; o yoksa bağlantının geldiği soketin yerel
 adresidir (`http://192.168.1.142:4000`), onu da işletim sistemi seçer. Soket loopback'teyse önde
-aynı makinede bir tünel ya da proxy vardır ve telefonun hangi adresi çevirdiği bilinmez; sunucu
-404 `no_public_url` döner, telefon da orayı başka sunucu sayar (çıkış yapıp orada giriş). İmza
-hiçbir yöne gitmez. Hermes'te WebCrypto olmadığı için HMAC `utils/hmac.ts`'te düz TypeScript'tir
-(testler node:crypto ile karşılaştırır). Sonra `/me` token'la sorulur; aynı hesap dönerse
+aynı makinede bir tünel ya da proxy vardır ve telefonun hangi adrese bağlandığı bilinmez; sunucu
+404 `no_public_url` döner, telefon da orayı başka sunucu sayar (çıkış yapıp orada giriş). Ama
+özel bir adres tek değildir. NAT ya da Docker arkasında (konteynerin `172.18.0.2:4000`'i, bir
+bulut makinesinin `10.0.0.5:4000`'i) soket adresi telefonların hiç kullanmadığı bir adrestir,
+sunucuya ise dışarıdan ulaşılır: telefonun o an bağlı olduğu ağı yöneten biri o adresi kendi
+makinesine yönlendirir, soruyu gerçek sunucuya aktarır ve geçerli bir kanıt alır; bir bağlantıya
+tek dokunuş telefonu https'ten onun düz http'sine geçirir. Böyle bir sunucuda PUBLIC_URL
+ayarlanmalı. İmza hiçbir yöne gitmez. Hermes'te WebCrypto olmadığı için HMAC
+`utils/hmac.ts`'te düz TypeScript'tir (testler node:crypto ile karşılaştırır). Sonra `/me`
+token'la sorulur; aynı hesap dönerse
 geçilir. `/me` burada `onUnauthorized`'sız bir istemciyle gider: başka bir sunucunun 401'i
 "burası değil" demektir, çıkış sebebi değil. Geçiş adresi ve kimliği yazar, bütün sorguları
 tazeler, çevrimdışı kuyruğu gönderir; oturum, gelen kutusu imleci ve push kaydı yerinde kalır.

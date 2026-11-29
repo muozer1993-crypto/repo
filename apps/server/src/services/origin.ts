@@ -20,6 +20,13 @@
  * exactly that, and a relay gets the real address, which the phone refuses. A
  * loopback one means a tunnel or proxy on this machine is in front, and the
  * address the phone used is unknown, so there is none.
+ *
+ * A private address is not unique, though. Behind NAT or Docker (a container's
+ * `172.18.0.2:4000`, a cloud VM's `10.0.0.5:4000`) it is one phones never use,
+ * while the server is reachable from outside: whoever runs the network a phone
+ * is on can route that address to a relay, which passes the question on to the
+ * real server and gets a valid proof, and one tap on a link moves the phone off
+ * https onto the relay's plain http. Such a server should set PUBLIC_URL.
  */
 import type { FastifyRequest } from 'fastify';
 import type { Config } from '../config.js';
