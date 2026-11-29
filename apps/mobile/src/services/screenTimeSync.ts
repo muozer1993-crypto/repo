@@ -26,6 +26,11 @@ export async function syncScreenTimeNow(options: {
   queryClient: QueryClient;
   refreshMe?: () => Promise<unknown>;
   days?: number;
+  /**
+   * false: the caller refreshes the list, the open detail and `me` itself
+   * (NotificationBridge, once after both syncs)
+   */
+  invalidate?: boolean;
 }): Promise<ScreenTimeSyncResult> {
   const availability = await getScreenTimeAvailability();
   if (!availability.available) return { updated: 0, days: 0 };
@@ -37,10 +42,12 @@ export async function syncScreenTimeNow(options: {
   if (days.length === 0) return { updated: 0, days: 0 };
 
   const result = await options.client.syncScreenTime(days);
-  await Promise.all([
-    options.queryClient.invalidateQueries({ queryKey: ['challenges'] }),
-    options.queryClient.invalidateQueries({ queryKey: ['challenge'] }),
-    options.refreshMe ? options.refreshMe() : Promise.resolve(),
-  ]);
+  if (options.invalidate !== false) {
+    await Promise.all([
+      options.queryClient.invalidateQueries({ queryKey: ['challenges'] }),
+      options.queryClient.invalidateQueries({ queryKey: ['challenge'] }),
+      options.refreshMe ? options.refreshMe() : Promise.resolve(),
+    ]);
+  }
   return { updated: result.updated, days: days.length };
 }

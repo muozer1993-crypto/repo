@@ -339,18 +339,32 @@ export function NotificationBridge() {
     if (!token || onboarding) return;
     const stopTracking = startForegroundStepTracking();
 
-    const syncSteps = async () => {
+    // Both syncs, then one refresh of the list, the open details and `me`, and
+    // only when either sent days: each refreshing on its own read them all
+    // twice on every foreground of a phone that sends both. Not gated on
+    // `updated`, which counts unchanged rows too and says nothing about the
+    // badge a step sync can award. Off screen (`'none'`) they are only marked
+    // stale, and the next foreground fetches them once.
+    const syncSteps = async (refetchType: 'active' | 'none' = 'active') => {
+      let sent = false;
       try {
-        await syncStepsNow({ client: makeClient(), queryClient, refreshMe });
+        sent = (await syncStepsNow({ client: makeClient(), queryClient, invalidate: false })).days > 0;
       } catch {
         // ignore: the user can always sync by hand from the home screen
       }
       // Android reads its own screen time; everywhere else this returns at once
       try {
-        await syncScreenTimeNow({ client: makeClient(), queryClient, refreshMe });
+        if ((await syncScreenTimeNow({ client: makeClient(), queryClient, invalidate: false })).days > 0) sent = true;
       } catch {
         // same: the çelınc screen has a button for it
       }
+      if (!sent) return;
+      // neither throws: a failed refetch stays in its query, a failed /me keeps the stored one
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['challenges'], refetchType }),
+        queryClient.invalidateQueries({ queryKey: ['challenge'], refetchType }),
+        refreshMe(),
+      ]);
     };
 
     // anything logged while offline goes out as soon as we can reach the server
@@ -421,7 +435,7 @@ export function NotificationBridge() {
     void drain();
     void scheduleReminders();
     setBackgroundHandler(async () => {
-      await syncSteps();
+      await syncSteps('none');
       await drain();
       try {
         // the app is alive but not on screen: new items become phone notifications
