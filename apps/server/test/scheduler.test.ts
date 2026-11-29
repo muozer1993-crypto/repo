@@ -23,7 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CHALLENGE_TYPES, DEFAULT_TIMEZONE, LIMITS, todayKey, type Challenge, type Entry } from '@koydum/shared';
-import { runSchedulerOnce, WAKE_GRACE_MS } from '../src/services/challenges.js';
+import { runSchedulerOnce, sendTauntFollowups, WAKE_GRACE_MS } from '../src/services/challenges.js';
 import { challengeFeed, disputeUpheldCopy, entryReplacedCopy } from '../src/services/challengeViews.js';
 import { listByType } from '../src/services/notifications.js';
 import type { FlushResult, PushSender } from '../src/services/push.js';
@@ -34,7 +34,7 @@ import {
   startScheduler,
   STOP_WAIT_MS,
 } from '../src/services/scheduler.js';
-import { readLastBeat, recordPause, writeLastBeat } from '../src/services/pauses.js';
+import { holdPause, readLastBeat, recordPause, writeLastBeat } from '../src/services/pauses.js';
 import { getBadges } from '../src/services/stats.js';
 import { migrate, newId, nowIso, type ChallengeRow, type ParticipantRow } from '../src/db/index.js';
 import { authed, befriend, makeApp, registerUser, type RegisteredUser, type TestApp } from './helpers.js';
@@ -1282,6 +1282,83 @@ describe("scheduler: the phones' numbers after their hour", () => {
     expect(challengeRow(harness, challengeId)).toMatchObject({ status: 'finished', winner_id: ali.me.id });
     expect(participant(harness, challengeId, ali.me.id).final_score).toBe(27_000);
   });
+
+  it("runs the phones' hour from a wake on screen time too", async () => {
+    harness = await makeApp({ now: NOW });
+    const { veli, challengeId } = await endingAtMidnight(harness, 'ekran_suresi_beyani', { proofRequired: false });
+    at(harness, '2026-01-06T19:00:00.000Z');
+    const typed = await authed(harness.app, veli.token)({
+      method: 'POST',
+      url: `/challenges/${challengeId}/entries`,
+      payload: { dayKey: '2026-01-06', value: 240, source: 'manual', clientTime: iso(harness) },
+    });
+    expect(typed.statusCode).toBe(201);
+    const screenTime = async (minutes: number): Promise<number> => {
+      const response = await authed(harness!.app, veli.token)({
+        method: 'POST',
+        url: '/me/screen-time',
+        payload: { days: [{ dayKey: '2026-01-06', minutes }] },
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json<{ updated: number }>().updated;
+    };
+    // the PC slept from 23:30 to 08:00
+    const bootAt = new Date(Date.parse(MIDNIGHT_END) + 8 * HOUR);
+    recordPause(harness.db, new Date(Date.parse(MIDNIGHT_END) - 30 * MINUTE), bootAt);
+    harness.app.schedulerBootAt.at = bootAt;
+
+    // 08:05: the minutes Veli's phone parked all night take the place of his typed 240
+    at(harness, bootAt.toISOString(), 5 * MINUTE);
+    expect(await screenTime(90)).toBe(1);
+    expect(dayRow(harness, challengeId, veli, '2026-01-06')).toMatchObject({ value: 90, source: 'usage_stats' });
+
+    // 09:00: the hour that started at the wake is over
+    at(harness, bootAt.toISOString(), LIMITS.DEVICE_SETTLE_MS);
+    expect(await screenTime(120)).toBe(0);
+    expect(dayRow(harness, challengeId, veli, '2026-01-06')).toMatchObject({ value: 90, source: 'usage_stats' });
+  });
+
+  it("follows the phones' hour from one sleep to the next when the PC drops off again inside it", async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await stepRace(harness);
+    // asleep from 23:30 to 08:00, up for twenty minutes, asleep again until 12:00
+    recordPause(harness.db, new Date(Date.parse(MIDNIGHT_END) - 30 * MINUTE), new Date(Date.parse(MIDNIGHT_END) + 8 * HOUR));
+    const bootAt = new Date(Date.parse(MIDNIGHT_END) + 12 * HOUR);
+    recordPause(harness.db, new Date(Date.parse(MIDNIGHT_END) + 8 * HOUR + 20 * MINUTE), bootAt);
+    harness.app.schedulerBootAt.at = bootAt;
+    const pass = () => runSchedulerOnce(harness!.db, harness!.now(), { bootAt });
+    const afterWake = (offsetMs: number) => at(harness!, bootAt.toISOString(), offsetMs);
+
+    // 12:05: the hour runs from the second wake, so Veli's last evening still counts
+    afterWake(5 * MINUTE);
+    expect(pass()).toMatchObject({ finalized: 0 });
+    expect(await phoneSync(harness, veli, { '2026-01-06': 14_000 })).toBe(1);
+    expect(dayRow(harness, challengeId, veli, '2026-01-06').value).toBe(14_000);
+    expect(await disputesCloseAt(harness, ali, challengeId)).toBe(new Date(bootAt.getTime() + HOUR).toISOString());
+
+    // 13:00: and nothing after it
+    afterWake(LIMITS.DEVICE_SETTLE_MS);
+    expect(await phoneSync(harness, veli, { '2026-01-06': 30_000 })).toBe(0);
+    expect(pass()).toMatchObject({ finalized: 1 });
+    expect(challengeRow(harness, challengeId)).toMatchObject({ status: 'finished', winner_id: veli.me.id });
+    expect(participant(harness, challengeId, veli.me.id).final_score).toBe(25_000);
+  });
+
+  it("runs the phones' hour from a wake whose sleep a full disk kept from being written down", async () => {
+    harness = await makeApp({ now: NOW });
+    const { veli, challengeId } = await stepRace(harness);
+    // the PC slept from 23:30 to 08:00, and the scheduler only holds that pause
+    const bootAt = new Date(Date.parse(MIDNIGHT_END) + 8 * HOUR);
+    holdPause(harness.db, new Date(Date.parse(MIDNIGHT_END) - 30 * MINUTE), bootAt);
+    harness.app.schedulerBootAt.at = bootAt;
+    expect(harness.db.prepare('SELECT COUNT(*) AS n FROM server_pauses').get()).toEqual({ n: 0 });
+
+    // 08:05: the first pass crowns nobody, and Veli's last evening still counts
+    at(harness, bootAt.toISOString(), 5 * MINUTE);
+    expect(runSchedulerOnce(harness.db, harness.now(), { bootAt })).toMatchObject({ finalized: 0 });
+    expect(await phoneSync(harness, veli, { '2026-01-06': 14_000 })).toBe(1);
+    expect(dayRow(harness, challengeId, veli, '2026-01-06').value).toBe(14_000);
+  });
 });
 
 describe('scheduler: nobody pokes into a result that is only waiting', () => {
@@ -2488,6 +2565,35 @@ describe('scheduler: a winner who never says "KOYDUM MU?"', () => {
       expect(tick(harness)).toMatchObject({ tauntFollowups: 0 });
     }
     expect(followups(harness, ali)).toHaveLength(1);
+  });
+
+  it('does not spend the follow-up on a disk that takes the claim and not the notification', async () => {
+    harness = await makeApp({ now: NOW });
+    const { players, finishedAt } = await finishedWater(harness, [6, 4]);
+    const [ali] = players as [RegisteredUser, RegisteredUser];
+    at(harness, finishedAt, 2 * HOUR);
+    // only the notification's insert fails, the way SQLite's do on a full disk: stubbed
+    type Run = (this: { source: string }, ...args: unknown[]) => unknown;
+    const proto = Object.getPrototypeOf(harness.db.prepare('SELECT 1')) as { run: Run };
+    const run = proto.run;
+    const writes = vi.spyOn(proto, 'run').mockImplementation(function (this: { source: string }, ...args: unknown[]) {
+      if (/^\s*INSERT INTO notifications\b/i.test(this.source)) {
+        throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
+      }
+      return run.apply(this, args);
+    });
+    try {
+      expect(() => sendTauntFollowups(harness!.db, harness!.now())).toThrow('database or disk is full');
+      expect(harness.db.prepare('SELECT COUNT(*) AS n FROM taunt_followups').get()).toEqual({ n: 0 });
+    } finally {
+      writes.mockRestore();
+    }
+
+    // room freed a minute later: the winner still gets exactly one
+    at(harness, finishedAt, 2 * HOUR + MINUTE);
+    expect(sendTauntFollowups(harness.db, harness.now())).toBe(1);
+    expect(followups(harness, ali)).toHaveLength(1);
+    expect(sendTauntFollowups(harness.db, harness.now())).toBe(0);
   });
 
   it('stays quiet when the winner already said it', async () => {
