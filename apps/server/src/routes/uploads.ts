@@ -29,13 +29,19 @@ import { OWNER_WARN_EVERY_MS, freeBytes, isDiskFull } from '../services/disk.js'
 import { sniffImage, stripMetadata } from '../services/images.js';
 import { AttemptLimiter, clientKey, retryAfterText } from '../services/throttle.js';
 
-/** Accepted image mimetypes → the extension we store them under. */
-const EXTENSIONS: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/jpg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-};
+/**
+ * Accepted image mimetypes → the extension we store them under. A Map, not an
+ * object: the part's Content-Type is the client's own text, and busboy takes
+ * any token, so "constructor" or "__proto__" looked up in an object literal
+ * found Object.prototype and stored a file named `<uuid>.function Object()…`
+ * that no entry can show and the photo sweep never deletes.
+ */
+const EXTENSIONS: ReadonlyMap<string, string> = new Map([
+  ['image/jpeg', 'jpg'],
+  ['image/jpg', 'jpg'],
+  ['image/png', 'png'],
+  ['image/webp', 'webp'],
+]);
 
 /**
  * Per-account ceiling on uploads. Nothing in the game needs more than a handful
@@ -134,7 +140,7 @@ export default async function uploadRoutes(app: FastifyInstance): Promise<void> 
       if (!part) throw badRequest('file_required', 'Bir dosya seçmelisin.');
 
       const mimetype = part.mimetype.split(';')[0]?.trim().toLowerCase() ?? '';
-      const extension = EXTENSIONS[mimetype];
+      const extension = EXTENSIONS.get(mimetype);
       if (!extension) {
         // Drain the stream so the connection is not left hanging on a rejected file.
         part.file.resume();

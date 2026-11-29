@@ -19,6 +19,7 @@ import {
 } from '@koydum/shared';
 import { loadConfig } from '../src/config.js';
 import { newId, nowIso, type ChallengeRow, type EntryRow, type UserRow } from '../src/db/index.js';
+import { UPLOADS_PER_USER } from '../src/routes/uploads.js';
 import { REPORTS_PER_USER } from '../src/routes/users.js';
 import { clearDeletedTraces } from '../src/services/accounts.js';
 import { createPushSender } from '../src/services/push.js';
@@ -2218,6 +2219,26 @@ describe('POST /uploads', () => {
     });
 
     expect(fs.readdirSync(h.config.uploadDir)).toHaveLength(0);
+  });
+
+  it('refuses a part type that names an Object.prototype key, and gives the hour back', async () => {
+    const h = await boot();
+    const me = await registerUser(h.app, 'mustafa');
+    const call = authed(h.app, me.token);
+
+    for (const contentType of ['constructor', 'CONSTRUCTOR', '__proto__', 'toString']) {
+      const form = multipart({ filename: 'kanit.jpg', contentType, content: JPEG_1X1 });
+      const response = await call({ method: 'POST', url: '/uploads', ...form });
+      expect(response.statusCode, contentType).toBe(400);
+      expect(response.json<{ error: { code: string } }>().error.code).toBe('invalid_file_type');
+    }
+    expect(fs.readdirSync(h.config.uploadDir)).toHaveLength(0);
+
+    // a refused photo costs no hour: the hour's whole budget is still there
+    for (let i = 0; i < UPLOADS_PER_USER.max; i += 1) {
+      const ok = await call({ method: 'POST', url: '/uploads', ...multipart({ filename: 'kanit.jpg', contentType: 'image/jpeg', content: JPEG_1X1 }) });
+      expect(ok.statusCode).toBe(201);
+    }
   });
 
   it('rejects non-images, missing files and anonymous callers', async () => {
