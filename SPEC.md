@@ -803,9 +803,10 @@ exits (code 1, with the install help). `.env` is read first (`scripts/env.mjs`),
 tunnel too; the values it set are passed to every server start, so a changed value needs the script restarted (a new
 address), not `y`.
 
-`.env.example`, `Dockerfile` (node:22-alpine, `npm ci --workspaces`, `CMD npm start -w apps/server`), `docker-compose.yml`
-(volume for data+uploads), `README` section on deploying (Railway/Fly/any VPS) and on LAN usage (`HOST=0.0.0.0`,
-server URL `http://<LAN-IP>:4000` in the app).
+`.env.example`, `Dockerfile` (node:22-alpine, `npm ci --workspaces`, `CMD npm start -w apps/server`), `.dockerignore`
+(`.env` files, the server's runtime data from `.gitignore`, node_modules, `.git`), `docker-compose.yml` (volume for
+data+uploads), `README` section on deploying (Railway/Fly/any VPS) and on LAN usage (`HOST=0.0.0.0`, server URL
+`http://<LAN-IP>:4000` in the app).
 
 ---------------------------------------------------------------------------------------
 

@@ -1,3 +1,12 @@
 # apps/server/.env is read when the server starts; an image takes its settings
-# from Docker (ENV, compose), never from the builder's own file.
+# from Docker (ENV, compose), never from the builder's own files. Nor does it
+# take the builder's runtime data (database, JWT secret, backups, proof photos,
+# APK; the image keeps them in DATA_DIR=/data) or installs (it runs its own npm ci).
 **/.env
+**/.env.*
+!**/.env.example
+apps/server/data/
+apps/server/uploads/
+**/node_modules
+**/coverage
+.git
