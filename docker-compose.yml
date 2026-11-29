@@ -3,11 +3,24 @@ services:
     build: .
     ports:
       - "4000:4000"
+      # With a proxy or tunnel in front (see TRUST_PROXY), publish on loopback
+      # only, so nobody reaches the container around it:
+      # - "127.0.0.1:4000:4000"
     environment:
       # Leave empty to build invite and download links from the address each
       # request came in on (right at home and through a tunnel alike); set it
       # when the server has one fixed public address, e.g. https://koydum.example.com
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # Which hops may set X-Forwarded-For; empty means loopback. Seen from inside
+      # the container, a proxy or tunnel in front of it (Caddy, nginx, cloudflared)
+      # is another host even on this same machine: it connects from the Docker
+      # network, never from 127.0.0.1, so every client would share one address and
+      # one stranger could use up everyone's login, sign-up and upload budgets. Then
+      # set TRUST_PROXY=172.16.0.0/12 (or the proxy's network, as `docker network
+      # inspect` shows it) and publish the port on 127.0.0.1 only (above). Never
+      # while the port is open to everyone: a client connecting directly could then
+      # pick its own address.
+      TRUST_PROXY: ${TRUST_PROXY:-}
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     volumes:

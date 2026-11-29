@@ -1299,6 +1299,11 @@ describe('proxy trust', () => {
     const load = () => loadConfig({ dataDir: ':memory:', jwtSecret: 'x' }).trustProxy;
     delete process.env.TRUST_PROXY;
     expect(load()).toBe('loopback');
+    // docker-compose.yml passes `${TRUST_PROXY:-}`, an empty string when unset
+    process.env.TRUST_PROXY = '';
+    expect(load()).toBe('loopback');
+    process.env.TRUST_PROXY = 'true';
+    expect(load()).toBe('loopback');
     process.env.TRUST_PROXY = '1';
     expect(load()).toBe('loopback');
     process.env.TRUST_PROXY = '0';

@@ -1,7 +1,8 @@
 /**
  * The Docker files at the repository root. No Docker daemon runs here, so these
  * read the files: an image built from a checkout that has already run the server
- * must not carry its database, JWT secret, photos or .env.
+ * must not carry its database, JWT secret, photos or .env, and compose must let
+ * the owner set TRUST_PROXY without trusting a whole network by default.
  */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -26,5 +27,11 @@ describe('.dockerignore', () => {
     expect(dockerignore).toEqual(expect.arrayContaining(['**/node_modules', '**/.env', '**/.env.*']));
     // the last matching line wins, so the template is let back in after `.env.*`
     expect(dockerignore.indexOf('!**/.env.example')).toBeGreaterThan(dockerignore.indexOf('**/.env.*'));
+  });
+});
+
+describe('docker-compose.yml', () => {
+  it('passes TRUST_PROXY through, empty (loopback) unless the owner sets it', () => {
+    expect(lines('docker-compose.yml')).toContain('TRUST_PROXY: ${TRUST_PROXY:-}');
   });
 });

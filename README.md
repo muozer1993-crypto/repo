@@ -637,6 +637,20 @@ erişilen adrese ayarla, yoksa yüklenen kanıt fotoğraflarının bağlantılar
 PUBLIC_URL=https://koydum.example.com docker compose up -d
 ```
 
+HTTPS adresin önünde hep bir vekil ya da tünel vardır (Caddy, nginx, cloudflared). Konteynerin
+içinden bakınca o, aynı bilgisayarda olsa da başka makinedir: 127.0.0.1'den değil Docker'ın ağından
+bağlanır. O zaman `docker-compose.yml`'deki portu hazır duran `"127.0.0.1:4000:4000"` satırıyla
+değiştir (kimse vekili atlayıp doğrudan bağlanamasın) ve Docker'ın ağına güvenerek başlat:
+
+```bash
+TRUST_PROXY=172.16.0.0/12 PUBLIC_URL=https://koydum.example.com docker compose up -d
+```
+
+Yoksa herkes sunucuya aynı adresten geliyor görünür ve tek bir yabancı herkesin girişini, kaydını
+ve fotoğraf yüklemesini birden kilitler. Vekil başka bir ağdaysa `TRUST_PROXY`'ye onun ağını yaz
+(`docker network inspect`). Port herkese açıkken `TRUST_PROXY` yazma: doğrudan bağlanan biri kendi
+adresini seçebilir.
+
 ### Sunucusuz bir VPS'te
 
 ```bash
@@ -676,7 +690,7 @@ Docker'da bu dosya okunmaz (imaja hiç girmez): orada ayarları `docker-compose.
 | `ENABLE_DEV_ROUTES` | `0` | `1` yaparsan test uçları açılır (üretimde açma) |
 | `APP_DIR` | `<DATA_DIR>/app` | `npm run apk:yayinla`'nın APK'yı koyduğu yer |
 | `APP_DOWNLOAD_URL` / `APP_LATEST_VERSION` | boş | APK başka yerdeyse bağlantısı ve sürümü |
-| `TRUST_PROXY` | `loopback` | Hangi aradaki sunucunun `X-Forwarded-For` başlığına güvenileceği. Varsayılan sadece aynı bilgisayardaki tünel ya da vekil (cloudflared, nginx, Caddy); doğrudan bağlanan bir telefon kendi IP'sini seçemez. `0` hiç kimseye güvenmez; vekil başka makinedeyse adresini ya da ağını yaz (`10.0.0.0/8`). |
+| `TRUST_PROXY` | `loopback` | Hangi aradaki sunucunun `X-Forwarded-For` başlığına güvenileceği. Varsayılan sadece aynı bilgisayardaki tünel ya da vekil (cloudflared, nginx, Caddy); doğrudan bağlanan bir telefon kendi IP'sini seçemez. `0` hiç kimseye güvenmez; vekil başka makinedeyse adresini ya da ağını yaz (`10.0.0.0/8`). Docker'da konteynerin önündeki vekil, aynı bilgisayarda olsa da başka makine sayılır: `172.16.0.0/12` ([Docker](#docker-en-kısa-yol)). |
 
 ---
 

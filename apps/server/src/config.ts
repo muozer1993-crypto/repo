@@ -91,8 +91,12 @@ export interface Config {
    * loopback, so it cannot pick its own IP and walk past the throttles. Never
    * `true` (trust everyone): then the LEFTMOST, client-written entry wins.
    *
-   * TRUST_PROXY=0 → trust nobody; =1 → loopback; anything else is passed on as
-   * an address / CIDR list, e.g. `10.0.0.0/8` for a proxy on another host.
+   * TRUST_PROXY unset or empty → loopback; =0 → trust nobody; =1 → loopback;
+   * anything else is passed on as an address / CIDR list, e.g. `10.0.0.0/8` for
+   * a proxy on another host. In Docker a proxy in front of the container is
+   * another host even on the same machine (it connects from the Docker network),
+   * so docker-compose.yml passes TRUST_PROXY through for `172.16.0.0/12`, to be
+   * set only with the port published on 127.0.0.1.
    */
   trustProxy: false | string;
   /** Reported by GET /health. */
