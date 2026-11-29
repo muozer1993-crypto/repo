@@ -1741,6 +1741,37 @@ describe('POST /challenges/:id/entries/:entryId/proof', () => {
     expect(errorCode(again)).toBe('already_disputed');
   });
 
+  it('hands out a proof an older server stored only as its path, and one on somebody else\'s host as none', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await liveChallenge(harness, 'ekran_suresi_beyani');
+    const first = await post(harness, ali, challengeId, { dayKey: today(harness), value: 300, source: 'manual', proofUrl: '/uploads/ekran.jpg', clientTime: iso(harness) });
+    const entryId = first.json<{ entry: Entry }>().entry.id;
+    // what older servers took as it was sent
+    const store = (proofUrl: string) => harness!.db.prepare('UPDATE entries SET proof_url = ? WHERE id = ?').run(proofUrl, entryId);
+    // the 1.0 APK loads any absolute address in these unasked
+    const shown = async () => {
+      const detail = (await authed(harness!.app, veli.token)({ method: 'GET', url: `/challenges/${challengeId}` })).json<ChallengeDetail>();
+      const page = (await authed(harness!.app, veli.token)({ method: 'GET', url: `/challenges/${challengeId}/feed` })).json<FeedPage>();
+      return [detail.feed, page.items].map((items) => items.find((item) => item.id === entryId)?.proofUrl);
+    };
+
+    store('https://x-logger.example/p.jpg');
+    expect(await shown()).toEqual([null, null]);
+    const disputed = await authed(harness.app, veli.token)({
+      method: 'POST',
+      url: `/challenges/${challengeId}/entries/${entryId}/dispute`,
+      payload: { reason: 'beş saat mi' },
+    });
+    expect(disputed.json<{ entry: Entry }>().entry).toMatchObject({ status: 'disputed', proofUrl: null });
+    // the row keeps what it had: no proof is taken away from anybody's entry
+    expect(getEntryRow(harness.db, entryId)).toMatchObject({ status: 'disputed', proof_url: 'https://x-logger.example/p.jpg' });
+
+    store('https://old-words.trycloudflare.com/uploads/ekran.jpg');
+    expect(await shown()).toEqual(['/uploads/ekran.jpg', '/uploads/ekran.jpg']);
+    store('//x-logger.example/uploads/ekran.jpg');
+    expect(await shown()).toEqual([null, null]);
+  });
+
   it('opens the door again after a withdrawn itiraz when the number changes', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, veli, challengeId } = await liveChallenge(harness, 'adim_yarisi');

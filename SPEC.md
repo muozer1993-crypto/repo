@@ -275,6 +275,9 @@ ChallengeDetail extends ChallengeSummary { myEntries: Entry[], feed: FeedItem[],
      and lists nobody for a tie, and the app then offers every co-leader as before
 Entry { id, challengeId, userId, dayKey, value, source, note, proofUrl, status, createdAt, late?: boolean }
 FeedItem { id, userId, displayName, dayKey, value, source, status, createdAt, updatedAt?: string, proofUrl, note?: string | null, answerBy?: string | null, disputeVotes?: { open: number; needed: number } | null }
+  -- proofUrl (Entry and FeedItem): the photo's `/uploads/<name>` path, null without one. A row an older server stored
+     with an address in front goes out as the path alone, and any other stored address as null (the 1.0 app loads an
+     absolute one unasked and gets no JS update); the row itself is left as it is.
   -- updatedAt: the entry's `updated_at`, when the row last changed. A phone's row is created at the day's first
      sync and rewritten by later readings (steps only when they grow), so on one this is when its number came;
      an itiraz's turns (filed, taken back, answered, upheld) leave it alone there and move it on a typed row. The feed's order and cursor stay on `createdAt`. Older servers leave it out.

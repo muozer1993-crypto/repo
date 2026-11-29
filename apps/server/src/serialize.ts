@@ -17,6 +17,7 @@ import {
   effectiveDeadline,
   getChallengeType,
   isVulgarityLevel,
+  uploadPathOf,
   type Challenge,
   type ChallengeStatus,
   type Direction,
@@ -153,6 +154,17 @@ export function toChallenge(row: ChallengeRow): Challenge {
   };
 }
 
+/**
+ * A stored proof as its `/uploads/<name>` path (`uploadPathOf`): one an older
+ * server stored with its address in front goes out as the path, and one on
+ * somebody else's host, which an older server took as sent, as null. The 1.0
+ * APK gets no JS update and loads any absolute address unasked, telling that
+ * host who looked and when. The row itself is left as it is.
+ */
+function proofPathOf(row: EntryRow): string | null {
+  return row.proof_url === null ? null : uploadPathOf(row.proof_url);
+}
+
 export function toEntry(row: EntryRow): Entry {
   return {
     id: row.id,
@@ -162,7 +174,7 @@ export function toEntry(row: EntryRow): Entry {
     value: Number(row.value),
     source: asEntrySource(row.source),
     note: row.note,
-    proofUrl: row.proof_url,
+    proofUrl: proofPathOf(row),
     status: asEntryStatus(row.status),
     createdAt: row.created_at,
     late: row.late === 1 ? true : undefined,
@@ -191,7 +203,7 @@ export function toFeedItem(
     status: asEntryStatus(row.status),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    proofUrl: row.proof_url,
+    proofUrl: proofPathOf(row),
     note: row.note,
     answerBy,
     disputeVotes,
