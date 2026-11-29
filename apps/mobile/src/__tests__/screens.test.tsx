@@ -114,11 +114,13 @@ const mockSetServerUrl = jest.fn(async (url: string) => {
 /** the reader's level, as useLevel answers it; 2 unless a test reads as somebody else */
 const mockLevel: { value: 1 | 2 | 3 } = { value: 2 };
 
-jest.mock('@/store/auth', () => ({
-  useAuth: (selector: (state: unknown) => unknown) =>
-    selector({
-      me: ME,
-      token: 'token',
+/** false once a test logs the reader out mid-read: the store then holds no session */
+const mockSignedIn = { value: true };
+
+jest.mock('@/store/auth', () => {
+  const state = () => ({
+      me: mockSignedIn.value ? ME : null,
+      token: mockSignedIn.value ? 'token' : null,
       serverUrl: mockServer.url,
       setServerUrl: mockSetServerUrl,
       refreshMe: mockRefreshMe,
@@ -131,10 +133,16 @@ jest.mock('@/store/auth', () => ({
       clearSessionEnded: mockClearSessionEnded,
       onboarding: false,
       setOnboarding: jest.fn(),
-    }),
-  useLevel: () => mockLevel.value,
-  deviceTimezone: () => 'Europe/Istanbul',
-}));
+    });
+  const useAuth = (selector: (value: ReturnType<typeof state>) => unknown) => selector(state());
+  // as zustand's: what the store holds right now, read outside a render
+  useAuth.getState = state;
+  return {
+    useAuth,
+    useLevel: () => mockLevel.value,
+    deviceTimezone: () => 'Europe/Istanbul',
+  };
+});
 
 jest.mock('@/services/steps', () => ({
   getDailySteps: jest.fn(async () => []),
@@ -6493,6 +6501,81 @@ describe('a permission the phone said no to', () => {
       expect(rendered(tree)).toContain('Bildirimler telefonuna düşüyor.');
       expect(rendered(tree)).not.toContain('Başka cihazda');
     } finally {
+      ME.hasPushToken = hadToken;
+      delete api.me;
+      notifications().registerForPush.mockResolvedValue({ token: null, reason: 'web' });
+      await removeItem(StorageKeys.pushToken);
+    }
+  });
+
+  // The fresh /me read can take the client's whole timeout. A logout in that
+  // time clears the slot and the stored token; the late answer must not send
+  // the signed-out account's token from this phone, nor store it again.
+  it.each([false, true])(
+    'Ayarlar neither sends nor stores the token when a logout lands during its /me read (slot taken: %s)',
+    async (taken) => {
+      const { StorageKeys, getItem, setItem, removeItem } = storage();
+      notifications().registerForPush.mockResolvedValue({ token: 'ExponentPushToken[eski]', granted: true });
+      api.setPushToken = jest.fn(async () => ({ ok: true }));
+      let answer!: (me: Me) => void;
+      api.me = jest.fn(() => new Promise<Me>((resolve) => (answer = resolve)));
+      await setItem(StorageKeys.pushToken, 'ExponentPushToken[eski]');
+      const hadToken = ME.hasPushToken;
+      ME.hasPushToken = true;
+      try {
+        const SettingsScreen = require('@/app/(app)/settings').default;
+        renderScreen(<SettingsScreen />);
+        await settle();
+        expect(api.me).toHaveBeenCalledTimes(1);
+
+        // the logout: the session goes, and with it the token stored here
+        mockSignedIn.value = false;
+        await removeItem(StorageKeys.pushToken);
+        answer({ ...ME, hasPushToken: taken, pushTokenIsThisPhone: false });
+        await settle();
+
+        expect(api.setPushToken).not.toHaveBeenCalled();
+        expect(await getItem(StorageKeys.pushToken)).toBeNull();
+      } finally {
+        mockSignedIn.value = true;
+        ME.hasPushToken = hadToken;
+        delete api.me;
+        notifications().registerForPush.mockResolvedValue({ token: null, reason: 'web' });
+        await removeItem(StorageKeys.pushToken);
+      }
+    }
+  );
+
+  it('and neither does coming back from the system page when a logout lands during the read', async () => {
+    const { StorageKeys, getItem, setItem, removeItem } = storage();
+    notifications().registerForPush.mockResolvedValue({ token: null, granted: false, reason: 'denied' });
+    api.setPushToken = jest.fn(async () => ({ ok: true }));
+    api.me = jest.fn(async () => ({ ...ME, hasPushToken: true, pushTokenIsThisPhone: false }));
+    await setItem(StorageKeys.pushToken, 'ExponentPushToken[eski]');
+    const hadToken = ME.hasPushToken;
+    ME.hasPushToken = true;
+    try {
+      const SettingsScreen = require('@/app/(app)/settings').default;
+      const tree = renderScreen(<SettingsScreen />);
+      await settle();
+      press(tree, 'Ayarları aç');
+      await settle();
+
+      let answer!: (me: Me) => void;
+      api.me = jest.fn(() => new Promise<Me>((resolve) => (answer = resolve)));
+      notifications().registerForPush.mockResolvedValue({ token: 'ExponentPushToken[eski]', granted: true });
+      await comeBack();
+      expect(api.me).toHaveBeenCalledTimes(1);
+
+      mockSignedIn.value = false;
+      await removeItem(StorageKeys.pushToken);
+      answer({ ...ME, hasPushToken: false, pushTokenIsThisPhone: false });
+      await settle();
+
+      expect(api.setPushToken).not.toHaveBeenCalled();
+      expect(await getItem(StorageKeys.pushToken)).toBeNull();
+    } finally {
+      mockSignedIn.value = true;
       ME.hasPushToken = hadToken;
       delete api.me;
       notifications().registerForPush.mockResolvedValue({ token: null, reason: 'web' });

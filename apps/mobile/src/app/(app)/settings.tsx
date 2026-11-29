@@ -584,6 +584,7 @@ export default function SettingsScreen() {
    * tap, asks, and sends it whatever the server holds.
    */
   const refreshPush = async (options: { askAgain?: boolean } = {}) => {
+    const signedInAs = useAuth.getState().me?.id;
     setPushBusy(true);
     try {
       const result = await registerForPush(options);
@@ -591,9 +592,12 @@ export default function SettingsScreen() {
       if (!result.token) return;
       const tap = options.askAgain !== false;
       const fresh = tap ? null : await readPushSlot(result.token);
+      if (!stillSignedInAs(signedInAs)) return;
       if (tap || (await pushTokenNeedsSending(result.token, fresh ? fresh.hasPushToken : me?.hasPushToken))) {
         try {
+          if (!stillSignedInAs(signedInAs)) return;
           await api.setPushToken({ token: result.token, platform: PLATFORM });
+          if (!stillSignedInAs(signedInAs)) return;
           // as the bridge does: logout clears only the token stored here
           await setItem(StorageKeys.pushToken, result.token);
           setSlotHere(true);
@@ -624,6 +628,20 @@ export default function SettingsScreen() {
     }
   };
 
+  /**
+   * Whether the session that started a push read is still the one signed in.
+   * The /me read before a send can take up to the client's timeout, and a
+   * logout in that time (here, or on Ben after leaving Ayarlar) clears the
+   * slot and the stored token: a late send would point the signed-out
+   * account's pushes at this phone, with `api` still holding the old token,
+   * and write back the token logout removed. The id, not the token: the
+   * weekly renewal swaps the token without ending the session.
+   */
+  const stillSignedInAs = (userId: string | undefined): boolean => {
+    const now = useAuth.getState();
+    return Boolean(userId && now.token && now.me?.id === userId);
+  };
+
   /** null when the server does not say (an older one, no answer) */
   const slotIsHere = (fresh: Me | null): boolean | null =>
     typeof fresh?.pushTokenIsThisPhone === 'boolean' ? fresh.pushTokenIsThisPhone : null;
@@ -635,12 +653,15 @@ export default function SettingsScreen() {
   };
 
   // Read on mount. Inlined rather than calling the two helpers so nothing sets
-  // state synchronously inside the effect, and a screen closed mid-read stops.
+  // state synchronously inside the effect, and a screen closed mid-read sets
+  // none. Leaving Ayarlar alone does not stop the send (the slot still wants
+  // this phone's token); a logout meanwhile does (`stillSignedInAs`).
   // Opening Ayarlar is not a tap on "ask": by now the slide or the bridge has
   // asked this run, and a dialog right after a no there would come out of
   // nowhere (and on Android a second no is the last one).
   useEffect(() => {
     let cancelled = false;
+    const signedInAs = useAuth.getState().me?.id;
     (async () => {
       const [pushResult, stepResult, hcBackgroundResult, screenTimeResult, alertsOn, backgroundResult] =
         await Promise.all([
@@ -663,9 +684,12 @@ export default function SettingsScreen() {
       // cleared it (`pushTokenNeedsSending`).
       if (!pushResult.token) return;
       const fresh = await readPushSlot(pushResult.token);
+      if (!stillSignedInAs(signedInAs)) return;
       if (await pushTokenNeedsSending(pushResult.token, fresh ? fresh.hasPushToken : me?.hasPushToken)) {
         try {
+          if (!stillSignedInAs(signedInAs)) return;
           await api.setPushToken({ token: pushResult.token, platform: PLATFORM });
+          if (!stillSignedInAs(signedInAs)) return;
           await setItem(StorageKeys.pushToken, pushResult.token);
           if (!cancelled) setSlotHere(true);
         } catch {
