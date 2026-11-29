@@ -1,3 +1,4 @@
+import { StorageKeys, setJson } from '@/lib/storage';
 import {
   GRACE_MS,
   abandon,
@@ -5,8 +6,10 @@ import {
   elapsedMs,
   finishEarly,
   focusMinutesLeft,
+  loadSession,
   onBackground,
   onForeground,
+  saveSession,
   snapshot,
   tick,
 } from '@/services/focus';
@@ -96,6 +99,45 @@ describe('focus session engine', () => {
     expect(finishEarly(abandoned, T0 + 6 * 60_000)).toBe(abandoned);
     const done = tick(running, T0 + 25 * 60_000);
     expect(finishEarly(done, T0 + 26 * 60_000)).toBe(done);
+  });
+
+  describe('restoring the stored session', () => {
+    afterEach(async () => {
+      await saveSession(null);
+    });
+
+    it('abandons one that was running when the app died, on the time it had banked', async () => {
+      // five minutes in, a trip out and back, then the app is killed mid-run
+      const away = onBackground(createSession('c1', 45, 'sess-1', T0), T0 + 5 * 60_000);
+      await saveSession(onForeground(away, T0 + 5 * 60_000 + 1000));
+      const s = await loadSession(T0 + 40 * 60_000);
+      expect(s).toMatchObject({ status: 'abandoned', accumulatedMs: 5 * 60_000, segmentStartedAt: null, leftAt: null });
+      // the time the app was dead hands out no minutes
+      expect(snapshot(s!, T0 + 40 * 60_000).earnedMinutes).toBe(5);
+    });
+
+    it('treats a paused one as coming back to the foreground: on within the grace window, abandoned past it', async () => {
+      const paused = onBackground(createSession('c1', 45, 'sess-1', T0), T0 + 60_000);
+      await saveSession(paused);
+      expect(await loadSession(T0 + 60_000 + GRACE_MS - 1)).toMatchObject({
+        status: 'running',
+        accumulatedMs: 60_000,
+        segmentStartedAt: T0 + 60_000 + GRACE_MS - 1,
+        leftAt: null,
+      });
+      expect(await loadSession(T0 + 60_000 + GRACE_MS + 1)).toMatchObject({ status: 'abandoned', accumulatedMs: 60_000 });
+    });
+
+    it('hands back a finished one as it was, and nothing for an empty or broken slot', async () => {
+      const done = tick(createSession('c1', 15, 'sess-1', T0), T0 + 15 * 60_000);
+      await saveSession(done);
+      expect(await loadSession(T0 + 20 * 60_000)).toEqual(done);
+
+      await saveSession(null);
+      expect(await loadSession(T0)).toBeNull();
+      await setJson(StorageKeys.focusSession, { status: 'running' });
+      expect(await loadSession(T0)).toBeNull();
+    });
   });
 });
 
