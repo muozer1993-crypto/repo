@@ -783,7 +783,7 @@ is written unchanged. Anything else (pipe, file, Docker, tests) keeps pino's JSO
 
 `npm run internet` (`scripts/internet.mjs`) supervises: the server runs as `node --import tsx src/index.ts` (one process,
 IPC channel). Stop = IPC shutdown, SIGKILL after 15 s. A server exit that was not asked for is restarted with the same
-PUBLIC_URL after 1 / 5 / 15 s; the 5th crash within 10 min pauses the server for `KOYDUM_CRASH_PAUSE_MS` (5 min), with
+PUBLIC_URL after 1 / 5 / 15 s (`KOYDUM_RESTART_DELAYS_MS`, comma-separated, tests only); the 5th crash within 10 min pauses the server for `KOYDUM_CRASH_PAUSE_MS` (5 min), with
 the tunnel and its address kept, then starts it again with a fresh crash count. Exit code 3 is not a crash: it pauses
 at once, without the 1 / 5 / 15 s retries. The script reads stdin as lines (readline, `terminal: false`, so stdin never
 goes raw and Ctrl+C stays SIGINT; a closed stdin means no commands), trimmed and Turkish-lowercased: `y` or `yeniden`
@@ -792,7 +792,7 @@ one at once, and clears the crash count; `dur` stops the server and holds it, no
 Windows npm install cannot replace better-sqlite3's .node while a server has it open; `yonet -- geri-yukle` refuses
 while a server is up, and this keeps the tunnel and its address through a restore); anything else prints the two
 commands. A cloudflared that exits after printing its address leaves the server running (LAN and scheduler still work)
-and is restarted with a 5 s → 60 s backoff, forever; a new address restarts the server with it and prints the banner
+and is restarted with a 5 s (`KOYDUM_TUNNEL_RETRY_MS`, tests only) → 60 s backoff, forever; a new address restarts the server with it and prints the banner
 again. The address is a bare `https://<words>.trycloudflare.com`: not `api.trycloudflare.com` (the endpoint an offline
 cloudflared names in its error, which answered invite links with 405) and nothing followed by a path. A first tunnel
 that fails (cloudflared exits without an address, or none in `TUNNEL_TIMEOUT_MS`, 60 s) does not end the script: it

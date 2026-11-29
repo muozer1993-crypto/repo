@@ -70,7 +70,7 @@ async function waitFor<T>(check: () => Promise<T | null>, ms = 30_000): Promise<
   while (Date.now() < until) {
     const value = await check().catch(() => null);
     if (value) return value;
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 50));
   }
   throw new Error('timed out');
 }
@@ -79,6 +79,26 @@ function tempDir(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'koydum-internet-'));
   dirs.push(dir);
   return dir;
+}
+
+/**
+ * The restart after a crash, shortened for the tests through KOYDUM_RESTART_DELAYS_MS
+ * (1 s in production). A check that no restart comes waits five times that after the
+ * exit a restart would follow, so a wrong one has every chance to show.
+ */
+const RESTART_MS = 100;
+const NO_RESTART_MS = 5 * RESTART_MS;
+
+/** Resolves once the process is gone and reaped: its parent has seen the exit, which any restart follows. */
+async function reaped(pid: number): Promise<void> {
+  await waitFor(async () => {
+    try {
+      process.kill(pid, 0);
+      return null;
+    } catch {
+      return true;
+    }
+  }, 10_000);
 }
 
 /** A stand-in cloudflared that stays up with https://tunel-<n>.trycloudflare.com, n counting the tunnels opened. */
@@ -284,9 +304,14 @@ describe('npm run internet', () => {
     const pid = Number(/sunucu pid (\d+)/.exec(run.output())?.[1]);
     expect(pid).toBeGreaterThan(0);
 
+    const killed = Date.now();
     process.kill(pid, 'SIGKILL');
     await waitFor(async () => (run.output().includes('yeniden açıyorum') ? true : null), 10_000);
     expect(run.output()).toContain('Adres aynı, kimseye yeni bağlantı atma.');
+    // no KOYDUM_RESTART_DELAYS_MS here: the production schedule, whose first restart
+    // waits 1 s (900 ms leaves room for timer rounding, none for a shortened wait)
+    await waitFor(async () => (run.pids().length === 2 ? true : null), 10_000);
+    expect(Date.now() - killed).toBeGreaterThanOrEqual(900);
 
     // a new process, the same tunnel, the same address
     await waitFor(async () => ((await publicUrlOf(port)) === url ? true : null));
@@ -301,7 +326,7 @@ describe('npm run internet', () => {
     const dir = tempDir();
     const fake = tunnelPerAddress(dir);
     const port = await freePort();
-    const run = runScript(port, fake, dir, { keyboard: true });
+    const run = runScript(port, fake, dir, { keyboard: true, env: { KOYDUM_RESTART_DELAYS_MS: String(RESTART_MS) } });
     const url = 'https://tunel-1.trycloudflare.com';
     await waitFor(async () => ((await publicUrlOf(port)) === url ? true : null));
     expect(run.output()).toContain("Kodu güncelledin mi (git pull, npm install)? Burada y yazıp\n    Enter'a bas");
@@ -317,7 +342,8 @@ describe('npm run internet', () => {
     run.type('DUR');
     await waitFor(async () => (run.output().includes('Sunucu durdu, tünel açık, adres aynı.') ? true : null), 20_000);
     expect(await portClosed(port)).toBe(true);
-    await new Promise((r) => setTimeout(r, 1_500));
+    // the held line is printed on the exit, which a restart would follow
+    await new Promise((r) => setTimeout(r, NO_RESTART_MS));
     expect(run.pids()).toHaveLength(2);
     expect(child!.exitCode).toBeNull();
 
@@ -380,11 +406,14 @@ describe('npm run internet', () => {
     fs.writeFileSync(path.join(dir, 'data'), '');
     const port = await freePort();
     // the pause outlasts the test: only y + Enter can bring the server back in time
-    const run = runScript(port, fake, dir, { keyboard: true, env: { KOYDUM_CRASH_PAUSE_MS: '600000' } });
+    const run = runScript(port, fake, dir, {
+      keyboard: true,
+      env: { KOYDUM_CRASH_PAUSE_MS: '600000', KOYDUM_RESTART_DELAYS_MS: '100,200,300' },
+    });
     const url = 'https://tunel-1.trycloudflare.com';
 
-    // 1 + 5 + 15 + 15 s between the five starts
-    await waitFor(async () => (run.output().includes('Tüneli açık tutuyorum') ? true : null), 75_000);
+    // 0.1 + 0.2 + 0.3 + 0.3 s between the five starts (1 + 5 + 15 + 15 s in production)
+    await waitFor(async () => (run.output().includes('Tüneli açık tutuyorum') ? true : null), 20_000);
     expect(run.output()).toContain(`Tüneli açık tutuyorum, adres aynı: ${url}`);
     expect(run.output()).toContain("10 dakikada bir yeniden deneyeceğim; düzelttiysen burada y yazıp Enter'a bas.");
     expect(run.pids()).toHaveLength(5);
@@ -398,7 +427,7 @@ describe('npm run internet', () => {
     expect(fs.readFileSync(path.join(dir, 'count'), 'utf8').trim()).toBe('1');
 
     expect(await ctrlC()).toBe(0);
-  }, 100_000);
+  }, 60_000);
 
   onPosix('waits for y + Enter instead of crashing when a package is missing', async () => {
     const dir = tempDir();
@@ -408,12 +437,13 @@ describe('npm run internet', () => {
     const port = await freePort();
     const run = runScript(port, fake, dir, {
       keyboard: true,
-      env: { NODE_OPTIONS: withoutFastify(dir, flag), KOYDUM_CRASH_PAUSE_MS: '600000' },
+      env: { NODE_OPTIONS: withoutFastify(dir, flag), KOYDUM_CRASH_PAUSE_MS: '600000', KOYDUM_RESTART_DELAYS_MS: String(RESTART_MS) },
     });
 
     await waitFor(async () => (run.output().includes('Bir paket eksik (fastify)') ? true : null), 20_000);
     // not a crash: no restart a second later that would fail the same way
-    await new Promise((r) => setTimeout(r, 2_000));
+    await reaped(run.pids()[0]);
+    await new Promise((r) => setTimeout(r, NO_RESTART_MS));
     expect(run.output()).not.toContain('Sunucu düştü');
     expect(run.pids()).toHaveLength(1);
     expect(child!.exitCode).toBeNull();
@@ -431,11 +461,14 @@ describe('npm run internet', () => {
     const dir = tempDir();
     const fake = tunnelPerAddress(dir);
     const port = await freePort();
-    const run = runScript(port, fake, dir, { env: { NODE_OPTIONS: deniedListen(dir), KOYDUM_CRASH_PAUSE_MS: '600000' } });
+    const run = runScript(port, fake, dir, {
+      env: { NODE_OPTIONS: deniedListen(dir), KOYDUM_CRASH_PAUSE_MS: '600000', KOYDUM_RESTART_DELAYS_MS: String(RESTART_MS) },
+    });
 
     await waitFor(async () => (run.output().includes(`✗ ${port} portunu açmaya izin yok`) ? true : null), 20_000);
     // a restart a second later would be refused the same port: the window waits with the tunnel
-    await new Promise((r) => setTimeout(r, 2_000));
+    await reaped(run.pids()[0]);
+    await new Promise((r) => setTimeout(r, NO_RESTART_MS));
     expect(run.output()).not.toContain('Sunucu düştü');
     expect(run.pids()).toHaveLength(1);
     expect(child!.exitCode).toBeNull();
@@ -459,7 +492,8 @@ describe('npm run internet', () => {
       ].join('\n'),
     );
     const port = await freePort();
-    const run = runScript(port, fake, dir);
+    // the reopen 2 s after the drop (5 s in production), well after the Wi-Fi check below
+    const run = runScript(port, fake, dir, { env: { KOYDUM_TUNNEL_RETRY_MS: '2000' } });
 
     await waitFor(async () => ((await publicUrlOf(port)) === 'https://tunel-1.trycloudflare.com' ? true : null));
     fs.writeFileSync(path.join(dir, 'drop'), '');
@@ -485,7 +519,7 @@ describe('npm run internet', () => {
       'exit 1',
     ]);
     const port = await freePort();
-    const run = runScript(port, fake, dir, { keyboard: true });
+    const run = runScript(port, fake, dir, { keyboard: true, env: { KOYDUM_RESTART_DELAYS_MS: String(RESTART_MS) } });
 
     await waitFor(async () => ((await publicUrlOf(port)) === 'https://tunel-1.trycloudflare.com' ? true : null));
     fs.writeFileSync(path.join(dir, 'drop'), '');
@@ -533,7 +567,8 @@ describe('npm run internet', () => {
     expect(run.output()).toContain('Tünel açılamadı: internet yok ya da Cloudflare şu an tünel vermiyor.');
     expect(run.output()).toContain("Sunucuyu yine de açıyorum, evdeki Wi-Fi'dan bağlananlar oynayabilir.");
 
-    // it keeps trying, backing off, and says so once per try
+    // it keeps trying, backing off, and says so once per try; no KOYDUM_TUNNEL_RETRY_MS
+    // here, so this holds the production backoff: 5 s, then 10
     await waitFor(async () => (run.output().includes('Tünel hâlâ açılmadı, 10 saniye sonra yine deniyorum.') ? true : null), 15_000);
     expect(Number(fs.readFileSync(path.join(dir, 'count'), 'utf8'))).toBeGreaterThanOrEqual(2);
 
@@ -571,7 +606,9 @@ describe('npm run internet', () => {
       'exec sleep 600',
     ]);
     const port = await freePort();
-    const run = runScript(port, fake, dir, { env: { TUNNEL_TIMEOUT_MS: '2000' } });
+    // retries 2 s, then 4 (5 and 10 in production): the server started without a tunnel
+    // has 6 s to answer /health before the third try restarts it with an address
+    const run = runScript(port, fake, dir, { env: { TUNNEL_TIMEOUT_MS: '2000', KOYDUM_TUNNEL_RETRY_MS: '2000' } });
 
     // the home Wi-Fi gets a server before there is any tunnel
     const health = await waitFor(() => healthOf(port));
@@ -585,7 +622,7 @@ describe('npm run internet', () => {
     // the 429 in between was the second try
     expect(fs.readFileSync(path.join(dir, 'count'), 'utf8').trim()).toBe('3');
     const output = run.output();
-    expect(output).toContain('Tünel hâlâ açılmadı, 10 saniye sonra yine deniyorum.');
+    expect(output).toContain('Tünel hâlâ açılmadı, 4 saniye sonra yine deniyorum.');
     // the first address the group hears of, once, with the first-time wording
     expect(output.match(/KOYDUM internette/g)).toHaveLength(1);
     expect(output).toContain(`KOYDUM internette:  ${url}`);

@@ -49,8 +49,14 @@ const TUNNEL_TIMEOUT_MS = Number.parseInt(process.env.TUNNEL_TIMEOUT_MS ?? '6000
 // that one running on the port
 const TSX = pathToFileURL(require.resolve('tsx')).href;
 
-/** Waits before restarting a crashed server: the 1st, the 2nd, and every later crash. */
-const RESTART_DELAYS_MS = [1_000, 5_000, 15_000];
+/**
+ * Waits before restarting a crashed server: the 1st, the 2nd, and every later crash.
+ * KOYDUM_RESTART_DELAYS_MS (comma-separated ms, e.g. 100,200,300) is for the tests
+ * only: they shorten the waits with it. Unset or not a list of positive numbers,
+ * the 1 / 5 / 15 s here hold.
+ */
+const restartDelays = (process.env.KOYDUM_RESTART_DELAYS_MS ?? '').split(',').map((ms) => Number.parseInt(ms, 10));
+const RESTART_DELAYS_MS = restartDelays.every((ms) => ms > 0) ? restartDelays : [1_000, 5_000, 15_000];
 /** This many crashes inside the window is a bug restarting will not fix soon. */
 const CRASH_LIMIT = 5;
 const CRASH_WINDOW_MS = 10 * 60_000;
@@ -66,8 +72,12 @@ const PAUSE_MS = Number.parseInt(process.env.KOYDUM_CRASH_PAUSE_MS ?? '300000', 
  * import). It printed what to do; a retry within seconds would fail the same way.
  */
 const NEEDS_OWNER_EXIT_CODE = 3;
-/** Reopening a dropped tunnel backs off from 5 s to a minute and never gives up: the internet comes back. */
-const TUNNEL_RETRY_FIRST_MS = 5_000;
+/**
+ * Reopening a dropped tunnel backs off from 5 s to a minute and never gives up: the
+ * internet comes back. KOYDUM_TUNNEL_RETRY_MS (the first wait, in ms) is for the
+ * tests only: they shorten the backoff with it.
+ */
+const TUNNEL_RETRY_FIRST_MS = Number.parseInt(process.env.KOYDUM_TUNNEL_RETRY_MS ?? '5000', 10) || 5_000;
 const TUNNEL_RETRY_MAX_MS = 60_000;
 /** The server waits up to 10 s for a push flush in flight (services/scheduler.ts); killed only after that. */
 const SHUTDOWN_GRACE_MS = 15_000;
