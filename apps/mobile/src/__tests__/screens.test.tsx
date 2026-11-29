@@ -8377,6 +8377,24 @@ describe('a pull-to-refresh with an entry parked', () => {
     await settle();
   }
 
+  /** Only the timeouts wait for the test; everything else runs as usual. */
+  function fakeTimeouts(): void {
+    jest.useFakeTimers({
+      doNotFake: [
+        'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame',
+        'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',
+      ],
+    });
+  }
+
+  async function advance(ms: number): Promise<void> {
+    for (let i = 0; i < 10; i++) {
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(i === 0 ? ms : 0);
+      });
+    }
+  }
+
   it('sends it before Ana sayfa reads the cards again', async () => {
     api.challenges = jest.fn(async () => {
       calls.push('challenges');
@@ -8460,20 +8478,7 @@ describe('a pull-to-refresh with an entry parked', () => {
     calls = [];
     const spinner = () => (tree.root.findByType(RefreshControl).props as { refreshing: boolean }).refreshing;
 
-    // only the timeouts wait for the test; everything else runs as usual
-    jest.useFakeTimers({
-      doNotFake: [
-        'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame',
-        'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',
-      ],
-    });
-    const advance = async (ms: number) => {
-      for (let i = 0; i < 10; i++) {
-        await act(async () => {
-          await jest.advanceTimersByTimeAsync(i === 0 ? ms : 0);
-        });
-      }
-    };
+    fakeTimeouts();
     try {
       act(() => {
         (tree.root.findByType(RefreshControl).props as { onRefresh: () => void }).onRefresh();
@@ -8493,6 +8498,50 @@ describe('a pull-to-refresh with an entry parked', () => {
       expect(await readQueue()).toEqual([]);
     } finally {
       // a failed expectation must not leave the flush holding the queue
+      land();
+      jest.useRealTimers();
+    }
+  });
+
+  it('waits a few seconds on Ana sayfa too, and reads the cards again when the upload lands', async () => {
+    // the same photo on the same weak uplink, pulled on the screen people pull most
+    let land: () => void = () => {};
+    api.addEntry = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          calls.push('addEntry');
+          land = () => resolve({ entry: { value: 1, late: false }, standings: [] });
+        })
+    );
+    api.challenges = jest.fn(async () => {
+      calls.push('challenges');
+      return [];
+    });
+    const HomeScreen = require('@/app/(app)/(tabs)/index').default;
+    const tree = renderScreen(<HomeScreen />);
+    await settle();
+    calls = [];
+    const spinner = () => (tree.root.findByType(RefreshControl).props as { refreshing: boolean }).refreshing;
+
+    fakeTimeouts();
+    try {
+      act(() => {
+        (tree.root.findByType(RefreshControl).props as { onRefresh: () => void }).onRefresh();
+      });
+      await advance(PULL_FLUSH_WAIT_MS - 1);
+      expect(calls).toEqual(['addEntry']);
+      expect(spinner()).toBe(true);
+
+      await advance(1);
+      expect(calls).toEqual(['addEntry', 'challenges']);
+      expect(spinner()).toBe(false);
+
+      // the upload ends after the pull let go: the cards show it counted
+      await act(async () => land());
+      await advance(0);
+      expect(calls).toEqual(['addEntry', 'challenges', 'challenges']);
+      expect(await readQueue()).toEqual([]);
+    } finally {
       land();
       jest.useRealTimers();
     }
