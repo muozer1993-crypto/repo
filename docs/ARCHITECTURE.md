@@ -262,11 +262,14 @@ değil: grup çelıncını başka biri açmışsa yeni geleni ne açan (kankası
 dağıtan (açan değil) ekleyebiliyordu, üç kişi WhatsApp'ta çözüyordu. Artık kabul etmiş her oyuncu
 kendi kankasını çağırır. Eklenen, sihirbazda seçilmiş gibi `invited` girer ve aynı kapıdan kabul
 eder; satır kimin çağırdığını tutar (`invited_by`, boşsa açan): ret ona gider, ana sayfadaki davet
-kartı da onun adını yazar. İptal yine yalnızca açanındır. Kapı da ikisi için aynı anda
-kapanır (`acceptClosesAt`: bitişten bir saat önce, kısa çelıncta sürenin son dörtte biri); kabul
-edilemeyecek bir davet boş bir bildirimdir. Sunucu bu anı her çelıncla gönderir
-(`Challenge.acceptClosesAt`) ve uygulama kapıyı kuralın kendi kopyasına değil, ona bakarak kapatır:
-ana sayfa, kapısı kapanmış daveti "Davetler"de göstermez; çelınc ekranı "Varım" ve "Katıl" yerine
+kartı da onun adını yazar. İptal yine yalnızca açanındır, o da çelınctan ayrılmadıysa: başlamamış
+çelınctan çıkana "Çelınc sensiz başlayacak" dendi, çelınc artık kalanlarındır (403
+`not_participant`), uygulama da ona "İptal et"i göstermez. Kapı da sihirbazda seçilen için de
+sonradan eklenen için de aynı anda kapanır (`acceptClosesAt`: bitişten bir saat önce, kısa
+çelıncta sürenin son dörtte biri); kabul edilemeyecek bir davet boş bir bildirimdir. Sunucu bu
+anı her çelıncla gönderir (`Challenge.acceptClosesAt`) ve uygulama kapıyı kuralın kendi
+kopyasına değil, ona bakarak kapatır: ana sayfa, kapısı kapanmış daveti "Davetler"de göstermez;
+çelınc ekranı "Varım" ve "Katıl" yerine
 "Bu çelınca katılım kapandı." der. Eskiden ikisi de her dokunuşta yalnızca hata veren bir düğme
 sunuyordu. Kapı açıkken davetli, "Varım"ın hemen üstünde kuralları görür (kim kazanır, kaç gün, hangi
 saate kadar, elle girilen sayıya fotoğraf gerekir mi, girilmeyen gün kaç sayılır, ödül ve ceza):
@@ -435,7 +438,8 @@ girişler alır, sıralamayı döndürür. Veritabanına, tarihe veya ağa dokun
 sonrası bunu bellekte yeniden çalıştırır; kaydedilmiş bir "skor" alanı yoktur, sadece çelınc
 kapanırken sonuç `challenge_participants.final_score` alanına yazılır (sırası ve gün sayısıyla,
 `final_rank`, `final_days`). Bitmiş çelınc bir daha puanlanmaz, sıralaması bu üçünden okunur;
-`final_days`'ten (migration 021) önce bitmiş olan eskisi gibi puanlanır.
+`final_days`'ten (migration 021) önce bitmiş olan da, `/dev/finalize`'ın bitişten önce bitirdiği
+de eskisi gibi puanlanır.
 
 Altı metrik türü vardır ve hepsi aynı arayüze oturur: `auto_steps`, `focus_minutes`,
 `checkin_deadline`, `daily_boolean`, `manual_count`, `manual_lower_is_better`. Yeni bir çelınc
@@ -524,7 +528,9 @@ birincileri ve kaçıncı olduğunu söyler (`role: 'loser'`, `winnerId: null`; 
 sayar, sonuç ekranı, kart ve geçmiş de ona cezayı ve YEDİN'i ("Nazik"te KAYBETTİN'i) gösterir.
 Kimin kime hangi hakla konuştuğuna rota karar verir (`tauntModeFor`). Cevapta ve beraberlikte
 başka havuzdan istenen bir şablon o durumun kendi havuzundan biriyle değiştirilir: berabere biten
-çelıncta "Ali koydu" yalan olurdu. Bildirim kimden geldiğini taşır (`fromUserId`), gelen kutusu yüzü oradan bulur.
+çelıncta "Ali koydu" yalan olurdu. Kankanın elle dürtmesi de yalnızca dürtme havuzundan konuşur
+(`sendPoke`): süren bir yarışta istenen kazanma ya da rövanş lafı, olmamış bir sonucu ilan ederdi.
+Bildirim kimden geldiğini taşır (`fromUserId`), gelen kutusu yüzü oradan bulur.
 Sonuç bekleyen bir çelınc (telefonların saati, itiraz) `finished` olmadığı için bu haklar da o
 zamana kadar kapalıdır.
 
@@ -1033,8 +1039,8 @@ saniyede kendiliğinden beliriyor, uygulama takılmış gibi görünüyordu.
 
 ## Telefonun kendi okuduğu değerler
 
-İki metrik elle girilmez, telefon söyler: adımlar ve (Android'de) ekran süresi. İkisi de aynı
-kalıpla akar:
+İki metriği elle girmek gerekmez, telefon söyler: adımlar ve (Android'de) ekran süresi. İkisi de
+aynı kalıpla akar:
 
 ```
 cihaz → services/stepSync.ts / screenTimeSync.ts → POST /me/steps | /me/screen-time
@@ -1048,9 +1054,16 @@ Hangi çelınc tipinin hangi cihaz verisiyle dolduğunu katalog söyler (`Challe
 uyar (`dayWindowIssue`): pencere dışı, gelecek ya da 7 günden eski bir gün sessizce atlanır, ham
 okuma yine de saklanır.
 
-Cihaz kaynağı (`pedometer`, `health_connect`, `usage_stats`) elle yazılmış değerin üstüne yazar;
-tersi yasaktır: telefonun okuduğu bir gün için `manual` yazmaya kalkan istek 409 `device_locked`
-alır. Kanıt fotoğrafı da sadece `manual` için zorunludur.
+Ekran süresinde cihaz kaynağı (`usage_stats`) elle yazılmış değerin üstüne yazar; tersi yasaktır:
+telefonun okuduğu bir güne `manual` yazmaya kalkan istek 409 `device_locked` alır. Adımda
+(`pedometer`, `health_connect`) böyle bir kilit yoktur. Daha düşük bir adım okuması eksik bir
+kaynaktır, düzeltme değil: Health Connect'i de Recording API'si de olmayan (Play hizmetleri
+eski) bir Android yalnızca uygulama açıkken sayar, çelınc da ona günün gerçek sayısını "Beyan
+et" ile yazmasını söyler. Bu yüzden telefonun sayısı elle yazılmış bir beyanı ancak ondan büyükse
+ezer. "Beyan et" ile yazılan sayı da telefonun okuduğu günün yerine geçer, küçük olsa bile;
+sonraki senkron daha büyük bir sayı getirirse (itiraz sürmüyorsa) gün yine telefonun olur. Adımda
+telefonla beyan arasındaki tek kilit itirazdır: itirazla yanmış bir güne elle yazmak 409
+`day_rejected` alır (aşağıda). Kanıt fotoğrafı da sadece `manual` için zorunludur.
 
 Uygulama giriş ucuna (`POST /challenges/:id/entries`) hiçbir zaman cihaz kaynağı göndermez,
 telefonlar yukarıdaki iki senkron ucunu kullanır. O uca cihaz kaynağıyla gelen bir giriş elle
@@ -1059,12 +1072,13 @@ hazırlanmış bir istektir ve senkronun kurallarından fazlasını alamaz: tele
 okudu" yazamaz, itirazla düşmüş bir günü geri getiremez. Böyle bir istekte satır olduğu gibi
 kalır, cevap yine 200 olur.
 
-Telefonun bir güne okuduğu değer sadece büyür: adım da ekran süresi de. Ekran süresi modülü günün
-başından şu ana kadarki ön plan süresini toplar; aynı gün için daha düşük bir okuma ya ikinci bir
-telefondur ya da kullanım geçmişi silinmiş bir telefon, hiçbir zaman düzeltme değil. Bu yüzden
-`screen_time_daily` günün en yüksek okumasını tutar (`MAX`) ve dağıtım da o sayıyı gönderir; 300'ün
-ardından gelen 5 günü kimseye hediye etmez. Elle yazılmış bir günü telefon yine her durumda ezer,
-küçük olsun büyük olsun; sadece telefonun kendi okuduğu bir gün aşağı inmez. `updated_at` sayı
+Telefonun bir güne okuduğu değeri sonraki bir senkron hiçbir zaman düşürmez: adımda da ekran
+süresinde de. Ekran süresi modülü günün başından şu ana kadarki ön plan süresini toplar; aynı gün
+için daha düşük bir okuma ya ikinci bir telefondur ya da kullanım geçmişi silinmiş bir telefon,
+hiçbir zaman düzeltme değil. Bu yüzden `screen_time_daily` günün en yüksek okumasını tutar (`MAX`)
+ve dağıtım da o sayıyı gönderir; 300'ün ardından gelen 5 günü kimseye hediye etmez. Ekran süresinde
+elle yazılmış bir günü telefon yine ezer, küçük olsun büyük olsun (itiraz sürerken dokunmaz,
+aşağıda); sadece telefonun kendi okuduğu bir gün bir senkronla aşağı inmez. `updated_at` sayı
 değişmese de her senkronda yenilenir.
 
 İtirazla düşen (`rejected`) elle yazılmış bir gün sıfırda kalmaz: telefonun o güne okuduğu değer,
@@ -1336,7 +1350,8 @@ döner (`provableOrigin`). Telefon aynı hesabı token'daki imzayla yapar ve adr
 adres olduğuna bakar. Anahtarı bilmeyen bir kopya cevap veremez; soruyu gerçek sunucuya aktaran
 biri de gerçek adres için bir cevap alır, telefon onu reddeder. Bunun için adres hiçbir zaman
 Host ya da X-Forwarded-* başlığından gelmez: aradaki biri oraya kendi adresini yazar (telefon
-zaten bağlandığı adresi yazar). Adres PUBLIC_URL'dir; o yoksa bağlantının geldiği soketin yerel
+zaten bağlandığı adresi yazar). Adres PUBLIC_URL'dir (localhost'u gösteren PUBLIC_URL yok
+sayılır, eski `.env.example`'ın değeriydi); o yoksa bağlantının geldiği soketin yerel
 adresidir (`http://192.168.1.142:4000`), onu da işletim sistemi seçer. Soket loopback'teyse önde
 aynı makinede bir tünel ya da proxy vardır ve telefonun hangi adrese bağlandığı bilinmez; sunucu
 404 `no_public_url` döner, telefon da orayı başka sunucu sayar (çıkış yapıp orada giriş). Ama
@@ -1541,6 +1556,15 @@ başlıyorsa gerisi çözülmeden saklanır (`services/images.ts` yalnızca üst
 arkasındaki çöp `nosniff` ve `sandbox`'lı CSP ile sunulur, resimden başka bir şey olarak açılamaz;
 asıl tehlike diskin dolmasıydı.
 
+Girişin kanıtı da yalnızca bu klasörden olabilir: `/uploads/<ad>` (`uploadPathOf`,
+`packages/shared/src/schemas.ts`). Eskiden şema her http(s) adresini alıyordu; çelınctaki her telefon
+akıştaki küçük resmi sormadan yüklediği için, kanıtı kendi sunucusuna koyan biri bakan herkesin IP
+adresini ve ne zaman baktığını öğrenirdi. Şimdi başka bir adres 400 `validation` alır; eski
+sunucuların cevapladığı gibi önünde bir http(s) adresi olan yol, adres atılıp yol olarak saklanır.
+Önceden saklanmış başka adresler veritabanında kalır, ama sunucu onları fotoğrafsız gibi `null`
+gönderir (`serialize.ts`). Telefon da `/uploads/<ad>`'ı hep kendi kullandığı sunucu adresine göre
+çözer, başka bir sunucudaki adresi hiç yüklemez (`utils/url.ts`).
+
 ## Çöp hesaplar
 
 Hesap açmak için sunucuya ulaşmak yeter, kullanıcı adıyla kanka isteği de herkese gidebilir. Bir
@@ -1689,9 +1713,10 @@ MB; fotoğraflı birkaç spor çelıncı, sunucuyu açanın dizüstünde kimseni
 bırakıyordu, `scrubUploadDir` de her açılışta hepsine bakıyordu. Şimdi zamanlayıcı her günün ilk
 turunda (açılıştaki de sayılır) `sweepOrphanPhotos`'u çalıştırır (`services/photos.ts`). O, adı
 sunucunun verdiği türden (`<uuid>.jpg|png|webp`), hiçbir girişin göstermediği (aynı `…/uploads/<ad>`
-kuralıyla, göreli ya da başında sunucu adresiyle) ve 7 günden eski dosyaları siler. Bir hafta,
-telefonda sıraya girmiş bir giriş için: kuyruk fotoğrafı yükleyip dönen adresi saklar, giriş günler
-sonra gidebilir; bir itirazın cevabı da gönderilmeden önce yüklenir. Kilitli bir dosya (Windows'ta
+kuralıyla, göreli ya da eski sunucuların yazdığı gibi başında bir adresle) ve 7 günden eski
+dosyaları siler. Bir hafta, telefonda sıraya girmiş bir giriş için: kuyruk fotoğrafı yükleyip
+dönen adresi saklar, giriş günler sonra gidebilir; bir itirazın cevabı da gönderilmeden önce
+yüklenir. Kilitli bir dosya (Windows'ta
 açık bir fotoğraf görüntüleyici) atlanır, ertesi gün yine denenir. Bellekteki bir veritabanında tur
 hiç çalışmaz: önceki açılışların yüklediklerinden habersizdir, klasördeki her dosya ona sahipsiz
 görünür. Hiçbir giriş tek bir fotoğraf bile göstermiyorsa da hiçbir şey silinmez: bu, yeni
