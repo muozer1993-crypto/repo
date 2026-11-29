@@ -426,8 +426,11 @@ export function sendPoke(db: Database, input: SendPokeInput): SendPokeResult {
   const standings = computeStandings(db, challenge, now);
   const vars = tauntVars(type, challenge, from, to, standings);
   const recipientMax = levelOf(to);
+  // A poke only speaks from the poke pool: a win, revenge or reply line in a
+  // race still running would announce a result that has not happened.
+  const requestedId = templateId !== undefined && getTaunt(templateId)?.context === 'poke' ? templateId : undefined;
   const template = resolveTauntForRecipient(
-    templateId,
+    requestedId,
     'poke',
     recipientMax,
     seedFrom(challenge.id, from.id, to.id, last?.id ?? ''),

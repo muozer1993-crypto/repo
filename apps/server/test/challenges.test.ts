@@ -5,7 +5,7 @@
  * (`makeApp`), so "now" is exact and no test depends on wall-clock timing.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { LIMITS, addDays, todayKey, DEFAULT_TIMEZONE, type ChallengeDetail, type ChallengeResults, type ChallengeSummary, type LeaderboardEntry, type Challenge } from '@koydum/shared';
+import { LIMITS, TAUNTS, addDays, todayKey, DEFAULT_TIMEZONE, type ChallengeDetail, type ChallengeResults, type ChallengeSummary, type LeaderboardEntry, type Challenge } from '@koydum/shared';
 import { invitableFor, runSchedulerOnce, sendNudges, sendReminders } from '../src/services/challenges.js';
 import { listByType } from '../src/services/notifications.js';
 import { authed, befriend, makeApp, registerUser, type RegisteredUser, type TestApp } from './helpers.js';
@@ -2250,6 +2250,46 @@ describe('POST /challenges/:id/poke', () => {
 
     harness.advance(2 * 60 * 60 * 1000 + 1000);
     expect((await detailFor(ali.token)).canPoke).toBe(true);
+  });
+
+  // "Sonuç geldi: Ali kazandı … Rövanş" on a lock screen two days before the end
+  it('speaks only from the poke pool, whatever template the client names', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await leadingChallenge(harness);
+    const poke = (templateId: string) =>
+      authed(harness!.app, ali.token)({
+        method: 'POST',
+        url: `/challenges/${challengeId}/poke`,
+        payload: { toUserId: veli.me.id, templateId },
+      });
+    /** One of the poke pool's titles, its placeholders read as any text. */
+    const pokeTitle = (title: string) =>
+      TAUNTS.some(
+        (t) =>
+          t.context === 'poke' &&
+          new RegExp(`^${t.title.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '.+')}$`).test(title),
+      );
+    expect(pokeTitle('Dürtüldün Veli')).toBe(true);
+    expect(pokeTitle('Sonuç geldi')).toBe(false);
+
+    const win = await poke('l1_win_01');
+    expect(win.statusCode).toBe(201);
+    expect(win.json().title).not.toBe('Sonuç geldi');
+    expect(pokeTitle(win.json().title)).toBe(true);
+    const [stored] = listByType(harness.db, veli.me.id, 'poke');
+    expect(stored.title).toBe(win.json().title);
+    expect(stored.body).not.toContain('kazandı');
+
+    harness.advance(2 * 60 * 60 * 1000 + 1000);
+    const reply = await poke('l2_reply_01');
+    expect(reply.statusCode).toBe(201);
+    expect(pokeTitle(reply.json().title)).toBe(true);
+
+    // a poke line the reader's level allows still comes through as picked
+    harness.advance(2 * 60 * 60 * 1000 + 1000);
+    const honest = await poke('l1_poke_01');
+    expect(honest.statusCode).toBe(201);
+    expect(honest.json().title).toBe('Küçük bir dürtme');
   });
 
   it('pokes once every two hours', async () => {
