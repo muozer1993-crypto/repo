@@ -343,8 +343,9 @@ export function NotificationBridge() {
     // only when either sent days: each refreshing on its own read them all
     // twice on every foreground of a phone that sends both. Not gated on
     // `updated`, which counts unchanged rows too and says nothing about the
-    // badge a step sync can award. Off screen (`'none'`) they are only marked
-    // stale, and the next foreground fetches them once.
+    // badge a step sync can award. Off screen (`'none'`) the list and details
+    // are only marked stale, and the next foreground fetches them once; `me`
+    // is still read, for that badge and the stored copy.
     const syncSteps = async (refetchType: 'active' | 'none' = 'active') => {
       let sent = false;
       try {
