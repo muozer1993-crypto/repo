@@ -4890,6 +4890,34 @@ describe('a result sent to the WhatsApp group', () => {
     expect(message).toContain('https://tatli-koydum.trycloudflare.com/davet/KOY123');
   });
 
+  it('sends the address the server tells now, not the home Wi-Fi one the screen read', async () => {
+    // the first tunnel did not open; it did a minute after the screen read /health
+    mockServer.url = 'http://192.168.1.20:4000';
+    api.health = jest.fn(async () => ({ ok: true, version: '1', time: '', app: null, publicUrl: null }));
+    searchParams.id = 'c-1';
+    api.results = jest.fn(async () => finished());
+    const ResultsScreen = require('@/app/(app)/challenge/[id]/results').default;
+    const tree = renderScreen(<ResultsScreen />);
+    await settle();
+
+    api.health = jest.fn(async () => ({
+      ok: true,
+      version: '1',
+      time: '',
+      app: null,
+      publicUrl: 'https://yeni-tunel.trycloudflare.com',
+    }));
+    await act(async () => {
+      findWith(tree, 'title', 'Gruba at', 'onPress').props.onPress();
+    });
+    await settle();
+
+    expect(share).toHaveBeenCalledTimes(1);
+    const { message } = share.mock.calls[0][0] as { message: string };
+    expect(message).toContain('https://yeni-tunel.trycloudflare.com/davet/KOY123');
+    expect(message).not.toContain('192.168.1.20');
+  });
+
   it('is not offered to somebody who only watched', async () => {
     searchParams.id = 'c-1';
     api.results = jest.fn(async () => finished(true));
@@ -5217,6 +5245,28 @@ describe('invite link on the friends tab', () => {
       expect(message).toContain(`${TUNNEL}/davet/KOY123`);
       expect(message).not.toContain('192.168.1.20');
       expect(rendered(tree)).not.toContain('sadece aynı Wi-Fi');
+    });
+
+    it('copies the tunnel address too', async () => {
+      const setString = jest.spyOn(require('expo-clipboard'), 'setStringAsync').mockResolvedValue(true);
+      try {
+        const FriendsScreen = require('@/app/(app)/(tabs)/friends').default;
+        const tree = renderScreen(<FriendsScreen />);
+        await settle();
+        expect(rendered(tree)).toContain('sadece aynı Wi-Fi');
+
+        tunnelOpened();
+        await act(async () => {
+          findWith(tree, 'title', 'Kopyala', 'onPress').props.onPress();
+        });
+        await settle();
+
+        expect(setString).toHaveBeenCalledTimes(1);
+        expect(setString).toHaveBeenCalledWith(`${TUNNEL}/davet/KOY123`);
+        expect(rendered(tree)).toContain('Kopyalandı');
+      } finally {
+        setString.mockRestore();
+      }
     });
 
     it('shares the address it had when the server does not answer', async () => {
