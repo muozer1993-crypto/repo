@@ -1677,6 +1677,70 @@ describe('POST /challenges/:id/entries/:entryId/proof', () => {
     expect(fresh.statusCode).toBe(201);
   });
 
+  it('refuses a proof on somebody else\'s host and keeps only the path of an older server\'s address', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await liveChallenge(harness, 'ekran_suresi_beyani');
+    const day = today(harness);
+    const entry = (proofUrl: string) => post(harness!, ali, challengeId, { dayKey: day, value: 300, source: 'manual', proofUrl, clientTime: iso(harness!) });
+
+    // every player's phone would load these unasked, and tell that host who looked
+    for (const foreign of ['https://x-logger.example/p.jpg', '//x-logger.example/uploads/a.jpg', '/uploads/a.jpg?viewer=all']) {
+      const refused = await entry(foreign);
+      expect(refused.statusCode, foreign).toBe(400);
+      expect(errorCode(refused)).toBe('validation');
+    }
+
+    // an older server answered with its own address, here a tunnel gone since
+    const first = await entry('https://old-words.trycloudflare.com/uploads/ekran.jpg');
+    expect(first.statusCode).toBe(201);
+    const entryId = first.json<{ entry: Entry }>().entry.id;
+    expect(first.json<{ entry: Entry }>().entry.proofUrl).toBe('/uploads/ekran.jpg');
+    expect(getEntryRow(harness.db, entryId)?.proof_url).toBe('/uploads/ekran.jpg');
+
+    await authed(harness.app, veli.token)({ method: 'POST', url: `/challenges/${challengeId}/entries/${entryId}/dispute`, payload: { reason: 'beş saat mi' } });
+    const answer = (proofUrl: string) =>
+      authed(harness!.app, ali.token)({ method: 'POST', url: `/challenges/${challengeId}/entries/${entryId}/proof`, payload: { proofUrl } });
+
+    const refused = await answer('https://x-logger.example/p.jpg');
+    expect(refused.statusCode).toBe(400);
+    expect(errorCode(refused)).toBe('validation');
+    expect(getEntryRow(harness.db, entryId)).toMatchObject({ status: 'disputed', proof_url: '/uploads/ekran.jpg' });
+
+    const answered = await answer('http://localhost:4000/uploads/ekran-2.jpg');
+    expect(answered.statusCode).toBe(200);
+    expect(answered.json<{ entry: Entry }>().entry).toMatchObject({ status: 'ok', proofUrl: '/uploads/ekran-2.jpg' });
+  });
+
+  it('keeps an itiraz answered when the old app sends the photo an older server stored with its address again', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await liveChallenge(harness, 'ekran_suresi_beyani');
+    const day = today(harness);
+    const first = await post(harness, ali, challengeId, { dayKey: day, value: 300, source: 'manual', proofUrl: '/uploads/ekran.jpg', clientTime: iso(harness) });
+    const entryId = first.json<{ entry: Entry }>().entry.id;
+    const disputeUrl = `/challenges/${challengeId}/entries/${entryId}/dispute`;
+    await authed(harness.app, veli.token)({ method: 'POST', url: disputeUrl, payload: { reason: 'beş saat mi' } });
+    await authed(harness.app, ali.token)({
+      method: 'POST',
+      url: `/challenges/${challengeId}/entries/${entryId}/proof`,
+      payload: { proofUrl: '/uploads/ekran-2.jpg' },
+    });
+    // what the server stored before it kept only the path
+    harness.db.prepare('UPDATE entries SET proof_url = ? WHERE id = ?').run('http://localhost:4000/uploads/ekran-2.jpg', entryId);
+
+    // the 1.0 app sends the same day and the same photo, under the address it was given
+    const same = await post(harness, ali, challengeId, {
+      dayKey: day,
+      value: 300,
+      source: 'manual',
+      proofUrl: 'http://localhost:4000/uploads/ekran-2.jpg',
+      clientTime: iso(harness),
+    });
+    expect(same.json<{ entry: Entry }>().entry).toMatchObject({ id: entryId, status: 'ok', proofUrl: '/uploads/ekran-2.jpg' });
+    const again = await authed(harness.app, veli.token)({ method: 'POST', url: disputeUrl, payload: { reason: 'yine de' } });
+    expect(again.statusCode).toBe(409);
+    expect(errorCode(again)).toBe('already_disputed');
+  });
+
   it('opens the door again after a withdrawn itiraz when the number changes', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, veli, challengeId } = await liveChallenge(harness, 'adim_yarisi');

@@ -214,9 +214,9 @@ CreateChallengeBody {
   dailyTarget?: number; proofRequired?: boolean;
 }
 InviteToChallengeBody { userIds: string[] (1..15, unique; friends only, not self, checked by the server) }
-EntryBody { dayKey: 'YYYY-MM-DD'; value: number >= 0; source: EntrySource; note?: string(max 120); proofUrl?: string; clientTime: ISO; sessionId?: string (uuid, or the 1.0 focus screen's own /^f[0-9a-z]{8,16}$/; focus idempotency) }
+EntryBody { dayKey: 'YYYY-MM-DD'; value: number >= 0; source: EntrySource; note?: string(max 120); proofUrl?: string (max 500; `/uploads/<name>` with name [A-Za-z0-9._-]+, or that path behind any http(s) address without query or fragment, as older servers answered, stored as the path alone; anything else, `//host/...` included, 400 "Geçersiz kanıt adresi"); clientTime: ISO; sessionId?: string (uuid, or the 1.0 focus screen's own /^f[0-9a-z]{8,16}$/; focus idempotency) }
 DisputeBody { reason: string 1..140 }
-EntryProofBody { proofUrl: string } (same rules as EntryBody.proofUrl: http(s) address or a server path, max 500)
+EntryProofBody { proofUrl: string } (same rules as EntryBody.proofUrl)
 PokeBody { toUserId: string; templateId?: string }
 TauntBody { toUserId: string; templateId?: string; customBody?: string (max 140) } (one of)
 ReportBody { reason: string 1..300 } (terminal escape sequences, invisible characters and line breaks removed first: `stripEscapeSequences`, `stripInvisible`, `singleLine`)

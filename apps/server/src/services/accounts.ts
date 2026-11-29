@@ -284,10 +284,11 @@ export const UPLOADED_PHOTO = /\/uploads\/([0-9a-f-]{36}\.(?:jpg|png|webp))$/;
 
 /**
  * Deletes the files behind `urls` from `uploadDir`, except one that an entry
- * still points at. The API takes any address as a proof, so somebody else's
- * entry can carry the same URL, and their photo must not vanish with this
- * account. A file already gone, or one the disk will not let go of, is skipped:
- * the account is deleted either way, and what stays is a file nothing links to.
+ * still points at. The API takes any `/uploads/<name>` as a proof, so somebody
+ * else's entry can carry the same URL, and their photo must not vanish with
+ * this account. A file already gone, or one the disk will not let go of, is
+ * skipped: the account is deleted either way, and what stays is a file nothing
+ * links to.
  */
 function removeUnusedPhotos(db: Database, urls: Iterable<string>, uploadDir: string): void {
   const names = new Set<string>();

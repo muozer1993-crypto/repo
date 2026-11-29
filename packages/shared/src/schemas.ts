@@ -424,13 +424,32 @@ export const InviteToChallengeBodySchema = z
   });
 export type InviteToChallengeBody = z.infer<typeof InviteToChallengeBodySchema>;
 
-/** What `POST /uploads` answered: a server path or a full http(s) address, nothing else. */
+/** What `POST /uploads` answers: `/uploads/<name>`. */
+const UPLOAD_PATH = /^\/uploads\/[A-Za-z0-9._-]+$/;
+
+/** `https://host:port` in front of a path, whatever the host. */
+const HTTP_ORIGIN = /^https?:\/\/[^/?#\\\s]+/i;
+
+/**
+ * A proof photo's `/uploads/<name>`: the path itself, or that path behind the
+ * http(s) address an older server answered with (its own, `localhost`, a
+ * tunnel long gone), whose host is dropped. Null for any other address: every
+ * player's phone loads a proof unasked, and one on somebody else's host would
+ * tell that host who looked and when.
+ */
+export function uploadPathOf(url: string): string | null {
+  const path = url.replace(HTTP_ORIGIN, '');
+  return UPLOAD_PATH.test(path) ? path : null;
+}
+
+/** What `POST /uploads` answered, stored as the `/uploads/<name>` path (`uploadPathOf`). */
 const ProofUrlSchema = z
   .string()
   .trim()
   .min(1)
   .max(LIMITS.PROOF_URL_MAX)
-  .refine((s) => /^(https?:\/\/|\/)/.test(s), 'Geçersiz kanıt adresi');
+  .refine((s) => uploadPathOf(s) !== null, 'Geçersiz kanıt adresi')
+  .transform((s) => uploadPathOf(s) as string);
 
 /**
  * The 1.0 focus screen's own session id: 'f', `Date.now()` in base36 (8

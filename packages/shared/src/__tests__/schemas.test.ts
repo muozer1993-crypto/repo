@@ -25,6 +25,7 @@ import {
   USERNAME_REGEX,
   UserSearchQuerySchema,
   createChallengeBodySchema,
+  uploadPathOf,
 } from '../schemas';
 import { getChallengeType } from '../catalog';
 
@@ -360,6 +361,7 @@ describe('EntryBody', () => {
     const r = EntryBodySchema.safeParse({ ...ok, note: ' 2 bardak ', proofUrl: 'http://localhost:4000/uploads/a.jpg', sessionId: '123e4567-e89b-12d3-a456-426614174000' });
     expect(r.success).toBe(true);
     expect(r.data?.note).toBe('2 bardak');
+    expect(r.data?.proofUrl).toBe('/uploads/a.jpg');
     expect(EntryBodySchema.safeParse({ ...ok, note: '' }).data?.note).toBeUndefined();
     // a note is read under the entry, not in a push line: it keeps its line breaks
     expect(EntryBodySchema.safeParse({ ...ok, note: '2 bardak\n1 çay' }).data?.note).toBe('2 bardak\n1 çay');
@@ -379,6 +381,41 @@ describe('EntryBody', () => {
     expect(issuePaths(EntryBodySchema.safeParse({ ...ok, sessionId: 'not-a-uuid' }))).toEqual(['sessionId']);
     expect(issuePaths(EntryBodySchema.safeParse({ ...ok, note: 'x'.repeat(121) }))).toEqual(['note']);
     expect(issuePaths(EntryBodySchema.safeParse({ ...ok, proofUrl: 'javascript:alert(1)' }))).toEqual(['proofUrl']);
+  });
+
+  it('keeps a proof address only as its /uploads/ path, whatever host was in front, and refuses every other address', () => {
+    const proof = (proofUrl: string) => EntryBodySchema.safeParse({ ...ok, proofUrl });
+    // what POST /uploads answers, and what older servers answered: their own address, localhost, a dead tunnel
+    for (const [sent, stored] of [
+      ['/uploads/a.jpg', '/uploads/a.jpg'],
+      ['/uploads/0b9e2c1a-7d3f-4c2e-9a1b-5f6e7d8c9b0a.webp', '/uploads/0b9e2c1a-7d3f-4c2e-9a1b-5f6e7d8c9b0a.webp'],
+      ['http://localhost:4000/uploads/a.jpg', '/uploads/a.jpg'],
+      ['https://old-words.trycloudflare.com/uploads/ekran-2.jpg', '/uploads/ekran-2.jpg'],
+      ['HTTP://192.168.1.20:4000/uploads/p_1.png', '/uploads/p_1.png'],
+      ['https://x-logger.example/uploads/a.jpg', '/uploads/a.jpg'],
+    ]) {
+      expect(proof(sent!).data?.proofUrl, sent).toBe(stored);
+      expect(uploadPathOf(sent!), sent).toBe(stored);
+    }
+    // anything else every player's phone would load from wherever it points
+    for (const sent of [
+      'https://x-logger.example/p.jpg',
+      'http://tracker.example/p.jpg?viewer=all',
+      '//x-logger.example/uploads/a.jpg',
+      '/\\x-logger.example/uploads/a.jpg',
+      'https:///uploads/a.jpg',
+      '/uploads/a.jpg?c=1',
+      'https://koydum.example/uploads/a.jpg#x',
+      '/uploads/../x.jpg',
+      '/uploads/',
+      '/elsewhere/x.jpg',
+      'uploads/a.jpg',
+      'data:image/png;base64,AAAA',
+    ]) {
+      expect(issuePaths(proof(sent)), sent).toEqual(['proofUrl']);
+      expect(proof(sent).error?.issues[0]?.message, sent).toBe('Geçersiz kanıt adresi');
+      expect(uploadPathOf(sent), sent).toBeNull();
+    }
   });
 
   it('takes the session id a 1.0 focus screen makes, which never gets a JS update', () => {
@@ -417,7 +454,8 @@ describe('small bodies', () => {
 
   it('EntryProofBody takes the same addresses an entry photo does', () => {
     expect(EntryProofBodySchema.safeParse({ proofUrl: ' /uploads/a.jpg ' }).data).toEqual({ proofUrl: '/uploads/a.jpg' });
-    expect(EntryProofBodySchema.safeParse({ proofUrl: 'https://koydum.example/uploads/a.jpg' }).success).toBe(true);
+    expect(EntryProofBodySchema.safeParse({ proofUrl: 'https://koydum.example/uploads/a.jpg' }).data).toEqual({ proofUrl: '/uploads/a.jpg' });
+    expect(issuePaths(EntryProofBodySchema.safeParse({ proofUrl: 'https://x-logger.example/p.jpg' }))).toEqual(['proofUrl']);
     expect(issuePaths(EntryProofBodySchema.safeParse({}))).toEqual(['proofUrl']);
     expect(issuePaths(EntryProofBodySchema.safeParse({ proofUrl: 'javascript:alert(1)' }))).toEqual(['proofUrl']);
   });

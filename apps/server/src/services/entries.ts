@@ -22,6 +22,7 @@ import {
   localTimeHHmm,
   scoreLabel,
   todayKey,
+  uploadPathOf,
   type ChallengeType,
   type EntryBody,
   type EntrySource,
@@ -210,7 +211,9 @@ function upsertDayEntry(db: Database, input: EntryWriteInput, value: number, lat
   if (!existing) return { entry: insertEntry(db, input, value, late), created: true };
 
   const iso = nowIso(now);
-  const changed = Number(existing.value) !== value || (existing.proof_url ?? null) !== (body.proofUrl ?? null);
+  // a photo an older server stored with its address in front is the same photo as its path
+  const storedProof = existing.proof_url === null ? null : (uploadPathOf(existing.proof_url) ?? existing.proof_url);
+  const changed = Number(existing.value) !== value || storedProof !== (body.proofUrl ?? null);
   db.transaction(() => {
     db.prepare(
       `UPDATE entries SET value = ?, source = ?, note = ?, proof_url = ?, client_time = ?, late = ?, updated_at = ?

@@ -1669,7 +1669,7 @@ söylüyordu, oysa fotoğraflar diskte duruyor, adresini bilen herkese açılıy
 girişlerinde `note` ve `proof_url` boşalır; değer ve durum kalır ki biten bir çelıncın sonucu
 herkese söylenenle aynı kalsın. Dosyalar commit'ten sonra silinir; yalnızca adı sunucunun verdiği
 türdense (`<uuid>.jpg|png|webp`) ve başka hiçbir giriş o adresi göstermiyorsa: API kanıt olarak
-her adresi kabul eder, aynı adres başkasının girişinde de olabilir. Diskte olmayan dosya atlanır.
+her `/uploads/<ad>` yolunu alır, aynı yol başkasının girişinde de olabilir. Diskte olmayan dosya atlanır.
 Sonucu henüz çıkmamış bir çelınctaki (bitişten sonraki saat, süren itiraz) girişlere o an
 dokunulmaz, çünkü kullanıcı o çelıncta kalır ve bir itirazın cevabı o fotoğraf olabilir. Onları
 zamanlayıcı alır: her turda `clearDeletedTraces` silinmiş hesapların, artık bekleyen bir çelıncta
