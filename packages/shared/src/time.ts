@@ -205,8 +205,12 @@ function zoneOffsetMs(date: Date, tz: string): number {
 
 /**
  * The instant the clock in `tz` reads `hour:minute` on `dayKey`. One refinement
- * pass puts a DST change on the right side. The wall time is built in, never
- * added to local midnight: on a DST Sunday "midnight + 4 h" is 03:00 or 05:00.
+ * pass puts a DST change on the right side. A wall time a spring-forward gap
+ * skips lands an hour off, on the same day, except a skipped midnight west of
+ * UTC (Santiago, Havana, the Azores): there the second pass steps back onto the
+ * previous day, so the first pass, the first instant after the gap, is kept.
+ * The wall time is built in, never added to local midnight: on a DST Sunday
+ * "midnight + 4 h" is 03:00 or 05:00.
  */
 export function localInstant(dayKey: string, hour: number, minute: number, tz: string): Date {
   const [y, m, d] = parseDayKey(dayKey);
@@ -215,7 +219,8 @@ export function localInstant(dayKey: string, hour: number, minute: number, tz: s
   }
   const wall = Date.UTC(y, m - 1, d, hour, minute, 0, 0);
   const first = wall - zoneOffsetMs(new Date(wall), tz);
-  return new Date(wall - zoneOffsetMs(new Date(first), tz));
+  const second = wall - zoneOffsetMs(new Date(first), tz);
+  return new Date(dayKeyInTz(new Date(second), tz) === dayKey ? second : first);
 }
 
 /**

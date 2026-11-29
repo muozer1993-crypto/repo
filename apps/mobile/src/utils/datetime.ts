@@ -146,10 +146,14 @@ export function zonedInstant(
   const wall = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), hour, minute, 0, 0);
   const zone = isValidTimeZone(tz) ? tz : DEFAULT_TIMEZONE;
   try {
-    // one refinement pass so a DST boundary resolves to the right side
+    // one refinement pass so a DST boundary resolves to the right side; at a
+    // skipped midnight west of UTC (Santiago, Havana, the Azores) it steps back
+    // onto the previous day, so keep the first pass there, the first instant
+    // after the gap (like localInstant in shared)
     const first = wall - offsetMs(new Date(wall), zone);
     const second = wall - offsetMs(new Date(first), zone);
-    return Number.isFinite(second) ? new Date(second) : null;
+    if (!Number.isFinite(second)) return null;
+    return new Date(safeDayKey(new Date(second), zone) === dayKey ? second : first);
   } catch {
     return null;
   }

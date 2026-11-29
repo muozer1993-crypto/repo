@@ -35,6 +35,20 @@ describe('zoned wall-clock helpers', () => {
     expect(localOf(end as Date, 'Europe/Istanbul')).toContain('23:59:59');
   });
 
+  it('ends the eve of a skipped midnight at its last millisecond, not an hour early', () => {
+    // Santiago and Havana spring forward at local midnight: the next day starts at 01:00
+    const santiago = endOfDayInTz('2026-09-05', 'America/Santiago');
+    expect(santiago?.toISOString()).toBe('2026-09-06T03:59:59.999Z');
+    expect(localOf(santiago as Date, 'America/Santiago')).toContain('2026-09-05, 23:59:59');
+    const havana = endOfDayInTz('2026-03-07', 'America/Havana');
+    expect(havana?.toISOString()).toBe('2026-03-08T04:59:59.999Z');
+    expect(localOf(havana as Date, 'America/Havana')).toContain('2026-03-07, 23:59:59');
+    // Nuuk skips 23:00-24:00 instead: 23:00 stays on its own day
+    const nuuk = zonedInstant('2026-03-28', 23, 0, 'America/Nuuk');
+    expect(nuuk?.toISOString()).toBe('2026-03-29T00:00:00.000Z');
+    expect(localOf(nuuk as Date, 'America/Nuuk')).toContain('2026-03-28');
+  });
+
   it('degrades instead of throwing on unusable input', () => {
     expect(zonedInstant('not-a-day', 9, 0, 'Europe/Istanbul')).toBeNull();
     // an unknown zone falls back to the default rather than raising a RangeError

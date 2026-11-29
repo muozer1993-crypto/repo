@@ -180,6 +180,24 @@ describe('startOfDayInTz', () => {
     expect(startOfDayInTz('2026-11-02', NY).toISOString()).toBe('2026-11-02T05:00:00.000Z');
   });
 
+  it('starts a day on that day when DST skips its midnight, west of UTC too', () => {
+    // Santiago, Havana and the Azores spring forward at local midnight, so the day
+    // starts at 01:00; New York (02:00) and Cairo (east of UTC) are controls
+    const cases: [string, string, string][] = [
+      ['America/Santiago', '2026-09-06', '2026-09-06T04:00:00.000Z'],
+      ['America/Havana', '2026-03-08', '2026-03-08T05:00:00.000Z'],
+      ['Atlantic/Azores', '2026-03-29', '2026-03-29T01:00:00.000Z'],
+      [NY, '2026-03-08', '2026-03-08T05:00:00.000Z'],
+      ['Africa/Cairo', '2026-04-24', '2026-04-23T22:00:00.000Z'],
+    ];
+    for (const [tz, day, iso] of cases) {
+      const start = startOfDayInTz(day, tz);
+      expect(start.toISOString()).toBe(iso);
+      expect(dayKeyInTz(start, tz)).toBe(day);
+      expect(dayKeyInTz(new Date(start.getTime() - 1), tz)).toBe(addDays(day, -1));
+    }
+  });
+
   it('throws on an impossible day like the other day-key helpers', () => {
     expect(() => startOfDayInTz('2026-02-30', IST)).toThrow(RangeError);
   });
@@ -204,6 +222,15 @@ describe('localInstant', () => {
     expect(spring.toISOString()).toBe('2026-03-29T02:00:00.000Z');
     expect(localTimeHHmm(spring, BERLIN)).toBe('04:00');
     expect(spring.getTime() - startOfDayInTz('2026-03-29', BERLIN).getTime()).toBe(3 * 60 * 60 * 1000);
+  });
+
+  it('keeps a wall time DST skips late in the evening on its own day', () => {
+    // Nuuk springs forward at 23:00 on 2026-03-28: 23:00 lands an hour early,
+    // still on the 28th, not at the start of the 29th
+    const skipped = localInstant('2026-03-28', 23, 0, 'America/Nuuk');
+    expect(skipped.toISOString()).toBe('2026-03-29T00:00:00.000Z');
+    expect(dayKeyInTz(skipped, 'America/Nuuk')).toBe('2026-03-28');
+    expect(startOfDayInTz('2026-03-29', 'America/Nuuk').toISOString()).toBe('2026-03-29T01:00:00.000Z');
   });
 
   it('is startOfDayInTz at 00:00', () => {
