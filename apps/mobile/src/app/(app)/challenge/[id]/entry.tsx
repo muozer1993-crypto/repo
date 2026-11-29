@@ -286,6 +286,7 @@ export default function EntryModalScreen() {
       setError(errorText(err, 'Giriş kaydedilemedi.'));
     }
   };
+  const proofSource = proofUrl ? resolveServerUrl(proofUrl, serverUrl) : proofLocalUri;
 
   return (
     <Screen scroll keyboard safeBottom contentStyle={styles.content}>
@@ -424,12 +425,14 @@ export default function EntryModalScreen() {
 
         {proofUrl || proofLocalUri ? (
           <View style={styles.proofWrap}>
-            <Image
-              source={{ uri: proofUrl ? resolveServerUrl(proofUrl, serverUrl) : (proofLocalUri as string) }}
-              style={styles.proofPreview}
-              contentFit="cover"
-              transition={120}
-            />
+            {proofSource ? (
+              <Image
+                source={{ uri: proofSource }}
+                style={styles.proofPreview}
+                contentFit="cover"
+                transition={120}
+              />
+            ) : null}
             {!proofUrl ? (
               <Text variant="tiny" faint>
                 Fotoğraf henüz gitmedi, telefonda bekliyor. Kaydedince girişle birlikte gider.

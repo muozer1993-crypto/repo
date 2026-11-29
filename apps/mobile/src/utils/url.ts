@@ -1,19 +1,23 @@
+import { uploadPathOf } from '@koydum/shared';
+
 /**
  * Proof photos come back from the server as a path (`/uploads/x.jpg`), which
  * each phone resolves against the address IT uses for the server.
  *
- * Older servers (and any started without PUBLIC_URL) answered with an absolute
- * `http://localhost:4000/uploads/...` — right for the laptop, wrong for every
- * phone, which would ask itself for the picture. Those stored rows are rebased
- * here too, so the old photos show up again without touching the database.
+ * Older servers answered with an absolute address: `http://localhost:4000/uploads/...`
+ * when started without PUBLIC_URL (right for the laptop, wrong for every phone,
+ * which would ask itself for the picture), or a tunnel's address that died with
+ * the next restart. Any http(s) address whose path is `/uploads/<name>` is
+ * rebased here too, so the old photos show up again without touching the
+ * database. Any other address is somebody else's host: the phone would load it
+ * unasked and tell that host who looked and when, so it gets null, no picture.
  */
-const LOOPBACK_UPLOAD = /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(\/uploads\/.*)$/i;
-
-export function resolveServerUrl(url: string, baseUrl: string): string {
+export function resolveServerUrl(url: string, baseUrl: string): string | null {
   const base = baseUrl.replace(/\/+$/, '');
-  const loopback = LOOPBACK_UPLOAD.exec(url);
-  if (loopback) return `${base}${loopback[1]}`;
-  if (/^(https?:)?\/\//i.test(url) || url.startsWith('data:') || url.startsWith('file:')) return url;
+  const upload = uploadPathOf(url);
+  if (upload) return `${base}${upload}`;
+  if (url.startsWith('data:') || url.startsWith('file:')) return url;
+  if (/^(https?:)?\/\//i.test(url)) return null;
   return `${base}/${url.replace(/^\/+/, '')}`;
 }
 

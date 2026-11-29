@@ -391,6 +391,7 @@ export default function ChallengeDetailScreen() {
    * that would only earn an error.
    */
   const canInvite = isPlayer && !settling && joinable;
+  const proofSource = proofUrl ? resolveServerUrl(proofUrl, serverUrl) : null;
 
   return (
     <Screen
@@ -670,9 +671,9 @@ export default function ChallengeDetailScreen() {
       />
 
       <Sheet visible={!!proofUrl} onClose={() => setProofUrl(null)} title="Kanıt" scroll={false}>
-        {proofUrl ? (
+        {proofSource ? (
           <Image
-            source={{ uri: resolveServerUrl(proofUrl, serverUrl) }}
+            source={{ uri: proofSource }}
             style={styles.proofFull}
             contentFit="contain"
             transition={120}
@@ -2096,6 +2097,7 @@ function Feed({
       toast({ title: 'Kanıt gitmedi', body: errorText(err, 'Kanıt eklenemedi.'), kind: 'danger' });
     }
   };
+  const pickedSource = pickedUrl ? resolveServerUrl(pickedUrl, baseUrl) : null;
 
   return (
     <Card>
@@ -2215,12 +2217,14 @@ function Feed({
         </Text>
         {pickedUrl ? (
           <>
-            <Image
-              source={{ uri: resolveServerUrl(pickedUrl, baseUrl) }}
-              style={styles.proofPreview}
-              contentFit="cover"
-              transition={120}
-            />
+            {pickedSource ? (
+              <Image
+                source={{ uri: pickedSource }}
+                style={styles.proofPreview}
+                contentFit="cover"
+                transition={120}
+              />
+            ) : null}
             <Button
               title="Kanıtı gönder"
               fullWidth
@@ -2323,6 +2327,8 @@ function FeedRow({
 }) {
   const rejected = item.status === 'rejected';
   const disputed = item.status === 'disputed';
+  // null for a photo on somebody else's host: the placeholder, and nothing loaded from there
+  const thumb = item.proofUrl ? resolveServerUrl(item.proofUrl, baseUrl) : null;
 
   let chip: ReactNode = null;
   if (!isMine && !rejected) {
@@ -2358,13 +2364,13 @@ function FeedRow({
 
   return (
     <View style={styles.feedRow}>
-      {item.proofUrl ? (
+      {thumb ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Kanıtı büyüt"
           onPress={() => onProof(item.proofUrl as string)}>
           <Image
-            source={{ uri: resolveServerUrl(item.proofUrl, baseUrl) }}
+            source={{ uri: thumb }}
             style={styles.thumb}
             contentFit="cover"
             transition={120}

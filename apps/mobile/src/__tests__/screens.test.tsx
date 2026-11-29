@@ -3912,6 +3912,51 @@ describe('the note an entry was written with', () => {
   });
 });
 
+describe('a proof photo on the feed', () => {
+  const ALI = { id: 'u-2', username: 'ali', displayName: 'Ali', avatarEmoji: '🐐', createdAt: '2026-09-01T00:00:00.000Z' };
+
+  it('loads it from this phone\'s server whatever address it was stored under, and nothing from another host', async () => {
+    mockServer.url = 'https://new-words.trycloudflare.com';
+    const detail = challengeDetail();
+    const row = (id: string, value: number, proofUrl: string) => ({
+      id,
+      userId: ALI.id,
+      displayName: ALI.displayName,
+      dayKey: '2026-09-08',
+      value,
+      source: 'manual' as const,
+      status: 'ok' as const,
+      createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+      proofUrl,
+    });
+    searchParams.id = 'c-1';
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      participants: [detail.me!, { ...detail.me!, user: ALI, score: 11111, rank: 2 }],
+      feed: [
+        row('e-1', 11111, '/uploads/a.jpg'),
+        // a quick tunnel's address from before the last restart
+        row('e-2', 22222, 'https://old-words.trycloudflare.com/uploads/b.jpg'),
+        // stored before the server refused other hosts
+        row('e-3', 33333, 'http://tracker.example/p.jpg?viewer=all'),
+      ],
+    }));
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+
+    const loaded = tree.root
+      .findAll((node) => typeof node.props.source?.uri === 'string')
+      .map((node) => node.props.source.uri as string);
+    expect(new Set(loaded)).toEqual(
+      new Set(['https://new-words.trycloudflare.com/uploads/a.jpg', 'https://new-words.trycloudflare.com/uploads/b.jpg'])
+    );
+    // the third row keeps its number and gets the placeholder, with nothing to enlarge
+    expect(rendered(tree)).toContain('33.333 adım');
+    expect(tree.root.findAll((node) => node.props.accessibilityLabel === 'Kanıtı büyüt' && node.props.onPress)).toHaveLength(2);
+  });
+});
+
 describe('a loser still waiting for the winner to talk', () => {
   const ALI = { id: 'u-2', username: 'ali', displayName: 'Ali', avatarEmoji: '🐐', createdAt: '2026-09-01T00:00:00.000Z' };
 

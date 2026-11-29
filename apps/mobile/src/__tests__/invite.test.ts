@@ -158,12 +158,30 @@ describe('sendInvite outcomes', () => {
 });
 
 describe('url helpers', () => {
-  it('resolves upload paths against the address this phone uses, old loopback links included', () => {
+  it('resolves upload paths against the address this phone uses, any older server address included', () => {
     expect(resolveServerUrl('/uploads/a.jpg', 'http://192.168.1.142:4000/')).toBe('http://192.168.1.142:4000/uploads/a.jpg');
     expect(resolveServerUrl('http://localhost:4000/uploads/a.jpg', 'http://192.168.1.142:4000')).toBe(
       'http://192.168.1.142:4000/uploads/a.jpg'
     );
-    expect(resolveServerUrl('https://cdn.example.com/a.jpg', 'http://x')).toBe('https://cdn.example.com/a.jpg');
+    // a quick tunnel's address dies with the next restart; the photo is still on the server
+    expect(resolveServerUrl('https://old-words.trycloudflare.com/uploads/a.jpg', 'https://new-words.trycloudflare.com')).toBe(
+      'https://new-words.trycloudflare.com/uploads/a.jpg'
+    );
+    expect(resolveServerUrl('https://x-logger.example/uploads/a.jpg', 'http://x')).toBe('http://x/uploads/a.jpg');
+    // the photo picked a moment ago, still on this phone
+    expect(resolveServerUrl('file:///cache/p.jpg', 'http://x')).toBe('file:///cache/p.jpg');
+  });
+
+  it('never loads a proof from somebody else\'s host', () => {
+    for (const url of [
+      'https://cdn.example.com/a.jpg',
+      'http://tracker.example/p.jpg?viewer=all',
+      '//tracker.example/p.jpg',
+      'https://x-logger.example/uploads/a.jpg?c=1',
+      'HTTPS://x-logger.example/uploads/sub/a.jpg',
+    ]) {
+      expect(resolveServerUrl(url, 'http://x')).toBeNull();
+    }
   });
 
   it('knows which links only open on the same Wi-Fi', () => {
