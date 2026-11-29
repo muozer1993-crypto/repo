@@ -2927,6 +2927,61 @@ describe("friends in other zones play the creator's number of days", () => {
     expect(listByType(harness.db, deniz.me.id, 'dispute')).toEqual([]);
   });
 
+  // The same sliver in a group, with itirazlar the older server took and put
+  // on no clock: one short of the majority, or a majority from before the
+  // clock was stored. The feed counted votes on it, and the next pass started
+  // the clock and told her to prove a day that counts for nothing.
+  it('starts no clock and counts no votes for itirazlar an older server took on a day that no longer counts', async () => {
+    harness = await makeApp({ now: '2026-11-10T13:00:00.000Z' }); // 08:00 in New York, 16:00 in Istanbul
+    const ali = await registerUser(harness.app, 'ali', { displayName: 'Ali', timezone: 'America/New_York' });
+    const deniz = await registerUser(harness.app, 'deniz', { displayName: 'Deniz' });
+    const ece = await registerUser(harness.app, 'ece', { displayName: 'Ece' });
+    const fatih = await registerUser(harness.app, 'fatih', { displayName: 'Fatih' });
+    const friends = [deniz, ece, fatih];
+    for (const friend of friends) befriend(harness.app, ali.me.id, friend.me.id);
+    const created = await createChallenge(harness, ali, {
+      typeKey: 'sigara_yok',
+      participantIds: friends.map((friend) => friend.me.id),
+      endsAt: '2026-11-13T04:59:59.999Z',
+    });
+    expect(created.statusCode).toBe(201);
+    const challengeId = created.json<Challenge>().id;
+    for (const friend of friends) {
+      expect((await authed(harness.app, friend.token)({ method: 'POST', url: `/challenges/${challengeId}/accept` })).statusCode).toBe(200);
+    }
+    harness.setNow('2026-11-13T03:30:00.000Z'); // 06:30 on the 13th in Istanbul, 22:30 on the 12th in New York
+    harness.db
+      .prepare(
+        `INSERT INTO entries (id, challenge_id, user_id, day_key, value, source, note, proof_url, status, client_time,
+                              session_id, late, created_at, updated_at)
+         VALUES ('sliver', ?, ?, '2026-11-13', 1, 'manual', NULL, NULL, 'disputed', ?, NULL, 0, ?, ?)`,
+      )
+      .run(challengeId, deniz.me.id, iso(harness), iso(harness), iso(harness));
+    const oldItiraz = (id: string, by: RegisteredUser) =>
+      harness!.db
+        .prepare(
+          `INSERT INTO disputes (id, entry_id, by_user_id, reason, status, created_at)
+           VALUES (?, 'sliver', ?, 'o gün yoktu ki', 'open', ?)`,
+        )
+        .run(id, by.me.id, iso(harness!));
+
+    // one of the two it takes among four: no counter on it
+    oldItiraz('old1', ali);
+    const detail = await authed(harness.app, ali.token)({ method: 'GET', url: `/challenges/${challengeId}` });
+    const row = detail.json<ChallengeDetail>().feed.find((item) => item.id === 'sliver');
+    expect(row).toMatchObject({ answerBy: null, disputeVotes: null });
+
+    // the second makes a majority, and the pass before the end starts no clock and tells her nothing
+    oldItiraz('old2', ece);
+    harness.setNow('2026-11-13T03:31:00.000Z');
+    runSchedulerOnce(harness.db, harness.now());
+    expect(harness.db.prepare("SELECT answer_by, answer_from FROM entries WHERE id = 'sliver'").get()).toEqual({
+      answer_by: null,
+      answer_from: null,
+    });
+    expect(listByType(harness.db, deniz.me.id, 'dispute')).toEqual([]);
+  });
+
   it('drops the end each friend has less of: Dubai the hour of Monday, Los Angeles the two hours of Sunday', async () => {
     harness = await makeApp({ now: '2026-01-05T06:00:00.000Z' }); // Monday 09:00 in Istanbul
     const ali = await registerUser(harness.app, 'ali', { displayName: 'Ali' });
@@ -3552,6 +3607,46 @@ describe('check-in çelınclar across zones', () => {
     expect(harness.db.prepare('SELECT badge_key FROM badges WHERE user_id = ?').all(mert.me.id)).not.toContainEqual({
       badge_key: 'yiyis_1',
     });
+  });
+
+  // The same Mert walks out on Thursday. Back on a count of seven, Sam's first
+  // evening, trimmed away and never shown to him, became a missed one, and
+  // everybody's days moved in the middle of the race.
+  it("keeps a check-in çelınc on the short friend's count after he leaves, so nobody's days move", async () => {
+    harness = await makeApp({ now: NOON_ISH });
+    const ali = await registerUser(harness.app, 'ali', { displayName: 'Ali' });
+    const leyla = await registerUser(harness.app, 'leyla', { displayName: 'Leyla', timezone: 'Europe/London' });
+    const sam = await registerUser(harness.app, 'sam', { displayName: 'Sam', timezone: 'Australia/Sydney' });
+    const mert = await registerUser(harness.app, 'mert', { displayName: 'Mert', timezone: 'America/New_York' });
+    befriend(harness.app, ali.me.id, leyla.me.id);
+    befriend(harness.app, ali.me.id, sam.me.id);
+    const created = await createChallenge(harness, ali, {
+      typeKey: 'erken_yat',
+      deadlineTime: '23:00',
+      participantIds: [leyla.me.id, sam.me.id],
+      endsAt: '2026-11-16T20:59:59.999Z',
+    });
+    expect(created.statusCode).toBe(201);
+    const challengeId = created.json<Challenge>().id;
+    expect((await accept(harness, leyla, challengeId)).statusCode).toBe(200);
+    expect((await accept(harness, sam, challengeId)).statusCode).toBe(200);
+    harness.db
+      .prepare(
+        `INSERT INTO challenge_participants (challenge_id, user_id, status, invited_at, joined_at, final_score, final_rank, timezone)
+         VALUES (?, ?, 'accepted', ?, ?, NULL, NULL, 'America/New_York')`,
+      )
+      .run(challengeId, mert.me.id, iso(harness), iso(harness));
+    const h = harness;
+    const days = async (user: RegisteredUser) => (await detailFor(h, user, challengeId)).myDays;
+    expect(await days(sam)).toEqual({ first: '2026-11-11', last: '2026-11-16' });
+
+    harness.setNow('2026-11-12T15:00:00.000Z');
+    const left = await authed(harness.app, mert.token)({ method: 'POST', url: `/challenges/${challengeId}/leave` });
+    expect(left.statusCode).toBe(200);
+    expect(await days(ali)).toEqual({ first: '2026-11-10', last: '2026-11-15' });
+    expect(await days(leyla)).toEqual({ first: '2026-11-10', last: '2026-11-15' });
+    expect(await days(sam)).toEqual({ first: '2026-11-11', last: '2026-11-16' });
+    expect(errorOf(await checkIn(harness, sam, challengeId, '2026-11-10')).code).toBe('day_out_of_range');
   });
 
   it('does not drop everybody to 0 days for a friend an older server let into a check-in çelınc with no evening at all', async () => {
