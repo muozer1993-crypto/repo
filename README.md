@@ -1065,7 +1065,8 @@ grubu bölmen gerekmez.
   söyler: "“Ofis Ligi” çelıncına çağır, grubu bölme." Dokununca çelınc açılır, **Kankaları Çağır**
   yeni kankan seçili gelir; **Çağır**'a basman yeter.
 * Davet bildirimi de ana sayfadaki davet kartı da seni kimin çağırdığını yazar. Reddedersen haber
-  çelıncı açana değil, seni çağırana gider. Çelıncı iptal etmek yine sadece açanın elinde.
+  çelıncı açana değil, seni çağırana gider. Çelıncı iptal etmek yine sadece açanın elinde, o da
+  çelınctan ayrılmadıysa.
 * Düğmenin açandan başkasında görünmesi uygulama güncellemesiyle gelir (`eas update`, yeni APK
   gerekmez; bkz. [1b](#1b-güncellemeleri-apk-indirmeden-almak-eas-update)). Güncellemeyi almamış 1.1.0'da düğmeyi sadece
   çelıncı açan görür, 1.0'da düğme hiç yok; "Yeni kanka" bildirimi yine de "“Ofis Ligi” çelıncına

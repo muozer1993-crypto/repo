@@ -770,6 +770,38 @@ describe('accept / decline / leave / cancel', () => {
     expect(again.json().error.code).toBe('challenge_started');
   });
 
+  it('leaves a pending çelınc to those who stayed once its creator walked out', async () => {
+    harness = await makeApp({ now: NOW });
+    const ali = await registerUser(harness.app, 'ali', { displayName: 'Ali' });
+    const veli = await registerUser(harness.app, 'veli', { displayName: 'Veli' });
+    const can = await registerUser(harness.app, 'can', { displayName: 'Can' });
+    befriend(harness.app, ali.me.id, veli.me.id);
+    befriend(harness.app, ali.me.id, can.me.id);
+    const created = await createChallenge(harness, ali, {
+      participantIds: [veli.me.id, can.me.id],
+      startsAt: iso(harness, 24 * 60 * 60 * 1000),
+      endsAt: iso(harness, 72 * 60 * 60 * 1000),
+    });
+    const id = created.json<Challenge>().id;
+
+    const left = await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${id}/leave` });
+    expect(left.statusCode).toBe(200);
+    expect(left.json<ChallengeDetail>().challenge.status).toBe('pending');
+    for (const friend of [veli, can]) {
+      const accepted = await authed(harness.app, friend.token)({ method: 'POST', url: `/challenges/${id}/accept` });
+      expect(accepted.statusCode).toBe(200);
+    }
+
+    const refused = await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${id}/cancel` });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error).toEqual({ code: 'not_participant', message: 'Bu çelınctan ayrıldın, iptal edemezsin.' });
+
+    const detail = await authed(harness.app, veli.token)({ method: 'GET', url: `/challenges/${id}` });
+    expect(detail.json<ChallengeDetail>().challenge.status).toBe('pending');
+    expect(listByType(harness.db, veli.me.id, 'challenge_cancelled')).toHaveLength(0);
+    expect(listByType(harness.db, can.me.id, 'challenge_cancelled')).toHaveLength(0);
+  });
+
   it('tells an invitee who blocked the creator that it is off, without the creator\'s name', async () => {
     harness = await makeApp({ now: NOW });
     const ali = await registerUser(harness.app, 'ali', { displayName: 'Ali' });

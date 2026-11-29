@@ -7278,6 +7278,28 @@ describe('saying no to a çelınc', () => {
     expect(rendered(invited)).not.toContain('sensiz devam ediyor');
   });
 
+  // A creator who left was told it starts without them; the server refuses
+  // their cancel, and the red button called off the others' race for them.
+  it('gives "İptal et" to the creator only while they are still in it', async () => {
+    searchParams.id = 'c-1';
+    const created = (mine: 'accepted' | 'left') => {
+      const detail = challengeDetail();
+      const me = { ...detail.me, status: mine };
+      const startsAt = new Date(Date.now() + 86_400_000).toISOString();
+      return { ...detail, challenge: { ...detail.challenge, status: 'pending' as const, startsAt }, participants: [me], me };
+    };
+    api.challenge = jest.fn(async () => created('accepted'));
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const playing = renderScreen(<ChallengeScreen />);
+    await settle();
+    expect(rendered(playing)).toContain('İPTAL ET');
+
+    api.challenge = jest.fn(async () => created('left'));
+    const walkedOut = renderScreen(<ChallengeScreen />);
+    await settle();
+    expect(rendered(walkedOut)).not.toContain('İPTAL ET');
+  });
+
   it('lets a declined invite back in with "Katıl"', async () => {
     searchParams.id = 'c-1';
     api.challenge = jest.fn(async () => aliInvites('declined', true));

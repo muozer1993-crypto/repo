@@ -883,9 +883,14 @@ export default async function challengeRoutes(app: FastifyInstance): Promise<voi
     // it first, as the entry route does, so "pending" here is never stale.
     activateDueChallenges(db, now);
     const challenge = requireChallengeRow(db, id);
-    requireMembership(db, challenge, me.id);
+    const membership = requireMembership(db, challenge, me.id);
 
     if (challenge.creator_id !== me.id) throw forbidden('not_creator', 'Sadece çelıncı açan iptal edebilir.');
+    // A creator who walked out was told it starts without them: the others who
+    // stayed own it now, as for /invite and a rematch.
+    if (membership.status !== 'accepted') {
+      throw forbidden('not_participant', 'Bu çelınctan ayrıldın, iptal edemezsin.');
+    }
     if (challenge.status !== 'pending') {
       throw badRequest('challenge_started', 'Başlamış çelınc iptal edilemez.');
     }

@@ -2642,7 +2642,8 @@ function FooterActions({
   const canLeave =
     (challenge.status === 'pending' || (challenge.status === 'active' && !settling)) &&
     mine?.status === 'accepted';
-  const canCancel = challenge.status === 'pending' && challenge.creatorId === meId;
+  // a creator who walked out was told it starts without them (403 not_participant)
+  const canCancel = challenge.status === 'pending' && challenge.creatorId === meId && mine?.status === 'accepted';
   const finished = challenge.status === 'finished';
 
   // leaving a head-to-head leaves nobody to race: the server cancels it on the spot
