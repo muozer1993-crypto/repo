@@ -31,8 +31,12 @@ import { uuidV4 } from '@/utils/ids';
  *      HMAC(the token's signature, nonce + the address it vouches for), and
  *      that address has to be the one we are moving to. A copycat without the
  *      secret cannot compute it, and one that relays the question to the real
- *      server gets an answer for the real server's address. Until this passes
- *      the token never leaves the phone.
+ *      server gets an answer for the real server's address: the server never
+ *      takes it from the Host header, which the relay names itself in, but from
+ *      PUBLIC_URL or the address the connection reached it at. A server that
+ *      knows neither (a tunnel or proxy in front, no PUBLIC_URL) answers 404,
+ *      which is "another server" here. Until this passes the token never leaves
+ *      the phone.
  *   3. /me with the token answers as this very account.
  * It only ever runs on a tap: a link can come from anyone.
  */

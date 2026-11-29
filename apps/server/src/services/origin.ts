@@ -1,14 +1,25 @@
 /**
- * The address a link handed to somebody else should use.
+ * The address this server answers to.
  *
+ * `publicOrigin` is the address a link handed to somebody else should use.
  * With PUBLIC_URL set, that is the answer. Without it the configured value is
  * `http://localhost:4000`, which is only true on the server machine itself — a
  * friend's phone reaches it as `http://192.168.1.142:4000` or through a tunnel.
  * The request knows which address it came in on, so it is used instead.
  *
  * The Host and X-Forwarded-Proto headers are chosen by the requester, which is
- * fine here: the result only ever lands in a page or payload sent back to that
+ * fine there: the result only ever lands in a page or payload sent back to that
  * same requester. It is still validated, because it is written into HTML.
+ *
+ * `provableOrigin` is the address POST /auth/prove vouches for, and that answer
+ * is trusted by a phone, not by the requester: the requester can be a relay
+ * that names itself in Host to carry a session (and its token) over to itself.
+ * So it never comes from a header. Without a public PUBLIC_URL it is the
+ * address the connection was accepted on, which only the operating system
+ * picks: a phone that reaches the server straight at `192.168.1.142:4000` gets
+ * exactly that, and a relay gets the real address, which the phone refuses. A
+ * loopback one means a tunnel or proxy on this machine is in front, and the
+ * address the phone used is unknown, so there is none.
  */
 import type { FastifyRequest } from 'fastify';
 import type { Config } from '../config.js';
@@ -28,4 +39,18 @@ export function publicOrigin(request: FastifyRequest, config: Pick<Config, 'publ
     .toLowerCase();
   const proto = forwarded === 'https' || forwarded === 'http' ? forwarded : request.protocol === 'https' ? 'https' : 'http';
   return `${proto}://${host}`;
+}
+
+/** The address this server can vouch for as its own, or null when it knows none (see the top). */
+export function provableOrigin(
+  request: { socket?: { localAddress?: string; localPort?: number } | null },
+  config: Pick<Config, 'publicUrl' | 'publicUrlExplicit'>,
+): string | null {
+  if (config.publicUrlExplicit && !LOOPBACK_URL.test(config.publicUrl)) return config.publicUrl;
+  // a dual-stack socket names an IPv4 peer's connection ::ffff:192.168.1.142
+  const address = request.socket?.localAddress?.replace(/^::ffff:/i, '');
+  const port = request.socket?.localPort;
+  if (!address || !port) return null;
+  const origin = `http://${address.includes(':') ? `[${address}]` : address}:${port}`;
+  return LOOPBACK_URL.test(origin) ? null : origin;
 }

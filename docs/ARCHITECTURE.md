@@ -1329,11 +1329,16 @@ sunucudur ve oraya başka hiçbir şey gitmez. Kimliğin tutması ise bir şey k
 herkese açıktır, davet bağlantısı da gerçek sunucuyu söyler, isteyen kimliği kopyalar. Token'ı
 göndermeden önce yeni adres anahtarı bildiğini kanıtlar (`POST /auth/prove`): telefon token'ın
 yalnızca `header.payload` kısmını (gizli değil) ve rastgele bir nonce gönderir; sunucu imzayı
-JWT anahtarıyla yeniden hesaplar ve onu anahtar yaparak nonce ile kendi adresinin
-(`publicOrigin`: PUBLIC_URL) HMAC'ini döner. Telefon aynı hesabı token'daki imzayla yapar ve
-adresin taşındığı adres olduğuna bakar. Anahtarı bilmeyen bir kopya cevap veremez; soruyu gerçek
-sunucuya aktaran biri de gerçek adres için bir cevap alır, telefon onu reddeder. İmza hiçbir
-yöne gitmez. Hermes'te WebCrypto olmadığı için HMAC `utils/hmac.ts`'te düz TypeScript'tir
+JWT anahtarıyla yeniden hesaplar ve onu anahtar yaparak nonce ile kendi adresinin HMAC'ini
+döner (`provableOrigin`). Telefon aynı hesabı token'daki imzayla yapar ve adresin taşındığı
+adres olduğuna bakar. Anahtarı bilmeyen bir kopya cevap veremez; soruyu gerçek sunucuya aktaran
+biri de gerçek adres için bir cevap alır, telefon onu reddeder. Bunun için adres hiçbir zaman
+Host ya da X-Forwarded-* başlığından gelmez: aradaki biri oraya kendi adresini yazar (telefon
+zaten bağlandığı adresi yazar). Adres PUBLIC_URL'dir; o yoksa bağlantının geldiği soketin yerel
+adresidir (`http://192.168.1.142:4000`), onu da işletim sistemi seçer. Soket loopback'teyse önde
+aynı makinede bir tünel ya da proxy vardır ve telefonun hangi adresi çevirdiği bilinmez; sunucu
+404 `no_public_url` döner, telefon da orayı başka sunucu sayar (çıkış yapıp orada giriş). İmza
+hiçbir yöne gitmez. Hermes'te WebCrypto olmadığı için HMAC `utils/hmac.ts`'te düz TypeScript'tir
 (testler node:crypto ile karşılaştırır). Sonra `/me` token'la sorulur; aynı hesap dönerse
 geçilir. `/me` burada `onUnauthorized`'sız bir istemciyle gider: başka bir sunucunun 401'i
 "burası değil" demektir, çıkış sebebi değil. Geçiş adresi ve kimliği yazar, bütün sorguları

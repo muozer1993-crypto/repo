@@ -19,13 +19,13 @@ import {
 import { signToken, signatureBytes } from '../auth/jwt.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 import { getUserByUsername } from '../db/index.js';
-import { conflict, parseBody, tooMany, unauthorized } from '../errors.js';
+import { conflict, notFound, parseBody, tooMany, unauthorized } from '../errors.js';
 import { requireUser } from '../plugins/auth.js';
 import { toMe } from '../serialize.js';
 import { createUser, usernameTaken } from '../services/accounts.js';
 import { isDiskFull, warnDiskFull } from '../services/disk.js';
 import { BANNED_TEXT_MESSAGES, assertCleanName } from '../services/moderation.js';
-import { publicOrigin } from '../services/origin.js';
+import { provableOrigin } from '../services/origin.js';
 import { AttemptLimiter, clientKey, retryAfterText } from '../services/throttle.js';
 
 /**
@@ -200,14 +200,19 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
    *
    * The phone sends its token's `header.payload` (not secret) and a fresh
    * nonce. Recomputing the token's signature needs the JWT secret; it keys a MAC
-   * over the nonce and the address this server vouches for (`publicOrigin`:
-   * PUBLIC_URL when set). A copycat without the secret cannot answer, and one
-   * that relays the question here gets an answer for the real address, which
-   * the phone refuses. The signature itself never leaves either side.
+   * over the nonce and the address this server vouches for (`provableOrigin`:
+   * PUBLIC_URL when set, else the address the connection came in on, never the
+   * Host header, which a relay names itself in). A copycat without the secret
+   * cannot answer, and one that relays the question here gets an answer for the
+   * real address, which the phone refuses. Reached through a tunnel or proxy on
+   * this machine without PUBLIC_URL, the server knows no address of its own and
+   * answers 404 `no_public_url`; the phone takes that as another server. The
+   * signature itself never leaves either side.
    */
   app.post('/auth/prove', async (request): Promise<ProveResponse> => {
     const body = parseBody(ProveBodySchema, request.body);
-    const origin = publicOrigin(request, config);
+    const origin = provableOrigin(request, config);
+    if (!origin) throw notFound('no_public_url', 'Bu sunucu, bu adresin kendi adresi olduğunu doğrulayamıyor.');
     const proof = createHmac('sha256', signatureBytes(body.claims, config.jwtSecret))
       .update(proveMessage(body.nonce, origin))
       .digest('base64url');
