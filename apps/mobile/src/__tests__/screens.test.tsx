@@ -6392,6 +6392,64 @@ describe('a permission the phone said no to', () => {
     }
   });
 
+  // The store's `me` is only as fresh as the last foreground: the tablet that
+  // held the slot signed out since (or a backup restore emptied it), and a
+  // stale "taken" showed "Başka cihazda" for a slot nobody held, sending nothing
+  it('Ayarlar sends the token when a fresh /me finds the slot emptied since the store last looked', async () => {
+    const { StorageKeys, setItem, removeItem } = storage();
+    notifications().registerForPush.mockResolvedValue({ token: 'ExponentPushToken[eski]', granted: true });
+    api.setPushToken = jest.fn(async () => ({ ok: true }));
+    api.me = jest.fn(async () => ({ ...ME, hasPushToken: false, pushTokenIsThisPhone: false }));
+    await setItem(StorageKeys.pushToken, 'ExponentPushToken[eski]');
+    const hadToken = ME.hasPushToken;
+    ME.hasPushToken = true;
+    try {
+      const SettingsScreen = require('@/app/(app)/settings').default;
+      const tree = renderScreen(<SettingsScreen />);
+      await settle();
+      expect(api.me).toHaveBeenCalledTimes(1);
+      expect(api.me).toHaveBeenCalledWith({ pushToken: 'ExponentPushToken[eski]' });
+      expect(api.setPushToken).toHaveBeenCalledTimes(1);
+      expect(api.setPushToken).toHaveBeenCalledWith({ token: 'ExponentPushToken[eski]', platform: expect.any(String) });
+      expect(rendered(tree)).toContain('Bildirimler telefonuna düşüyor.');
+      expect(rendered(tree)).not.toContain('Başka cihazda');
+    } finally {
+      ME.hasPushToken = hadToken;
+      delete api.me;
+      notifications().registerForPush.mockResolvedValue({ token: null, reason: 'web' });
+      await removeItem(StorageKeys.pushToken);
+    }
+  });
+
+  it('and so does coming back from the system page to an emptied slot', async () => {
+    const { StorageKeys, setItem, removeItem } = storage();
+    notifications().registerForPush.mockResolvedValue({ token: null, granted: false, reason: 'denied' });
+    api.setPushToken = jest.fn(async () => ({ ok: true }));
+    api.me = jest.fn(async () => ({ ...ME, hasPushToken: false, pushTokenIsThisPhone: false }));
+    await setItem(StorageKeys.pushToken, 'ExponentPushToken[eski]');
+    const hadToken = ME.hasPushToken;
+    ME.hasPushToken = true;
+    try {
+      const SettingsScreen = require('@/app/(app)/settings').default;
+      const tree = renderScreen(<SettingsScreen />);
+      await settle();
+      press(tree, 'Ayarları aç');
+      await settle();
+
+      notifications().registerForPush.mockResolvedValue({ token: 'ExponentPushToken[eski]', granted: true });
+      await comeBack();
+      expect(api.setPushToken).toHaveBeenCalledTimes(1);
+      expect(api.setPushToken).toHaveBeenCalledWith({ token: 'ExponentPushToken[eski]', platform: expect.any(String) });
+      expect(rendered(tree)).toContain('Bildirimler telefonuna düşüyor.');
+      expect(rendered(tree)).not.toContain('Başka cihazda');
+    } finally {
+      ME.hasPushToken = hadToken;
+      delete api.me;
+      notifications().registerForPush.mockResolvedValue({ token: null, reason: 'web' });
+      await removeItem(StorageKeys.pushToken);
+    }
+  });
+
   it('Ayarlar sends the token when the server has none for the account', async () => {
     notifications().registerForPush.mockResolvedValue({ token: 'ExponentPushToken[yeni]', granted: true });
     api.setPushToken = jest.fn(async () => ({ ok: true }));

@@ -4,6 +4,7 @@ import {
   pickTaunt,
   renderTaunt,
   t,
+  type Me,
   type PublicUser,
   type TauntVars,
   type VulgarityLevel,
@@ -564,7 +565,7 @@ export default function SettingsScreen() {
   /** Android's battery and alarm switches; null where there are none (iOS, web, Expo Go) */
   const [background, setBackground] = useState<BackgroundHealth | null>(null);
   const [deleting, setDeleting] = useState(false);
-  /** whether the account's push slot is this phone's; null until known (`pushSlotIsHere`) */
+  /** whether the account's push slot is this phone's; null until known (`readPushSlot`) */
   const [slotHere, setSlotHere] = useState<boolean | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [serverOpen, setServerOpen] = useState(false);
@@ -589,7 +590,8 @@ export default function SettingsScreen() {
       setPush(result);
       if (!result.token) return;
       const tap = options.askAgain !== false;
-      if (tap || (await pushTokenNeedsSending(result.token, me?.hasPushToken))) {
+      const fresh = tap ? null : await readPushSlot(result.token);
+      if (tap || (await pushTokenNeedsSending(result.token, fresh ? fresh.hasPushToken : me?.hasPushToken))) {
         try {
           await api.setPushToken({ token: result.token, platform: PLATFORM });
           // as the bridge does: logout clears only the token stored here
@@ -599,7 +601,7 @@ export default function SettingsScreen() {
           // the inbox still works without a registered token
         }
       } else {
-        setSlotHere(await pushSlotIsHere(result.token));
+        setSlotHere(slotIsHere(fresh));
       }
     } finally {
       setPushBusy(false);
@@ -607,19 +609,24 @@ export default function SettingsScreen() {
   };
 
   /**
-   * Whether the account's push slot holds this phone's token, when this phone
-   * left it alone (`pushTokenNeedsSending`): /me's `hasPushToken` says only that
-   * it is taken, and after a move, or with a tablet signed in too, the pushes go
-   * there. Null when the server does not say (an older one, no answer).
+   * The account's push slot as the server holds it now, one /me read for both
+   * questions: whether it needs this phone's token (`hasPushToken`; the store's
+   * copy is only as fresh as the last foreground, so a slot emptied since read
+   * as taken) and, left alone, whether it is this phone's (`pushTokenIsThisPhone`:
+   * after a move, or with a tablet signed in too, the pushes go there). Null
+   * when /me cannot be read: the store's copy decides then.
    */
-  const pushSlotIsHere = async (deviceToken: string): Promise<boolean | null> => {
+  const readPushSlot = async (deviceToken: string): Promise<Me | null> => {
     try {
-      const fresh = await api.me({ pushToken: deviceToken });
-      return typeof fresh.pushTokenIsThisPhone === 'boolean' ? fresh.pushTokenIsThisPhone : null;
+      return await api.me({ pushToken: deviceToken });
     } catch {
       return null;
     }
   };
+
+  /** null when the server does not say (an older one, no answer) */
+  const slotIsHere = (fresh: Me | null): boolean | null =>
+    typeof fresh?.pushTokenIsThisPhone === 'boolean' ? fresh.pushTokenIsThisPhone : null;
 
   const refreshSteps = async () => {
     const next = await getStepAvailability();
@@ -655,7 +662,8 @@ export default function SettingsScreen() {
       // account's one push slot from the new one, and logging out here then
       // cleared it (`pushTokenNeedsSending`).
       if (!pushResult.token) return;
-      if (await pushTokenNeedsSending(pushResult.token, me?.hasPushToken)) {
+      const fresh = await readPushSlot(pushResult.token);
+      if (await pushTokenNeedsSending(pushResult.token, fresh ? fresh.hasPushToken : me?.hasPushToken)) {
         try {
           await api.setPushToken({ token: pushResult.token, platform: PLATFORM });
           await setItem(StorageKeys.pushToken, pushResult.token);
@@ -663,9 +671,8 @@ export default function SettingsScreen() {
         } catch {
           // the inbox still works without a registered token
         }
-      } else {
-        const here = await pushSlotIsHere(pushResult.token);
-        if (!cancelled) setSlotHere(here);
+      } else if (!cancelled) {
+        setSlotHere(slotIsHere(fresh));
       }
     })();
     return () => {
