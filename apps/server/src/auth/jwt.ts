@@ -76,25 +76,27 @@ export function verifyToken(token: string, secret: string, now: Date = new Date(
   const [head, claims, signature] = parts as [string, string, string];
   if (!head || !claims || !signature) return null;
 
-  let header: { alg?: unknown; typ?: unknown };
+  let header: unknown;
   try {
-    header = JSON.parse(base64UrlDecode(head)) as { alg?: unknown; typ?: unknown };
+    header = JSON.parse(base64UrlDecode(head));
   } catch {
     return null;
   }
-  if (header.alg !== 'HS256') return null;
+  // `null` is valid JSON too: reading `.alg` off it threw, a 500 for anybody.
+  if (typeof header !== 'object' || header === null || (header as { alg?: unknown }).alg !== 'HS256') return null;
 
   const expected = sign(`${head}.${claims}`, secret);
   const expectedBuf = Buffer.from(expected);
   const actualBuf = Buffer.from(signature);
   if (expectedBuf.length !== actualBuf.length || !timingSafeEqual(expectedBuf, actualBuf)) return null;
 
-  let payload: Partial<TokenPayload>;
+  let payload: Partial<TokenPayload> | null;
   try {
-    payload = JSON.parse(base64UrlDecode(claims)) as Partial<TokenPayload>;
+    payload = JSON.parse(base64UrlDecode(claims)) as Partial<TokenPayload> | null;
   } catch {
     return null;
   }
+  if (typeof payload !== 'object' || payload === null) return null;
   if (typeof payload.sub !== 'string' || payload.sub.length === 0) return null;
   if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) return null;
   if (payload.exp * 1000 <= now.getTime()) return null;

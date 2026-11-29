@@ -104,6 +104,15 @@ describe('jwt', () => {
   it('rejects garbage and reads bearer headers', () => {
     expect(verifyToken('a.b', secret)).toBeNull();
     expect(verifyToken('a.b.c', secret)).toBeNull();
+    // headers that are valid JSON but no object: `null` used to throw
+    for (const json of ['null', '1', '"HS256"', '[]']) {
+      expect(verifyToken(`${Buffer.from(json).toString('base64url')}.eA.eA`, secret)).toBeNull();
+    }
+    // a correctly signed token whose claims are `null`
+    const head = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const claims = Buffer.from('null').toString('base64url');
+    const signature = createHmac('sha256', secret).update(`${head}.${claims}`).digest('base64url');
+    expect(verifyToken(`${head}.${claims}.${signature}`, secret)).toBeNull();
     expect(bearerToken('Bearer abc')).toBe('abc');
     expect(bearerToken('bearer abc')).toBe('abc');
     expect(bearerToken('abc')).toBeNull();
@@ -454,6 +463,20 @@ describe('authenticate + error envelope', () => {
     const boom = await app.inject({ method: 'GET', url: '/__boom' });
     expect(boom.statusCode).toBe(409);
     expect(boom.json()).toEqual({ error: { code: 'already_taunted', message: 'Bu kankaya zaten koydun.' } });
+  });
+
+  it('answers 401, not 500, to a token whose header is JSON null', async () => {
+    harness = await makeApp();
+    const { app } = harness;
+    // `bnVsbA` is base64url for `null`: no secret is needed to send it
+    for (const [method, url] of [
+      ['GET', '/me'],
+      ['POST', '/auth/refresh'],
+    ] as const) {
+      const res = await app.inject({ method, url, headers: { authorization: 'Bearer bnVsbA.eA.eA' } });
+      expect(res.statusCode).toBe(401);
+      expect(res.json().error.code).toBe('unauthorized');
+    }
   });
 });
 
