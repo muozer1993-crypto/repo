@@ -234,7 +234,8 @@ hiçbir şey gitmez. Henüz başlamamış bir çelınctan (`pending`; başlangı
 duyurulmaz: ortada ne yarış var ne sıralama, bildirim "Ali vazgeçti" der. Bitişten sonra ikisi de
 sessizdir ve iptal etmez: o bekleyişte sonuç zamanlayıcınındır, kaybeden kimse ayrılıp sonucu
 bozamaz.
-Reddetmek de son söz değildir: çelınc sürdükçe reddeden kabul edebilir, uygulama bunu çelınc
+Reddetmek de son söz değildir: çelınc sürdükçe reddeden kabul edebilir, yeri bu arada başkasına
+verilip çelınc dolmadıysa (açandan başka 15 kişi, `too_many_participants`); uygulama bunu çelınc
 ekranında "Katıl" diye sunar. Oynayıp ayrılan geri giremez (`already_left`): herkese "havlu attı"
 dendi, itiraz çoğunluğu da ona göre küçüldü. Davetlinin "Ayrıl"ı ise bir rettir, sunucu da onu öyle
 yazar (`declined`). Eski uygulamalar davetliye "Varım" ve "Yokum"un yanında "Ayrıl" da gösteriyordu;
