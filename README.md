@@ -53,7 +53,8 @@ Bu görüntüler uçtan uca test çalışırken gerçek veriyle çekildi (<code>
 | `SPEC.md` | Teknik şartname. Veri modeli, API sözleşmesi, ekran listesi. Kod değiştirirken buraya bak. |
 | `docs/ARCHITECTURE.md` | Kodun neden böyle bölündüğü: zaman/gün mantığı, çelıncın ömrü, puanlama, laf sokma zinciri. |
 
-Gereksinimler: **Node 20 veya üstü** ve telefonunda **Expo Go** (ya da bir geliştirme derlemesi).
+Gereksinimler: **Node.js'in bir LTS sürümü** (22 ise en az 22.13, 24 ise en az 24.3; Node 20 artık
+yetmez) ve telefonunda **Expo Go** (ya da bir geliştirme derlemesi).
 
 ---
 
@@ -630,12 +631,17 @@ tarayıcıda paylaş menüsü yerine mesaj panoya kopyalanır.
 docker compose up -d --build
 ```
 
-Veriler `koydum-data` adlı bir volume'de durur. `PUBLIC_URL` ortam değişkenini dışarıdan
-erişilen adrese ayarla, yoksa yüklenen kanıt fotoğraflarının bağlantıları yanlış olur:
+Veriler `koydum-data` adlı bir volume'de durur. `PUBLIC_URL` ortam değişkenine kankaların
+bağlandığı internet adresini yaz:
 
 ```bash
 PUBLIC_URL=https://koydum.example.com docker compose up -d
 ```
+
+Davet ve indirme bağlantıları hep bu adresi gösterir, sunucunun adresi değişince de kankalar
+**Yeni adrese geç (çıkış yok)** ile çıkış yapmadan geçebilir (nedeni
+[Ortam değişkenleri](#ortam-değişkenleri)'nde). Kanıt fotoğrafları buna bağlı değildir: sunucu
+sadece `/uploads/…` yolunu verir, telefon onu kendi bağlandığı adresle tamamlar.
 
 HTTPS adresin önünde hep bir vekil ya da tünel vardır (Caddy, nginx, cloudflared). Konteynerin
 içinden bakınca o, aynı bilgisayarda olsa da başka makinedir: 127.0.0.1'den değil Docker'ın ağından
@@ -681,7 +687,7 @@ Docker'da bu dosya okunmaz (imaja hiç girmez): orada ayarları `docker-compose.
 | `UPLOAD_DIR` | `<DATA_DIR>/uploads` | Kanıt fotoğrafları |
 | `UPLOAD_MIN_FREE_MB` | `2048` | Fotoğraf klasörünün diskinde bundan az boş yer (MB) kalınca sunucu kanıt fotoğrafı almaz; kalan yer veritabanına, adımlara ve yedeğe lazım ([Sık karşılaşılan sorunlar](#sık-karşılaşılan-sorunlar)). |
 | `BACKUP_DIR` | boş | Günlük yedeklerin ikinci kopyası buraya da gider. OneDrive ya da Google Drive'daki bir klasörü yaz, PC bozulsa da yedekler kalır ([Yedekler](#yedekler)). |
-| `PUBLIC_URL` | boş | Sunucunun internetteki adresi. Boşsa davet sayfası bağlantıları gelen isteğin adresinden kurar, evde de tünelde de doğru çıkar. |
+| `PUBLIC_URL` | boş | Sunucunun internetteki adresi. Boşsa davet ve indirme bağlantıları gelen isteğin adresinden kurulur, evde de tünelde de doğru çıkar (`npm run internet` tünelin adresini sunucuya kendisi verir). Yazarsan bağlantılar evden de hep bu adresi gösterir. Sunucuyu `npm run internet` dışında bir yolla internete açtıysan (Docker, VPS, önünde nginx, Caddy ya da kendi cloudflared tünelin) bunu yaz: boşken sunucu, kendi adresi olduğunu sadece telefonun ona doğrudan bağlandığı adres için kanıtlayabilir (evde `http://192.168.1.20:4000` gibi), araya bir vekil, tünel ya da Docker girince telefonun kullandığı adresi bilemez. O zaman adres değişince **Yeni adrese geç (çıkış yok)** işe yaramaz: uygulama "Bu başka bir sunucu" der, kankaların çıkış yapıp yeniden girmesi gerekir. |
 | `JWT_SECRET` | otomatik üretilir | Elle vermek istersen |
 | `LOG_LEVEL` | `info` | Sunucu penceresine ne yazılsın. Her istek tek tek yazılmaz; açılış, hatalar, 2 saniyeden uzun süren istekler ve zamanlayıcının yaptıkları saatiyle, Türkçe birer satır olarak görünür. `warn` sadece sorunları gösterir. |
 | `LOG_FORMAT` | boş | Boşken pencerede Türkçe satırlar çıkar, çıktı dosyaya ya da Docker'a gidiyorsa JSON. `json` yazarsan pencerede de ham JSON çıkar (bir log aracına vereceksen). |
@@ -1542,18 +1548,24 @@ sudo timedatectl set-local-rtc 1 --adjust-system-clock
 
 ```bash
 npm run typecheck     # üç paketin tamamı
-npm test              # ortak paket + sunucu
-cd apps/mobile && npx jest
+npm test              # bütün testler: ortak paket + mobil + sunucu
+cd apps/mobile && npx jest   # sadece mobil testler
 node e2e/smoke.mjs    # gerçek sunucu + tarayıcı, uçtan uca (playwright-core ister)
 ```
 
-Windows'ta `npm test`, `npm run internet`'in on bir testini atlar (`skipped` yazar, hata değildir):
-o testlerdeki sahte cloudflared, Windows'un çalıştıramadığı bir Linux betiği.
+Windows'ta `npm test` sunucunun on üç testini atlar (`skipped` yazar, hata değildir). On ikisi
+`npm run internet`'in testleri: içlerindeki sahte cloudflared, Windows'un çalıştıramadığı bir Linux
+betiği. On üçüncüsü, sunucunun ev ağındaki adresini kendi adresi olarak kanıtladığını deneyen
+test (`password.test.ts`): o adresi dinleyince Windows'ta ve macOS'ta güvenlik duvarı izin sorduğu
+için sadece Linux'ta çalışır (Linux'ta da bilgisayar hiçbir ağa bağlı değilse atlanır). macOS'ta
+atlanan yalnızca bu testtir.
 
 `e2e/smoke.mjs` geçici bir veritabanıyla sunucuyu ayağa kaldırır, iki kullanıcı kaydeder,
 aralarında bir adım çelıncı oynatır, çelıncı kapatır, KOYDUM gönderir; sonra web derlemesini
-Chromium'da açıp giriş, ana sayfa, rezillik ekranı, kazanan ekranı ve gelen kutusunu doğrular ve
-`docs/screens/` altındaki görüntüleri yeniler.
+Chromium'da açıp giriş, ana sayfa, rezillik ekranı, kazanan ekranı ve gelen kutusunu doğrular.
+Ardından davet bağlantısını dener: sunucunun açtığı davet sayfasını, sonra üçüncü bir hesapla (Can)
+uygulamadaki davet ekranını; en son saati haftalık özet zamanına alıp gelen kutusundaki haftalık
+özet kartını doğrular ve `docs/screens/` altındaki görüntüleri yeniler.
 
 `apps/server/test/contract.test.ts` uygulamanın çağırdığı her ucun **çalışma zamanı şeklini**
 doğrular. Sunucu bir gün diziyi nesneye çevirirse test orada patlar, telefonda değil.
