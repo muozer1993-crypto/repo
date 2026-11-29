@@ -10,9 +10,9 @@ import { useAuth } from '@/store/auth';
 import { Colors, Spacing } from '@/theme';
 
 /**
- * A thin strip at the top of the app when the server cannot be reached. Tapping
- * it opens the server-address screen, because on a home network that is almost
- * always the actual problem.
+ * A thin strip at the top of the app when the server cannot be reached while
+ * signed in. Tapping it opens Ayarlar, where the server address is changed,
+ * because on a home network that is almost always the actual problem.
  *
  * Signed in and gone for minutes, the likeliest story is `npm run internet`
  * restarted under a new tunnel address. Only the friend who runs it knows the
@@ -27,11 +27,12 @@ import { Colors, Spacing } from '@/theme';
  */
 export function OfflineFrame({ children }: { children: ReactNode }) {
   const { online, checked, longOffline } = useConnection();
-  // (auth) is guarded off once a token exists, so a signed-in user has to go
-  // through Ayarlar to change the address
+  // The probe runs only while signed in (useConnection), so signed out there
+  // is nothing to show. (auth) is guarded off once a token exists, so the
+  // strip leads to Ayarlar, where the address is changed.
   const signedIn = useAuth((state) => !!state.token);
   const insets = useSafeAreaInsets();
-  const shown = checked && !online;
+  const shown = signedIn && checked && !online;
   const moved = signedIn && longOffline && serverUrlIsEditable();
   // kept while hidden, so the strip coming back has its height from the first frame
   const [stripHeight, setStripHeight] = useState(0);
@@ -42,7 +43,7 @@ export function OfflineFrame({ children }: { children: ReactNode }) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={moved ? 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz' : 'Sunucuya ulaşılamıyor, adresi düzenle'}
-          onPress={() => router.push(signedIn ? '/settings' : '/(auth)/server')}
+          onPress={() => router.push('/settings')}
           onLayout={(event) => setStripHeight(event.nativeEvent.layout.height)}
           style={[styles.wrap, { paddingTop: insets.top + STRIP_PADDING }]}>
           <View style={styles.dot} />
@@ -70,8 +71,8 @@ const StripHeightContext = createContext(0);
  * How far the offline strip pushes the screens down, 0 while it is hidden. A
  * KeyboardAvoidingView measures its frame against its parent, not the window,
  * so a keyboard form under the strip adds this to its offset (Screen), or it
- * stops this far short of the keyboard: on the entry form typed in a basement,
- * and on the server-address screen the strip itself leads to.
+ * stops this far short of the keyboard, as on the entry form typed in a
+ * basement.
  */
 export function useOfflineStripHeight(): number {
   return useContext(StripHeightContext);

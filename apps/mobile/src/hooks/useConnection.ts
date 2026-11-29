@@ -45,9 +45,24 @@ export function useConnection(): ConnectionState {
   // when the current run of failures began; a success ends the run
   const failingSince = useRef<number | null>(null);
   const [nonce, setNonce] = useState(0);
+  // The verdict belongs to the session it was probed for. Signed out nothing
+  // probes, so a strip that was up at logout would stay up on the login screen
+  // (even against a new server that answers) until the next sign-in.
+  const [probedFor, setProbedFor] = useState(token);
+  if (probedFor !== token) {
+    setProbedFor(token);
+    setOnline(true);
+    setChecked(false);
+    setLongOffline(false);
+  }
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      // here, not on every run: a retry must not restart the long-offline clock
+      failures.current = 0;
+      failingSince.current = null;
+      return;
+    }
     let cancelled = false;
     // A foreground event that lands while a probe is awaiting `fetch` has no
     // pending timeout to clear, so without this generation stamp the old chain

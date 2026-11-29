@@ -24,8 +24,11 @@ jest.mock('@/hooks/useConnection', () => ({
   useConnection: () => ({ ...mockConnection, lastOkAt: null, retry: () => {} }),
 }));
 
+/** Who is signed in, as the strip reads it. */
+const mockAuth: { token: string | null } = { token: 'token' };
+
 jest.mock('@/store/auth', () => ({
-  useAuth: (selector: (state: { token: string | null }) => unknown) => selector({ token: 'token' }),
+  useAuth: (selector: (state: { token: string | null }) => unknown) => selector({ token: mockAuth.token }),
 }));
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
@@ -585,6 +588,7 @@ describe('the offline strip', () => {
 
   afterEach(() => {
     Object.assign(mockConnection, { online: true, checked: true, longOffline: false });
+    mockAuth.token = 'token';
   });
 
   /** what a screen under the strip would read, and how often it mounted */
@@ -628,6 +632,17 @@ describe('the offline strip', () => {
     const [strip] = stripOf(tree);
     expect(StyleSheet.flatten(strip!.props.style).paddingTop).toBe(46);
     expect(seen.insets).toMatchObject({ top: 0, bottom: 20 });
+    act(() => tree.unmount());
+  });
+
+  // the probe runs only while signed in: a verdict left from before a logout
+  // must not sit over the login screen
+  it('never shows while signed out', () => {
+    mockConnection.online = false;
+    mockAuth.token = null;
+    const tree = render();
+    expect(stripOf(tree)).toHaveLength(0);
+    expect(seen.insets).toMatchObject({ top: 40, bottom: 20 });
     act(() => tree.unmount());
   });
 

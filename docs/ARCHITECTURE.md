@@ -858,8 +858,10 @@ uzanır, yazısını ve dokunulan yerini onun altına iter; şerit görünürken
 boşluk 0 diye söylenir ki her ekran aynı boşluğu bir daha bırakmasın. Şerit ekranları kendi
 boyu kadar aşağı da iter; KeyboardAvoidingView yerini pencereye göre değil üstündeki görünüme göre
 ölçtüğü için `Screen keyboard` bu boyu (`useOfflineStripHeight`) klavye payına ekler, yoksa
-bağlantı yokken yazılan bir form (bodrumda girilen adım, şeridin açtığı sunucu adresi ekranı)
-klavyenin o kadar altında kalırdı. Toast'lar şeridin dışında kalır ve gerçek boşluğu bilir.
+bağlantı yokken yazılan bir form (bodrumda girilen adım) klavyenin o kadar altında kalırdı.
+Şerit yalnızca oturum açıkken görünür, `/health` denemesi de yalnızca o zaman çalışır; çıkış
+yapmak şeridin kararını ve hata sayacını sıfırlar, yoksa açık kalan şerit yeni sunucu cevap
+verse bile giriş ekranında dururdu. Toast'lar şeridin dışında kalır ve gerçek boşluğu bilir.
 
 Ekranın altı da aynı dertteydi: pencere Android'in gezinme çubuğunun da arkasına uzanır.
 Samsung'larda sık görülen üç tuşlu çubuk (Geri, Ana ekran, Son uygulamalar) 48 dp tutar ve en
