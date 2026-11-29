@@ -428,17 +428,19 @@ export const CHALLENGE_TYPES: readonly ChallengeType[] = [
   },
 ] as const;
 
-const BY_KEY: Record<string, ChallengeType> = Object.fromEntries(
+// A Map, not an object: "constructor" or "__proto__" must not find
+// Object.prototype's members and pass for a type.
+const BY_KEY: ReadonlyMap<string, ChallengeType> = new Map(
   CHALLENGE_TYPES.map((type) => [type.key, type])
 );
 
 export function getChallengeType(key: string): ChallengeType | undefined {
-  return BY_KEY[key];
+  return BY_KEY.get(key);
 }
 
 /** Throws when the key is unknown — used on paths where the key came from the DB. */
 export function requireChallengeType(key: string): ChallengeType {
-  const type = BY_KEY[key];
+  const type = BY_KEY.get(key);
   if (!type) throw new Error(`Unknown challenge type: ${key}`);
   return type;
 }

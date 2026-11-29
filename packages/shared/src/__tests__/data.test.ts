@@ -183,6 +183,11 @@ describe('challenge catalog', () => {
     expect(getChallengeType(first.key)).toEqual(first);
     expect(getChallengeType('yok_boyle_bir_sey')).toBeUndefined();
     expect(() => requireChallengeType('yok_boyle_bir_sey')).toThrow();
+    // Object.prototype's members are no types
+    for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+      expect(getChallengeType(key)).toBeUndefined();
+      expect(() => requireChallengeType(key)).toThrow(/Unknown challenge type/);
+    }
   });
 });
 

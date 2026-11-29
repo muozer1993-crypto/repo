@@ -294,6 +294,9 @@ describe('CreateChallengeBody', () => {
   it('rejects typeKeys that are not in the catalog', () => {
     expect(issuePaths(schema.safeParse({ ...base, typeKey: 'yok_boyle_bir_sey' }))).toEqual(['typeKey']);
     expect(issuePaths(schema.safeParse({ ...base, typeKey: 'yok_boyle_bir_sey', startsAt: 'yesterday' }))).toEqual(['startsAt', 'typeKey']);
+    for (const typeKey of ['constructor', 'toString', '__proto__']) {
+      expect(issuePaths(schema.safeParse({ ...base, typeKey }))).toEqual(['typeKey']);
+    }
   });
 
   it('requires deadlineTime when the type is a checkin_deadline (SPEC 1.6)', () => {

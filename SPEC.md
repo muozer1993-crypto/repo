@@ -203,7 +203,8 @@ StepsSyncBody { days: { dayKey, steps: int 0..100000, source: 'pedometer'|'healt
 ScreenTimeSyncBody { days: { dayKey, minutes: int 0..1440 }[] (max 14) }   // Android usage access; entries get source 'usage_stats'
 FriendRequestBody { username?: string (same fold), inviteCode?: string } (exactly one)
 CreateChallengeBody {
-  typeKey: string; title?: string (max 40; title, rewardText, penaltyText and TauntBody.customBody are one line
+  typeKey: string (a catalog key, else 400; "constructor" or "__proto__" is none);
+  title?: string (max 40; title, rewardText, penaltyText and TauntBody.customBody are one line
                   like a name, counted after the fold; a note keeps its line breaks);
   startsAt: ISO (>= now-5min); endsAt: ISO (> startsAt + 1h, <= startsAt + 60d + 1h: 60 local days across a fall-back are 60 × 24 h and one more);
   participantIds: string[] (1..15, friends only, unique, not self);

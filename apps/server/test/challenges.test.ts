@@ -413,6 +413,13 @@ describe('POST /challenges', () => {
 
     const response = await createChallenge(harness, ali, { typeKey: 'yok_boyle_bir_sey', participantIds: [veli.me.id] });
     expect(response.statusCode).toBe(400);
+
+    // Object.prototype's members found the catalog lookup: a 500 and an error line each
+    for (const typeKey of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+      const inherited = await createChallenge(harness, ali, { typeKey, participantIds: [veli.me.id] });
+      expect(inherited.statusCode).toBe(400);
+    }
+    expect(harness.db.prepare('SELECT COUNT(*) AS n FROM challenges').get()).toEqual({ n: 0 });
   });
 
   it('needs a token', async () => {
