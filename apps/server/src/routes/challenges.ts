@@ -618,6 +618,19 @@ export default async function challengeRoutes(app: FastifyInstance): Promise<voi
     if (now.getTime() >= acceptClosesAt(challenge.starts_at, challenge.ends_at)) {
       throw badRequest('accept_closed', 'Çelıncın bitmesine az kaldı, artık katılamazsın.');
     }
+    // A no gave its seat back (/invite counts only accepted and invited), and
+    // somebody may have taken it since: taking the no back needs one free.
+    if (membership.status !== 'invited') {
+      const seated = db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM challenge_participants
+            WHERE challenge_id = ? AND user_id <> ? AND status IN ('accepted', 'invited')`,
+        )
+        .get(challenge.id, challenge.creator_id) as { n: number };
+      if (seated.n + 1 > LIMITS.PARTICIPANTS_MAX) {
+        throw badRequest('too_many_participants', 'Sen reddedince yerine başkası geldi, çelınc dolu.');
+      }
+    }
     // Measured in the zone this yes pins (the profile's). A rematch's invite
     // comes through here too: its creator may play from another zone now.
     const short = checkinDaysShort(

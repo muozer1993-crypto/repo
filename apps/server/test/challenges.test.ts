@@ -1730,6 +1730,44 @@ describe('POST /challenges/:id/invite', () => {
     const last = await invite(harness, ali, id, [second.me.id]);
     expect(last.statusCode).toBe(400);
     expect(last.json().error.code).toBe('too_many_participants');
+
+    // nor does taking the no back once the seat was handed out: that made 16
+    const seated = () =>
+      harness!.db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM challenge_participants
+            WHERE challenge_id = ? AND user_id <> ? AND status IN ('accepted', 'invited')`,
+        )
+        .get(id, ali.me.id);
+    const accept = (friend: RegisteredUser) =>
+      authed(harness!.app, friend.token)({ method: 'POST', url: `/challenges/${id}/accept` });
+    const statusOf = (friend: RegisteredUser) =>
+      harness!.db
+        .prepare('SELECT status FROM challenge_participants WHERE challenge_id = ? AND user_id = ?')
+        .get(id, friend.me.id);
+    const backIn = await accept(second);
+    expect(backIn.statusCode).toBe(400);
+    expect(backIn.json().error).toEqual({
+      code: 'too_many_participants',
+      message: 'Sen reddedince yerine başkası geldi, çelınc dolu.',
+    });
+    expect(statusOf(second)).toEqual({ status: 'declined' });
+    expect(seated()).toEqual({ n: LIMITS.PARTICIPANTS_MAX });
+
+    // an invitee's yes holds its seat already, and a seat freed lets the no back
+    expect((await accept(first)).statusCode).toBe(200);
+    await authed(harness.app, rest[0].token)({ method: 'POST', url: `/challenges/${id}/decline` });
+    expect((await accept(second)).statusCode).toBe(200);
+    expect(seated()).toEqual({ n: LIMITS.PARTICIPANTS_MAX });
+
+    // an older server's "Ayrıl" that never joined is a no too
+    harness.db
+      .prepare("UPDATE challenge_participants SET status = 'left', joined_at = NULL WHERE challenge_id = ? AND user_id = ?")
+      .run(id, rest[0].me.id);
+    const legacy = await accept(rest[0]);
+    expect(legacy.statusCode).toBe(400);
+    expect(legacy.json().error.code).toBe('too_many_participants');
+    expect(statusOf(rest[0])).toEqual({ status: 'left' });
   });
 });
 

@@ -1082,7 +1082,8 @@ grubu bölmen gerekmez.
   katılamazsın." der ve giremez.
 * Eklenen kanka, ondan önce başlamış bir itiraz saatini durdurmaz: o itiraz, başladığı anda
   çelıncta olanların çoğunluğuyla açıldı ve öyle kalır.
-* Bir çelıncta açandan başka en fazla 15 kişi olur. Reddedenler bu sayıya girmez.
+* Bir çelıncta açandan başka en fazla 15 kişi olur. Reddedenler bu sayıya girmez; reddeden
+  **Katıl** ile dönmek isterse boş yer olması gerekir, yeri bu arada başkasına verildiyse giremez.
 
 ---
 
@@ -1357,7 +1358,8 @@ teke tek çelıncta kaybeden ayrılıp sonucu iptal ettirebilirdi.
 
 **Yanlışlıkla Reddet'e bastım.**
 Uygulama artık reddetmeden önce sorar. Yine de olduysa Gelen'deki davete dokun, çelınc açılır:
-"Reddetmiştin" kartındaki **Katıl** ile geri girersin (çelıncın bitmesine bir saat kalana kadar).
+"Reddetmiştin" kartındaki **Katıl** ile geri girersin (çelıncın bitmesine bir saat kalana kadar,
+yerin bu arada dolmadıysa).
 Güncellemeyi almamış uygulamada davetin altında bir de **Ayrıl** durur; ona basmak da artık ret
 sayılır: aynı kart gelir, çelınctakiler de seni **Kanka ekle** ile yeniden çağırabilir.
 Teke tek çelıncta ret çelıncı anında iptal eder, dönecek bir şey kalmaz; soru da bunu söyler.
