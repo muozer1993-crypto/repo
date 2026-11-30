@@ -34,8 +34,9 @@ export function sniffImage(buf: Buffer): ImageKind | null {
 }
 
 /**
- * The same image without its EXIF/GPS, XMP, IPTC and text blocks, or null when
- * the file is broken in a way that makes "the same image" a guess.
+ * The same image without its EXIF/GPS (but for which way up it goes), XMP, IPTC
+ * and text blocks, and without whatever follows it, or null when the file is
+ * broken in a way that makes "the same image" a guess.
  */
 export function stripMetadata(buf: Buffer, kind: ImageKind): Buffer | null {
   if (kind === 'jpg') return stripJpeg(buf);
@@ -46,6 +47,7 @@ export function stripMetadata(buf: Buffer, kind: ImageKind): Buffer | null {
 const JPEG_SOI = 0xd8;
 const JPEG_EOI = 0xd9;
 const JPEG_SOS = 0xda;
+const JPEG_APP1 = 0xe1;
 const JPEG_APP2 = 0xe2;
 /** APP1 (Exif, where the GPS is, and XMP), APP13 (Photoshop's IPTC) and COM. */
 const JPEG_DROPPED = new Set([0xe1, 0xed, 0xfe]);
@@ -71,6 +73,10 @@ export const MAX_SEGMENTS = 1024;
  * index in APP2 points at it and goes too), a motion photo its video with the
  * sound, Samsung's trailer the capture time to the millisecond.
  *
+ * The first Exif's Orientation is all that comes back of it, in a fresh APP1
+ * where the old one stood (`orientationApp1`): a phone that stores a portrait
+ * shot lying down and says so only there would otherwise have it shown sideways.
+ *
  * Up to the first scan, a file that does not read right is refused. From the
  * first scan on nothing is: a file cut short, or with a tail that makes no
  * sense, keeps what is left as it came, as every JPEG did before the walk went
@@ -82,6 +88,7 @@ function stripJpeg(buf: Buffer): Buffer | null {
   let at = 2;
   let segments = 0;
   let scanned = false;
+  let exifSeen = false;
   /** Where the walk cannot go on: no picture before the first scan, the rest as it came after it. */
   const rest = (): Buffer | null => (scanned ? Buffer.concat([...kept, buf.subarray(at)]) : null);
   while (at < buf.length) {
@@ -115,11 +122,57 @@ function stripJpeg(buf: Buffer): Buffer | null {
       at = coded;
       continue;
     }
-    const mpfIndex = marker === JPEG_APP2 && end - code >= 7 && buf.toString('latin1', code + 3, code + 7) === 'MPF\0';
-    if (!JPEG_DROPPED.has(marker) && !mpfIndex) kept.push(buf.subarray(at, end));
+    const mpfIndex = marker === JPEG_APP2 && payloadStarts(buf, code, end, 'MPF\0');
+    if (!JPEG_DROPPED.has(marker) && !mpfIndex) {
+      kept.push(buf.subarray(at, end));
+    } else if (marker === JPEG_APP1 && !scanned && !exifSeen && payloadStarts(buf, code, end, 'Exif\0\0')) {
+      exifSeen = true;
+      const orientation = exifOrientation(buf, code + 9, end);
+      if (orientation >= 2 && orientation <= 8) kept.push(orientationApp1(orientation));
+    }
     at = end;
   }
   return rest();
+}
+
+/** Whether the payload of the segment whose marker is at `code` and that ends at `end` starts with `id`. */
+function payloadStarts(buf: Buffer, code: number, end: number, id: string): boolean {
+  return end - (code + 3) >= id.length && buf.toString('latin1', code + 3, code + 3 + id.length) === id;
+}
+
+/**
+ * IFD0's Orientation (1-8 when sane) in the Exif whose TIFF data runs from
+ * `tiff` to `end`, or 0 when it holds none a viewer would go by: a SHORT, one of
+ * it. Every read is checked against `end` first, so Exif that does not add up is
+ * no orientation, never an error, and the photo is not refused for it.
+ */
+function exifOrientation(buf: Buffer, tiff: number, end: number): number {
+  if (tiff + 8 > end) return 0;
+  const order = buf.toString('latin1', tiff, tiff + 2);
+  if (order !== 'II' && order !== 'MM') return 0;
+  const u16 = (at: number): number => (order === 'II' ? buf.readUInt16LE(at) : buf.readUInt16BE(at));
+  const u32 = (at: number): number => (order === 'II' ? buf.readUInt32LE(at) : buf.readUInt32BE(at));
+  if (u16(tiff + 2) !== 42) return 0;
+  const ifd = tiff + u32(tiff + 4);
+  if (ifd + 2 > end) return 0;
+  const count = u16(ifd);
+  if (ifd + 2 + count * 12 > end) return 0;
+  for (let entry = ifd + 2; entry < ifd + 2 + count * 12; entry += 12) {
+    if (u16(entry) === 0x0112) return u16(entry + 2) === 3 && u32(entry + 4) === 1 ? u16(entry + 8) : 0;
+  }
+  return 0;
+}
+
+/**
+ * A fresh Exif APP1 holding IFD0's Orientation and nothing else, no place, no
+ * phone, no time: little-endian, one entry, no next IFD. It never copies a byte of
+ * the photo's own Exif, and the same value always gives the same bytes, so a
+ * stripped photo strips to itself and the start's pass leaves it alone.
+ */
+function orientationApp1(orientation: number): Buffer {
+  const app1 = Buffer.from('ffe10022457869660000' + '49492a0008000000' + '0100' + '120103000100000000000000' + '00000000', 'hex');
+  app1[28] = orientation;
+  return app1;
 }
 
 /**

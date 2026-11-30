@@ -73,6 +73,46 @@ function jpegWith(...segments: Buffer[]): Buffer {
   return Buffer.concat([JPEG_1X1.subarray(0, 2), ...segments, JPEG_1X1.subarray(2)]);
 }
 
+/** Where the TIFF data starts in an Exif APP1: after FF E1, the length and "Exif\0\0". */
+const TIFF = 10;
+
+/**
+ * An Exif APP1 as a camera writes one, in either byte order: IFD0 with Make
+ * "KOYDUM", the Orientation entry given (type, count, value) and the GPS IFD's
+ * offset, then the GPS IFD with `GPS_MARKER` as its processing method.
+ */
+function cameraExif(order: 'II' | 'MM', orientation?: { type: number; count: number; value: number }): Buffer {
+  const tiff = Buffer.alloc(108 + GPS_MARKER.length);
+  const u16 = (at: number, value: number) => (order === 'II' ? tiff.writeUInt16LE(value, at) : tiff.writeUInt16BE(value, at));
+  const u32 = (at: number, value: number) => (order === 'II' ? tiff.writeUInt32LE(value, at) : tiff.writeUInt32BE(value, at));
+  tiff.write(order, 0, 'latin1');
+  u16(2, 42);
+  u32(4, 8);
+  const entries = [{ tag: 0x010f, type: 2, count: 7, value: 80 }];
+  if (orientation) entries.push({ tag: 0x0112, ...orientation });
+  entries.push({ tag: 0x8825, type: 4, count: 1, value: 90 });
+  u16(8, entries.length);
+  entries.forEach(({ tag, type, count, value }, i) => {
+    u16(10 + 12 * i, tag);
+    u16(12 + 12 * i, type);
+    u32(14 + 12 * i, count);
+    if (type === 3) u16(18 + 12 * i, value);
+    else u32(18 + 12 * i, value);
+  });
+  tiff.write('KOYDUM\0', 80, 'latin1');
+  // the GPS IFD: one entry pointing at the marker
+  u16(90, 1);
+  u16(92, 0x001b);
+  u16(94, 7);
+  u32(96, GPS_MARKER.length);
+  u32(100, 108);
+  tiff.write(GPS_MARKER, 108, 'latin1');
+  return segment(0xe1, Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]));
+}
+
+/** What the server writes back for Orientation 6: a little-endian Exif APP1 with that one entry. */
+const ORIENTATION_6 = Buffer.from('ffe10022457869660000' + '49492a0008000000' + '0100' + '120103000100000006000000' + '00000000', 'hex');
+
 /** An MP4 box: its size (which counts itself), its type, what it holds. */
 function mp4Box(type: string, ...content: Buffer[]): Buffer {
   const body = Buffer.concat([Buffer.from(type, 'latin1'), ...content]);
@@ -199,6 +239,42 @@ describe('stripMetadata: JPEG', () => {
     const clean = stripMetadata(dirty, 'jpg')!;
     expect(clean.includes(GPS_MARKER)).toBe(false);
     expect(clean).toEqual(jpegWith(icc, filled));
+  });
+
+  it('writes back which way up a shot goes, in a fresh Exif holding nothing else', () => {
+    for (const order of ['II', 'MM'] as const) {
+      const xmp = segment(0xe1, `http://ns.adobe.com/xap/1.0/\0<x:xmpmeta>${GPS_MARKER}</x:xmpmeta>`);
+      // a second Exif after the first one changes nothing
+      const later = cameraExif(order, { type: 3, count: 1, value: 3 });
+      const shot = jpegWith(xmp, cameraExif(order, { type: 3, count: 1, value: 6 }), later);
+      const clean = stripMetadata(shot, 'jpg')!;
+      expect(clean).toEqual(jpegWith(ORIENTATION_6));
+      expect(clean.includes(GPS_MARKER)).toBe(false);
+      expect(clean.includes('KOYDUM')).toBe(false);
+      // a stripped photo strips to itself, or the start's pass would rewrite it every time
+      expect(stripMetadata(clean, 'jpg')).toEqual(clean);
+    }
+  });
+
+  it('drops the Exif whole when its orientation is the plain one, missing or does not add up', () => {
+    const exifs = [
+      cameraExif('II', { type: 3, count: 1, value: 1 }),
+      cameraExif('MM'),
+      // a LONG instead of a SHORT, two of them, values out of range
+      cameraExif('II', { type: 4, count: 1, value: 6 }),
+      cameraExif('II', { type: 3, count: 2, value: 6 }),
+      cameraExif('MM', { type: 3, count: 1, value: 0 }),
+      cameraExif('MM', { type: 3, count: 1, value: 9 }),
+      // the TIFF header cut short, and a byte order that is none
+      segment(0xe1, 'Exif\0\0II*\0'),
+      segment(0xe1, 'Exif\0\0XX*\0\x08\0\0\0\0\0'),
+    ];
+    // IFD0 past the end of the segment, and more entries than the segment holds
+    const farIfd = cameraExif('II', { type: 3, count: 1, value: 6 });
+    farIfd.writeUInt32LE(0xfff0, TIFF + 4);
+    const manyEntries = cameraExif('MM', { type: 3, count: 1, value: 6 });
+    manyEntries.writeUInt16BE(0xffff, TIFF + 8);
+    for (const exif of [...exifs, farIfd, manyEntries]) expect(stripMetadata(jpegWith(exif), 'jpg')).toEqual(JPEG_1X1);
   });
 
   it('ends the file at the main picture: a second image, a video or a camera trailer after it goes', () => {
@@ -419,6 +495,19 @@ describe('scrubUploadDir', () => {
     readFile.mockClear();
     expect(await scrubUploadDir(uploads)).toEqual({ checked: 3, cleaned: 0, failed: 0 });
     expect(readWhole()).toEqual(['gec.jpg']);
+  });
+
+  it("keeps an old photo's orientation, loses its GPS, and leaves it alone after that", async () => {
+    const scan = Buffer.alloc(200 * 1024, 0x5a);
+    const shot = jpegWith(cameraExif('II', { type: 3, count: 1, value: 6 }));
+    const uploads = folder({ 'dik.jpg': Buffer.concat([shot.subarray(0, -2), scan, shot.subarray(-2)]) });
+    const upright = Buffer.concat([jpegWith(ORIENTATION_6).subarray(0, -2), scan, JPEG_1X1.subarray(-2)]);
+
+    expect(await scrubUploadDir(uploads)).toEqual({ checked: 1, cleaned: 1, failed: 0 });
+    expect(read('dik.jpg')).toEqual(upright);
+    // read whole the first time, by its head after that: both find nothing more to do
+    expect(await scrubUploadDir(uploads)).toEqual({ checked: 1, cleaned: 0, failed: 0 });
+    expect(read('dik.jpg')).toEqual(upright);
   });
 
   it('cuts what a big photo carries after its picture, though its head is clean', async () => {
