@@ -1768,6 +1768,62 @@ describe('the phone\'s step count beside the server\'s', () => {
     expect(flat(tree)).not.toContain('diyor');
   });
 
+  // The two above would pass on a reading kept from the mount too: it is never
+  // ahead of the server's new number there, so the line stays hidden either way.
+  it('reads it again when a sync from elsewhere leaves the server behind the phone', async () => {
+    counts.phone = 4000;
+    counts.server = 4000;
+    const tree = await open();
+    expect(flat(tree)).not.toContain('diyor');
+
+    // a background run sent 4.600, and the phone walked on before the poll brought it
+    counts.phone = 5000;
+    counts.server = 4600;
+    await act(async () => {
+      await clientOf(tree).invalidateQueries({ queryKey: ['challenge'] });
+    });
+    await settle();
+
+    expect(flat(tree)).toContain('SENİN SIRAN 4.600 adım');
+    expect(flat(tree)).toContain('Telefon 5.000 diyor, sunucuda 4.600 yazıyor. Senkronla.');
+  });
+
+  it('reads it again when the day turns with the screen open', async () => {
+    const lateEvening = new Date('2026-09-08T20:50:00.000Z').getTime(); // 23:50 in Istanbul
+    // only the clock is faked: the query and settle() still need real timers
+    jest.useFakeTimers({
+      now: lateEvening,
+      doNotFake: [
+        'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame',
+        'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval',
+        'clearInterval', 'setTimeout', 'clearTimeout',
+      ],
+    });
+    try {
+      const sent: Entry = {
+        id: 'e-1', challengeId: 'c-1', userId: 'me-1', dayKey: '2026-09-08', value: 9000, source: 'pedometer',
+        note: null, proofUrl: null, status: 'ok', createdAt: new Date(lateEvening).toISOString(),
+      };
+      api.challenge = jest.fn(async () => ({ ...challengeDetail(), myEntries: [sent] }));
+      counts.phone = 9000;
+      const tree = await open();
+      expect(flat(tree)).toContain('SENİN SIRAN 9.000 adım · bugün');
+
+      // Past midnight the phone counts the new day from zero, and the poll
+      // brings nothing for it yet: yesterday's 9.000 is not today's.
+      jest.setSystemTime(lateEvening + 20 * 60_000);
+      counts.phone = 120;
+      await act(async () => {
+        await clientOf(tree).invalidateQueries({ queryKey: ['challenge'] });
+      });
+      await settle();
+
+      expect(flat(tree)).toContain('SENİN SIRAN 120 adım · bugün');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('asks for a sync only while the phone is ahead, the one thing a sync changes', async () => {
     counts.phone = 4300;
     counts.server = 4000;
