@@ -146,6 +146,35 @@ describe('entry rules shared by every metric', () => {
     expect(errorCode(early)).toBe('challenge_not_active');
   });
 
+  it('starts a çelınc past its start with two yeses that no scheduler pass has started, and takes the entry', async () => {
+    harness = await makeApp({ now: NOW });
+    const ali = await registerUser(harness.app, 'ali');
+    const veli = await registerUser(harness.app, 'veli');
+    befriend(harness.app, ali.me.id, veli.me.id);
+    // the wizard's "Yarın 04:00", and Veli said yes
+    const created = await authed(harness.app, ali.token)({
+      method: 'POST',
+      url: '/challenges',
+      payload: {
+        typeKey: 'erken_kus',
+        deadlineTime: '07:00',
+        startsAt: '2026-01-06T01:00:00.000Z',
+        endsAt: '2026-01-09T20:59:59.999Z',
+        participantIds: [veli.me.id],
+      },
+    });
+    const id = created.json<Challenge>().id;
+    expect((await authed(harness.app, veli.token)({ method: 'POST', url: `/challenges/${id}/accept` })).statusCode).toBe(200);
+
+    // 06:30 the next morning, no pass since the start: the owner's PC woke while
+    // the one from before the sleep was still running, and the wake's beat ran none
+    harness.setNow('2026-01-06T03:30:00.000Z');
+    const response = await post(harness, veli, id, { dayKey: today(harness), value: 1, source: 'checkin', clientTime: iso(harness) });
+    expect(response.statusCode).toBe(201);
+    expect(response.json<{ entry: Entry }>().entry.value).toBe(1);
+    expect(harness.db.prepare('SELECT status FROM challenges WHERE id = ?').get(id)).toEqual({ status: 'active' });
+  });
+
   it('refuses days outside the window and in the future', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, challengeId } = await liveChallenge(harness, 'adim_yarisi');

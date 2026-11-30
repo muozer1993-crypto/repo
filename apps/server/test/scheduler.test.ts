@@ -2176,27 +2176,26 @@ describe('scheduler: the owner\'s PC slept through the night', () => {
     }
   });
 
-  it('starts it for that "Geldim" even while the push flush from before the sleep still waits on Expo', async () => {
+  it('starts it for that "Geldim" even while the pass from before the sleep is still finishing', async () => {
     harness = await makeApp({ now: NOW });
     const { veli, challengeId } = await checkinRace(harness, 'erken_kus', '07:00', '2026-01-06T01:00:00.000Z');
-    const held = heldPush();
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let stop: (() => Promise<void>) | null = null;
     try {
       at(harness, '2026-01-05T20:00:00.000Z');
-      stop = startScheduler(harness.app, harness.db, harness.config, {
-        push: held.push,
-        uptimeMs: () => harness!.now().getTime(),
-      });
-      // the flush went out at 23:00 and the lid came down on it
-      expect(held.flushing()).toBe(true);
+      stop = startScheduler(harness.app, harness.db, harness.config, asleepWithClock(harness));
+      const info = vi.spyOn(harness.app.log, 'info');
+      // the lid came down on the 23:00 pass before it was through: nothing is
+      // awaited before the request, so that pass is still out when it comes, and
+      // the wake's beat writes the sleep down but starts no pass of its own
       at(harness, '2026-01-06T05:00:00.000Z');
       const response = await geldim(harness, veli, challengeId, '2026-01-06', '2026-01-06T03:30:00.000Z');
       expect(response.statusCode).toBe(201);
       expect(response.json<{ entry: Entry }>().entry.value).toBe(1);
       expect(pauses(harness)).toHaveLength(1);
+      // no pass ran meanwhile (one would have logged the start), so the route started it
+      expect(info).not.toHaveBeenCalledWith(expect.anything(), 'scheduler pass');
     } finally {
-      held.release();
       await stop?.();
       vi.useRealTimers();
     }
