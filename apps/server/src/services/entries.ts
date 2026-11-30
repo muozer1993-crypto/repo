@@ -591,6 +591,10 @@ export function validateAndUpsertEntry(db: Database, input: EntryWriteInput): En
 
     case 'manual_count':
     default: {
+      // The form asks for more than zero; a 0 adds nothing but one more row
+      // every standings read goes over, and the day's cap never trips on it.
+      // (A replayed `sessionId` was answered above, whatever it carries.)
+      if (body.value <= 0) throw badRequest('invalid_value', 'Sıfırdan büyük bir sayı yaz.');
       const sum = countOf(
         db,
         `SELECT COALESCE(SUM(value), 0) AS n FROM entries
@@ -608,6 +612,25 @@ export function validateAndUpsertEntry(db: Database, input: EntryWriteInput): En
           body.dayKey !== todayKey(tz, now)
             ? `Günlük sınır ${unitLabel(type, type.maxPerDay)}. ${formatDayKeyTr(body.dayKey, { withWeekday: true })} için zaten ${unitLabel(type, sum)} girmiştin.`
             : `Günlük sınır ${unitLabel(type, type.maxPerDay)}. Bugün zaten ${unitLabel(type, sum)} girdin.`,
+        );
+      }
+      // The rows have a cap of their own (`COUNT_ENTRIES_PER_DAY_MAX`): 0,001
+      // bardak at a time stays under the sum's. A row friends threw out counts,
+      // it is read all the same.
+      const rows = countOf(
+        db,
+        'SELECT COUNT(*) AS n FROM entries WHERE challenge_id = ? AND user_id = ? AND day_key = ?',
+        challenge.id,
+        user.id,
+        body.dayKey,
+      );
+      if (rows >= LIMITS.COUNT_ENTRIES_PER_DAY_MAX) {
+        const cap = `Günlük sınır ${LIMITS.COUNT_ENTRIES_PER_DAY_MAX} giriş.`;
+        throw badRequest(
+          'daily_cap',
+          body.dayKey !== todayKey(tz, now)
+            ? `${cap} ${formatDayKeyTr(body.dayKey, { withWeekday: true })} için zaten ${formatNumberTr(rows)} giriş yapmıştın.`
+            : `${cap} Bugün zaten ${formatNumberTr(rows)} giriş yaptın.`,
         );
       }
       return { entry: insertEntry(db, input, body.value, false, sessionId), created: true };

@@ -51,6 +51,13 @@ export const LIMITS = {
   SCREEN_TIME_BACKFILL_DAYS: 7,
   FOCUS_MIN_MINUTES: 1,
   FOCUS_MAX_MINUTES: 180,
+  /**
+   * Rows one player may write on one day of a count çelınc (`manual_count`).
+   * The day's sum has the type's own cap, but 0,001 bardak at a time stays
+   * under it, and every standings read goes over each row again. Honest use
+   * stays far below: a glass at a time is 30 rows, half a glass 60.
+   */
+  COUNT_ENTRIES_PER_DAY_MAX: 100,
   POKE_COOLDOWN_MS: 2 * 60 * 60 * 1000,
   /** Accepting an invite is allowed while now < endsAt - this. */
   ACCEPT_CUTOFF_MS: 60 * 60 * 1000,

@@ -1022,6 +1022,75 @@ describe('manual_count entries', () => {
       'Günlük sınır 300 tekrar. 5 Ocak Pazartesi için zaten 270 tekrar girmiştin.',
     );
   });
+
+  it('takes no zero, on a full day neither: it adds nothing but a row', async () => {
+    harness = await makeApp({ now: NOW });
+    const water = await liveChallenge(harness, 'su_bardak');
+    const stairs = await liveChallenge(harness, 'merdiven_kati', { proofRequired: false }, 3, '2'); // 30 per entry, 60 per day
+    const day = today(harness);
+    const zero = { dayKey: day, value: 0, source: 'manual', clientTime: iso(harness) };
+
+    const empty = await post(harness, water.ali, water.challengeId, { ...zero, sessionId: randomUUID() });
+    expect(empty.statusCode).toBe(400);
+    expect((empty.json() as { error: unknown }).error).toEqual({ code: 'invalid_value', message: 'Sıfırdan büyük bir sayı yaz.' });
+
+    for (const value of [30, 30]) {
+      expect((await post(harness, stairs.ali, stairs.challengeId, { ...zero, value })).statusCode).toBe(201);
+    }
+    const full = await post(harness, stairs.ali, stairs.challengeId, zero);
+    expect(full.statusCode).toBe(400);
+    expect(errorCode(full)).toBe('invalid_value');
+    expect(harness.db.prepare('SELECT COUNT(*) AS n FROM entries WHERE challenge_id = ?').get(stairs.challengeId)).toEqual({ n: 2 });
+  });
+
+  it('takes at most 100 rows of a day from one player, however small each one', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await liveChallenge(harness, 'su_bardak');
+    const day = today(harness);
+    // a script's hundredths of a glass, straight into the table; one friends threw out still counts
+    const insert = harness.db.prepare(
+      `INSERT INTO entries (id, challenge_id, user_id, day_key, value, source, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0.01, 'manual', ?, ?, ?)`,
+    );
+    for (let i = 0; i < LIMITS.COUNT_ENTRIES_PER_DAY_MAX - 1; i++) {
+      insert.run(newId(), challengeId, ali.me.id, day, i === 0 ? 'rejected' : 'ok', iso(harness), iso(harness));
+    }
+    const body = { dayKey: day, value: 0.01, source: 'manual', clientTime: iso(harness) };
+    const sessionId = randomUUID();
+    const last = await post(harness, ali, challengeId, { ...body, sessionId });
+    expect(last.statusCode).toBe(201);
+    const lastId = last.json<{ entry: Entry }>().entry.id;
+
+    const over = await post(harness, ali, challengeId, { ...body, sessionId: randomUUID() });
+    expect(over.statusCode).toBe(400);
+    expect((over.json() as { error: unknown }).error).toEqual({
+      code: 'daily_cap',
+      message: 'Günlük sınır 100 giriş. Bugün zaten 100 giriş yaptın.',
+    });
+
+    // the queue's resend of one that landed still answers with it, under its id with a 0 too
+    for (const replay of [{ ...body, sessionId }, { ...body, value: 0, sessionId }]) {
+      const answered = await post(harness, ali, challengeId, replay);
+      expect(answered.statusCode).toBe(200);
+      expect(answered.json<{ entry: Entry }>().entry.id).toBe(lastId);
+    }
+    const rowsOf = (userId: string) =>
+      harness!.db.prepare('SELECT COUNT(*) AS n FROM entries WHERE challenge_id = ? AND user_id = ?').get(challengeId, userId);
+    expect(rowsOf(ali.me.id)).toEqual({ n: 100 });
+
+    // Veli's day is his own
+    expect((await post(harness, veli, challengeId, { ...body, sessionId: randomUUID() })).statusCode).toBe(201);
+
+    // the next morning that day is still full, and named; the new one is not
+    harness.advance(DAY_MS);
+    const parked = await post(harness, ali, challengeId, { ...body, sessionId: randomUUID() });
+    expect(parked.statusCode).toBe(400);
+    expect((parked.json() as { error: { message: string } }).error.message).toBe(
+      'Günlük sınır 100 giriş. 5 Ocak Pazartesi için zaten 100 giriş yapmıştın.',
+    );
+    const fresh = await post(harness, ali, challengeId, { ...body, dayKey: today(harness), clientTime: iso(harness), sessionId: randomUUID() });
+    expect(fresh.statusCode).toBe(201);
+  });
 });
 
 describe('manual_lower_is_better entries', () => {
