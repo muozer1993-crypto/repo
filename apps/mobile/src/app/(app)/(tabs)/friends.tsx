@@ -277,6 +277,7 @@ export default function FriendsScreen() {
           ) : (
             results.map((user) => {
               const incomingId = incomingByUser.get(user.id);
+              const known = friendIds.has(user.id) || outgoingIds.has(user.id);
               return (
                 <UserRow
                   key={user.id}
@@ -287,7 +288,10 @@ export default function FriendsScreen() {
                       <Chip label="KANKA" color={Colors.success} size="sm" />
                     ) : outgoingIds.has(user.id) ? (
                       <Chip label="BEKLİYOR" color={Colors.yellow} size="sm" />
-                    ) : incomingId ? (
+                    ) : null
+                  }
+                  actions={
+                    known ? null : incomingId ? (
                       <Button
                         title="Kabul"
                         size="sm"
@@ -345,8 +349,8 @@ export default function FriendsScreen() {
               onPress={() =>
                 router.push({ pathname: '/user/[id]', params: { id: request.user.id } })
               }
-              right={
-                <View style={styles.rowActions}>
+              actions={
+                <>
                   <Button
                     title="Kabul"
                     size="sm"
@@ -362,7 +366,7 @@ export default function FriendsScreen() {
                     disabled={action.isPending && busyKey === request.id}
                     onPress={() => respond(request.id, 'decline', request.user)}
                   />
-                </View>
+                </>
               }
             />
           ))}
@@ -379,7 +383,7 @@ export default function FriendsScreen() {
               onPress={() =>
                 router.push({ pathname: '/user/[id]', params: { id: request.user.id } })
               }
-              right={
+              actions={
                 <Button
                   title="Geri çek"
                   size="sm"
@@ -487,28 +491,40 @@ function SectionHeader({ title, count, emoji }: { title: string; count?: number;
 function UserRow({
   user,
   right,
+  actions,
   onPress,
 }: {
   user: PublicUser;
+  /** what the row only shows (a chip, "›"): part of the tap to the profile */
   right?: ReactNode;
+  /**
+   * The row's buttons, beside the tap to the profile and never inside it:
+   * VoiceOver reads a pressable as one element and never reaches a button in
+   * it, so "Reddet" on a kanka request could not be pressed at all.
+   */
+  actions?: ReactNode;
   onPress?: () => void;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
-      <Avatar emoji={user.avatarEmoji} name={user.displayName} size={40} />
-      <View style={styles.rowBody}>
-        <Text variant="small" bold numberOfLines={1}>
-          {user.displayName}
-        </Text>
-        <Text variant="tiny" faint numberOfLines={1}>
-          @{user.username}
-        </Text>
-      </View>
-      {right}
-    </Pressable>
+    <View style={styles.row}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Profilini açar"
+        onPress={onPress}
+        style={({ pressed }) => [styles.rowMain, pressed && styles.rowPressed]}>
+        <Avatar emoji={user.avatarEmoji} name={user.displayName} size={40} />
+        <View style={styles.rowBody}>
+          <Text variant="small" bold numberOfLines={1}>
+            {user.displayName}
+          </Text>
+          <Text variant="tiny" faint numberOfLines={1}>
+            @{user.username}
+          </Text>
+        </View>
+        {right}
+      </Pressable>
+      {actions ? <View style={styles.rowActions}>{actions}</View> : null}
+    </View>
   );
 }
 
@@ -527,18 +543,24 @@ const styles = StyleSheet.create({
   errorAction: { marginTop: Spacing.md, alignSelf: 'flex-start' },
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
     backgroundColor: Colors.surface,
     borderRadius: Radius.md,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  // the padding belongs to the tap: all of the box but the buttons opens the profile
+  rowMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
     paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.md,
   },
   rowPressed: { opacity: 0.85 },
   rowBody: { flex: 1, gap: 1 },
-  rowActions: { flexDirection: 'row', gap: Spacing.sm },
+  // centred in the row, its pills one height (a wrapped label stood off centre)
+  rowActions: { flexDirection: 'row', alignSelf: 'center', gap: Spacing.sm, paddingRight: Spacing.md },
   codeTry: { marginTop: Spacing.md, alignSelf: 'flex-start' },
   codeCard: { marginBottom: Spacing.xl },
   code: {

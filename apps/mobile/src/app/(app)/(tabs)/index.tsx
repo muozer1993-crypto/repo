@@ -3,7 +3,7 @@ import { TAGLINE, getChallengeType, t } from '@koydum/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { BatteryBanner } from '@/components/BatteryBanner';
 import { Button } from '@/components/Button';
@@ -615,43 +615,52 @@ function InviteCard({
   };
 
   return (
-    <Card onPress={onOpen} edgeColor={Colors.yellow}>
-      <View style={styles.inviteHeader}>
-        <Text style={styles.inviteEmoji}>{type?.emoji ?? '🎯'}</Text>
-        <View style={styles.inviteBody}>
-          {/* the card a "Kabul" or a "Reddet" is decided on: one line cut a 30-letter title */}
-          <Text variant="lead" numberOfLines={2}>
-            {summary.challenge.title || type?.nameTr || 'Çelınc'}
-          </Text>
-          <Text variant="tiny" muted numberOfLines={1}>
-            {inviter ? `${inviter.displayName} davet etti` : 'Bir kanka davet etti'}
-          </Text>
-          {schedule ? (
-            <Text variant="tiny" muted numberOfLines={2}>
-              {schedule}
+    <Card edgeColor={Colors.yellow}>
+      {/* The text opens the çelınc and the buttons under it answer the invite:
+          a pressable card around them all was one element to VoiceOver, which
+          read "Kabul" and "Reddet" out but could never press either. */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Çelıncı açar"
+        onPress={onOpen}
+        style={({ pressed }) => (pressed ? styles.invitePressed : undefined)}>
+        <View style={styles.inviteHeader}>
+          <Text style={styles.inviteEmoji}>{type?.emoji ?? '🎯'}</Text>
+          <View style={styles.inviteBody}>
+            {/* the card a "Kabul" or a "Reddet" is decided on: one line cut a 30-letter title */}
+            <Text variant="lead" numberOfLines={2}>
+              {summary.challenge.title || type?.nameTr || 'Çelınc'}
             </Text>
-          ) : null}
-          {stakes ? (
-            <Text variant="tiny" muted numberOfLines={2}>
-              {stakes}
+            <Text variant="tiny" muted numberOfLines={1}>
+              {inviter ? `${inviter.displayName} davet etti` : 'Bir kanka davet etti'}
             </Text>
-          ) : null}
+            {schedule ? (
+              <Text variant="tiny" muted numberOfLines={2}>
+                {schedule}
+              </Text>
+            ) : null}
+            {stakes ? (
+              <Text variant="tiny" muted numberOfLines={2}>
+                {stakes}
+              </Text>
+            ) : null}
+          </View>
         </View>
-      </View>
 
-      <Text variant="small" muted style={styles.inviteHint}>
-        {/* "Kabul edersen başlar" is only true before the start: a friend
-            called into a çelınc that has run for days must know they join a
-            race under way, not open one */}
-        {summary.challenge.status === 'pending'
-          ? t('challenge_pending_you', level)
-          : byLevel(
-              level,
-              'Bu çelınc başladı bile. Kabul edersen hemen sıralamaya girersin.',
-              'Çelınc başladı bile, atla da sıralamaya gir.',
-              'Çelınc başladı bile, katıl da gör kim kime koyuyor 🍆'
-            )}
-      </Text>
+        <Text variant="small" muted style={styles.inviteHint}>
+          {/* "Kabul edersen başlar" is only true before the start: a friend
+              called into a çelınc that has run for days must know they join a
+              race under way, not open one */}
+          {summary.challenge.status === 'pending'
+            ? t('challenge_pending_you', level)
+            : byLevel(
+                level,
+                'Bu çelınc başladı bile. Kabul edersen hemen sıralamaya girersin.',
+                'Çelınc başladı bile, atla da sıralamaya gir.',
+                'Çelınc başladı bile, katıl da gör kim kime koyuyor 🍆'
+              )}
+        </Text>
+      </Pressable>
 
       <View style={styles.inviteActions}>
         <Button
@@ -724,6 +733,7 @@ const styles = StyleSheet.create({
   errorCard: { marginBottom: Spacing.xl },
   errorBody: { marginTop: Spacing.xs },
   errorAction: { marginTop: Spacing.md, alignSelf: 'flex-start' },
+  invitePressed: { opacity: 0.85 },
   inviteHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   inviteEmoji: { fontSize: 28 },
   inviteBody: { flex: 1, gap: 2 },

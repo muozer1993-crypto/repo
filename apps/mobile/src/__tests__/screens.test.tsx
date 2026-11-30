@@ -8612,6 +8612,90 @@ describe('taking a social mistake back', () => {
   });
 });
 
+describe('a button VoiceOver can reach', () => {
+  const AYSE = { id: 'u-5', username: 'ayse', displayName: 'Ayşe', avatarEmoji: '🌸', createdAt: '2026-09-01T00:00:00.000Z' };
+
+  /**
+   * Whether a button sits inside another one. VoiceOver reads an accessible
+   * view (every Pressable is one) as a single element and never goes inside
+   * it, so a button there can be heard but never pressed.
+   */
+  function swallowed(node: ReactTestInstance): boolean {
+    for (let parent = node.parent; parent; parent = parent.parent) {
+      if (typeof parent.type === 'string' && parent.props.accessible === true) return true;
+    }
+    return false;
+  }
+
+  /** The buttons that open somebody's profile or a çelınc: what is left of a row or card to tap. */
+  function opener(tree: ReactTestRenderer, hint: string): ReactTestInstance {
+    const [node] = tree.root.findAll(
+      (candidate) => candidate.props.accessibilityHint === hint && typeof candidate.props.onPress === 'function'
+    );
+    if (!node) throw new Error(`"${hint}" diyen düğme yok`);
+    return node;
+  }
+
+  it('a kanka request gets "Kabul" and "Reddet" beside the tap to the profile, not inside it', async () => {
+    const { router } = require('expo-router') as { router: Record<string, jest.Mock> };
+    router.push.mockClear();
+    api.friends = jest.fn(async () => ({ friends: [], incoming: [{ id: 'fr-1', user: AYSE }], outgoing: [] }));
+    api.declineFriend = jest.fn(async () => ({ status: 'declined' }));
+    const FriendsScreen = require('@/app/(app)/(tabs)/friends').default;
+    const tree = renderScreen(<FriendsScreen />);
+    await settle();
+
+    expect(swallowed(findWith(tree, 'title', 'Kabul', 'onPress'))).toBe(false);
+    expect(swallowed(findWith(tree, 'title', 'Reddet', 'onPress'))).toBe(false);
+    act(() => {
+      opener(tree, 'Profilini açar').props.onPress();
+    });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/user/[id]', params: { id: AYSE.id } });
+
+    press(tree, 'Reddet');
+    await settle();
+    expect(api.declineFriend).toHaveBeenCalledWith('fr-1');
+  });
+
+  it('so do "Geri çek" on a sent request and "Ekle" on a search hit', async () => {
+    const MEHMET = { ...AYSE, id: 'u-4', username: 'mehmet', displayName: 'Mehmet' };
+    api.friends = jest.fn(async () => ({ friends: [], incoming: [], outgoing: [{ id: 'f-9', user: MEHMET }] }));
+    api.searchUsers = jest.fn(async () => [AYSE]);
+    const FriendsScreen = require('@/app/(app)/(tabs)/friends').default;
+    const tree = renderScreen(<FriendsScreen />);
+    await settle();
+    typeInto(tree, 'Kanka ara', 'ayse');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    await settle();
+
+    expect(swallowed(findWith(tree, 'title', 'Geri çek', 'onPress'))).toBe(false);
+    expect(swallowed(findWith(tree, 'title', 'Ekle', 'onPress'))).toBe(false);
+  });
+
+  it('a home invite card answers beside the tap that opens the çelınc, not inside it', async () => {
+    const { router } = require('expo-router') as { router: Record<string, jest.Mock> };
+    router.push.mockClear();
+    const detail = challengeDetail();
+    const me = { ...detail.me, status: 'invited' as const, score: 0, days: 0, rank: 0, lastEntryAt: null };
+    const ali = { ...detail.me, user: { ...AYSE, id: 'u-2', username: 'ali', displayName: 'Ali' } };
+    api.challenges = jest.fn(async () => [
+      { challenge: { ...detail.challenge, creatorId: 'u-2' }, participants: [ali, me], me, unreadTaunts: 0 },
+    ]);
+    const HomeScreen = require('@/app/(app)/(tabs)/index').default;
+    const tree = renderScreen(<HomeScreen />);
+    await settle();
+
+    expect(swallowed(findWith(tree, 'title', 'Kabul', 'onPress'))).toBe(false);
+    expect(swallowed(findWith(tree, 'title', 'Reddet', 'onPress'))).toBe(false);
+    act(() => {
+      opener(tree, 'Çelıncı açar').props.onPress();
+    });
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/challenge/[id]', params: { id: 'c-1' } });
+  });
+});
+
 describe('the whole çelınc history', () => {
   const ALI = { id: 'u-2', username: 'ali', displayName: 'Ali', avatarEmoji: '🐐', createdAt: '2026-09-01T00:00:00.000Z' };
   const VELI = { id: 'u-3', username: 'veli', displayName: 'Veli', avatarEmoji: '🦁', createdAt: '2026-09-01T00:00:00.000Z' };
