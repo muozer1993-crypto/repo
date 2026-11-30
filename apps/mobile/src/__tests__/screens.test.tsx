@@ -8803,6 +8803,15 @@ describe('a button VoiceOver can reach', () => {
     return false;
   }
 
+  /** Every accessible view the screen has inside another, by the texts in it: none, or VoiceOver loses it. */
+  function swallowedAnywhere(tree: ReactTestRenderer): string[] {
+    const texts = (node: ReactTestInstance) =>
+      node.findAll((inner) => typeof inner.type === 'string' && typeof inner.props.children === 'string');
+    return tree.root
+      .findAll((node) => typeof node.type === 'string' && node.props.accessible === true && swallowed(node))
+      .map((node) => texts(node).map((inner) => inner.props.children).join(' '));
+  }
+
   /** The buttons that open somebody's profile or a çelınc: what is left of a row or card to tap. */
   function opener(tree: ReactTestRenderer, hint: string): ReactTestInstance {
     const [node] = tree.root.findAll(
@@ -8823,6 +8832,7 @@ describe('a button VoiceOver can reach', () => {
 
     expect(swallowed(findWith(tree, 'title', 'Kabul', 'onPress'))).toBe(false);
     expect(swallowed(findWith(tree, 'title', 'Reddet', 'onPress'))).toBe(false);
+    expect(swallowedAnywhere(tree)).toEqual([]);
     act(() => {
       opener(tree, 'Profilini açar').props.onPress();
     });
@@ -8848,6 +8858,7 @@ describe('a button VoiceOver can reach', () => {
 
     expect(swallowed(findWith(tree, 'title', 'Geri çek', 'onPress'))).toBe(false);
     expect(swallowed(findWith(tree, 'title', 'Ekle', 'onPress'))).toBe(false);
+    expect(swallowedAnywhere(tree)).toEqual([]);
   });
 
   it('a home invite card answers beside the tap that opens the çelınc, not inside it', async () => {
@@ -8865,6 +8876,7 @@ describe('a button VoiceOver can reach', () => {
 
     expect(swallowed(findWith(tree, 'title', 'Kabul', 'onPress'))).toBe(false);
     expect(swallowed(findWith(tree, 'title', 'Reddet', 'onPress'))).toBe(false);
+    expect(swallowedAnywhere(tree)).toEqual([]);
     act(() => {
       opener(tree, 'Çelıncı açar').props.onPress();
     });
