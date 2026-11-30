@@ -4035,6 +4035,40 @@ describe('an itiraz on the feed', () => {
     expect(text).not.toContain('haber gitti');
   });
 
+  // the error comes up under the reason while a screen reader's focus stays
+  // on "İtirazı gönder": the button seemed to do nothing
+  it('reads out why an itiraz did not go', async () => {
+    searchParams.id = 'c-1';
+    const detail = withDispute('me');
+    detail.feed[0] = { ...detail.feed[0]!, status: 'ok' as 'disputed', answerBy: null as unknown as string };
+    detail.disputes = [];
+    api.challenge = jest.fn(async () => detail);
+    api.disputeEntry = jest.fn(async () => {
+      throw new ApiError('challenge_ended', 'Süre bitti, artık itiraz edilemez.', 400);
+    });
+
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+    act(() => {
+      findWith(tree, 'label', 'Yalan Bu', 'onPress').props.onPress();
+    });
+    typeInto(tree, 'Neden yalan?', 'ya');
+    await act(async () => {
+      await findWith(tree, 'title', 'İtirazı gönder', 'onPress').props.onPress();
+    });
+    expect(rendered(tree)).toContain('Sebebini iki kelimeyle de olsa yaz.');
+    expect(announced).toHaveBeenLastCalledWith('Sebebini iki kelimeyle de olsa yaz.', { queue: true });
+
+    typeInto(tree, 'Neden yalan?', 'yirmi beş bin mi');
+    await act(async () => {
+      await findWith(tree, 'title', 'İtirazı gönder', 'onPress').props.onPress();
+    });
+    await settle();
+    expect(rendered(tree)).toContain('Süre bitti, artık itiraz edilemez.');
+    expect(announced).toHaveBeenLastCalledWith('Süre bitti, artık itiraz edilemez.', { queue: true });
+  });
+
   /**
    * Beside the body a chip took 80-100 px of a 360 dp phone, and at a larger
    * font the name before the score shrank to "G…". Jest cannot measure that,
@@ -6313,6 +6347,11 @@ describe('auth screens before a server is chosen', () => {
     press(tree, 'Bağlan');
     await settle();
     expect(rendered(tree)).toContain('Bu adrese ulaşamadım.');
+    // under the field, while a screen reader's focus stays on "Bağlan"
+    expect(announced).toHaveBeenLastCalledWith(
+      'Bu adrese ulaşamadım. Sunucuyu açan kankanın bilgisayarı açık mı? Bağlantı eskiyse yenisini iste.',
+      { queue: true }
+    );
     expect(mockSetServerUrl).not.toHaveBeenCalled();
     expect(await readPendingInvite()).toBeNull();
 
@@ -6322,6 +6361,10 @@ describe('auth screens before a server is chosen', () => {
     press(tree, 'Bağlan');
     await settle();
     expect(rendered(tree)).toContain('Bunu adres olarak okuyamadım.');
+    expect(announced).toHaveBeenLastCalledWith(
+      'Bunu adres olarak okuyamadım. Kankanın attığı bağlantıyı olduğu gibi yapıştır.',
+      { queue: true }
+    );
     expect(health).not.toHaveBeenCalled();
   });
 });
@@ -6601,6 +6644,45 @@ describe('the keyboard\'s "İleri" on the auth forms', () => {
     await settle();
     expect(walkWithNext(tree, ['Kullanıcı adı', 'Görünen ad', 'Şifre'])).toEqual([true, true]);
     expect(fieldOf(tree, 'Şifre').props).toMatchObject({ autoCapitalize: 'none', autoCorrect: false });
+  });
+});
+
+describe('settings: a server address that does not answer', () => {
+  let move: jest.SpyInstance | null = null;
+  afterEach(() => {
+    move?.mockRestore();
+    move = null;
+  });
+
+  // The tunnel moved and the old address went in: the error came up under the
+  // field while a screen reader's focus stayed on "Bağlan", and nothing was said
+  it('reads out why the session did not move', async () => {
+    move = jest.spyOn(require('@/services/serverMove'), 'moveSession').mockResolvedValue('unreachable');
+    const SettingsScreen = require('@/app/(app)/settings').default;
+    const tree = renderScreen(<SettingsScreen />);
+    await settle();
+    const [row] = tree.root.findAll(
+      (node) =>
+        node.props.accessibilityRole === 'button' &&
+        typeof node.props.onPress === 'function' &&
+        node.findAll((child) => child.props.children === 'Adres değiştiyse dokun, yenisini yaz. Aynı sunucuysa çıkış yok.')
+          .length > 0
+    );
+    act(() => {
+      row!.props.onPress();
+    });
+
+    typeInto(tree, 'Yeni adres ya da davet bağlantısı', 'https://eski-tunel.trycloudflare.com');
+    press(tree, 'Bağlan');
+    await settle();
+    expect(move).toHaveBeenCalledWith('https://eski-tunel.trycloudflare.com');
+    expect(rendered(tree)).toContain('Bu adrese ulaşamadım. Sunucu açık mı, adres doğru mu?');
+    expect(announced).toHaveBeenLastCalledWith('Bu adrese ulaşamadım. Sunucu açık mı, adres doğru mu?', { queue: true });
+
+    typeInto(tree, 'Yeni adres ya da davet bağlantısı', mockServer.url);
+    press(tree, 'Bağlan');
+    await settle();
+    expect(announced).toHaveBeenLastCalledWith('Zaten bu adrese bağlısın.', { queue: true });
   });
 });
 

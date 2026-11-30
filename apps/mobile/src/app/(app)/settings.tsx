@@ -393,14 +393,20 @@ function ServerSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
     onClose();
   };
 
+  /** Under the field, and read out: a screen reader's focus stays on "Bağlan". */
+  const fail = (message: string) => {
+    setError(message);
+    announce(message);
+  };
+
   const connect = async () => {
     const { server: url, code } = parsePastedInvite(value);
     if (!url) {
-      setError('Bunu adres olarak okuyamadım. Kankanın attığı bağlantıyı olduğu gibi yapıştır.');
+      fail('Bunu adres olarak okuyamadım. Kankanın attığı bağlantıyı olduğu gibi yapıştır.');
       return;
     }
     if (url === normalizeServerUrl(serverUrl)) {
-      setError('Zaten bu adrese bağlısın.');
+      fail('Zaten bu adrese bağlısın.');
       return;
     }
     setBusy(true);
@@ -413,7 +419,7 @@ function ServerSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
       return;
     }
     if (result === 'unreachable') {
-      setError('Bu adrese ulaşamadım. Sunucu açık mı, adres doğru mu?');
+      fail('Bu adrese ulaşamadım. Sunucu açık mı, adres doğru mu?');
       return;
     }
     const ok = await confirmTr(

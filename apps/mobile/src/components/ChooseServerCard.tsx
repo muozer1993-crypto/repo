@@ -10,6 +10,7 @@ import { serverUrlIsEditable } from '@/lib/config';
 import { parsePastedInvite, savePendingInvite } from '@/services/invite';
 import { useAuth } from '@/store/auth';
 import { Colors, Spacing } from '@/theme';
+import { announce } from '@/utils/a11y';
 import { isLocalNetworkUrl, isLoopbackUrl } from '@/utils/url';
 
 /**
@@ -39,15 +40,21 @@ export function ChooseServerCard({ onChosen }: { onChosen?: (code: string | null
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /** Under the field, and read out: a screen reader's focus stays on "Bağlan". */
+  const fail = (message: string) => {
+    setError(message);
+    announce(message);
+  };
+
   const connect = async () => {
     const { server, code } = parsePastedInvite(value);
     if (!server) {
-      setError('Bunu adres olarak okuyamadım. Kankanın attığı bağlantıyı olduğu gibi yapıştır.');
+      fail('Bunu adres olarak okuyamadım. Kankanın attığı bağlantıyı olduğu gibi yapıştır.');
       return;
     }
     if (isLoopbackUrl(server)) {
       // copied off the owner's screen: on a phone it points at the phone itself
-      setError('Bu adres telefonun kendisi demek. Kankanın attığı davet bağlantısını yapıştır.');
+      fail('Bu adres telefonun kendisi demek. Kankanın attığı davet bağlantısını yapıştır.');
       return;
     }
     setBusy(true);
@@ -56,7 +63,7 @@ export function ChooseServerCard({ onChosen }: { onChosen?: (code: string | null
       await new ApiClient({ baseUrl: server, timeoutMs: 8000 }).health();
     } catch {
       setBusy(false);
-      setError(
+      fail(
         isLocalNetworkUrl(server)
           ? 'Bu adrese ulaşamadım. Ev adresleri sadece aynı Wi-Fi’dan açılır, mobil veriyle olmaz. Sunucunun olduğu Wi-Fi’a bağlı mısın?'
           : 'Bu adrese ulaşamadım. Sunucuyu açan kankanın bilgisayarı açık mı? Bağlantı eskiyse yenisini iste.'

@@ -82,6 +82,7 @@ import { getStepAvailability, getTodaySteps, type StepAvailability } from '@/ser
 import { syncStepsNow } from '@/services/stepSync';
 import { useAuth, useLevel } from '@/store/auth';
 import { Colors, Radius, Spacing } from '@/theme';
+import { announce } from '@/utils/a11y';
 import { byLevel, declineQuestion, endsWithoutMe } from '@/utils/levelCopy';
 import { confirmTr } from '@/utils/confirm';
 import { clampToMyDays, cutShortOn, safeDayKeysBetween, safeTodayKey, zoneCityTr } from '@/utils/datetime';
@@ -2123,11 +2124,17 @@ function Feed({
     detail.disputes.filter((d) => d.byUserId === meId).map((d) => [d.entryId, d.status])
   );
 
+  /** Under the reason, and read out: a screen reader's focus stays on "İtirazı gönder". */
+  const fail = (message: string) => {
+    setError(message);
+    announce(message);
+  };
+
   const submit = async () => {
     if (!target) return;
     const text = reason.trim();
     if (text.length < 3) {
-      setError('Sebebini iki kelimeyle de olsa yaz.');
+      fail('Sebebini iki kelimeyle de olsa yaz.');
       return;
     }
     try {
@@ -2148,7 +2155,7 @@ function Feed({
       setReason('');
       setError(null);
     } catch (err) {
-      setError(errorText(err, 'İtiraz gönderilemedi.'));
+      fail(errorText(err, 'İtiraz gönderilemedi.'));
     }
   };
 
