@@ -595,7 +595,9 @@ export default function ChallengeDetailScreen() {
             )}
           </Text>
         ) : null}
-        {challenge.status === 'pending' && mine?.status === 'invited' && joinable ? (
+        {/* "Kabul edersen başlar" is a lie under "Başlamış olmalı", and a
+            running çelınc has no line here either */}
+        {challenge.status === 'pending' && !startedUnseen && mine?.status === 'invited' && joinable ? (
           <Text variant="small" muted style={styles.verdict}>
             {t('challenge_pending_you', level)}
           </Text>

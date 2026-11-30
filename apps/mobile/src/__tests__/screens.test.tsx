@@ -8292,11 +8292,16 @@ describe('saying no to a çelınc', () => {
     expect(rendered(tree)).toContain('Bu çelınc sensiz devam ediyor.');
     expect(rendered(tree)).not.toContain('sensiz başlayacak');
 
-    // an invitee's yes then counts from now, not "once it starts"
+    // an invitee's yes then counts from now, not "once it starts", and at level 1
+    // the line over their invite no longer says their yes starts it
+    mockLevel.value = 1;
     api.challenge = jest.fn(async () => started('invited', 'accepted', 'accepted'));
     api.acceptChallenge = jest.fn(async () => ({}));
     const invited = renderScreen(<ChallengeScreen />);
     await settle();
+    expect(rendered(invited)).toContain('Başlama saati geçti, çelınc başlamış olmalı.');
+    expect(rendered(invited)).not.toContain('Kabul edersen başlar');
+    expect(rendered(invited)).toContain('Davet sende');
     press(invited, 'Varım');
     await settle();
     expect(api.acceptChallenge).toHaveBeenCalledWith('c-1');
@@ -8310,6 +8315,12 @@ describe('saying no to a çelınc', () => {
     expect(rendered(waiting)).toMatch(/KABUL BEKLENİYOR/);
     expect(rendered(waiting)).toContain('İstersen aşağıdan şimdi iptal edebilirsin.');
     expect(rendered(waiting)).toContain('İPTAL ET');
+
+    // there an invitee's yes is the second one, the one that starts it
+    api.challenge = jest.fn(async () => started('invited', 'accepted', 'invited'));
+    const second = renderScreen(<ChallengeScreen />);
+    await settle();
+    expect(rendered(second)).toContain('Bu çelınc seni bekliyor. Kabul edersen başlar.');
   });
 
   it('lets a declined invite back in with "Katıl"', async () => {

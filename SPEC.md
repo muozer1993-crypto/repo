@@ -1129,8 +1129,8 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             dönemezsin." and its toast, like a "Yokum" then, "Çelınc sensiz başlayacak.", not the kept
                             score and ranking of a running one) / "İptal et" (the creator, while still `accepted`);
                             in the "Başlamış olmalı" state the çelınc counts as started: no "İptal et" (/cancel starts
-                            it first and answers 400 `challenge_started`), and "Ayrıl", "Varım" and "Yokum" get the
-                            running çelınc's copy;
+                            it first and answers 400 `challenge_started`), no "Kabul et" line under the standings, and
+                            "Ayrıl", "Varım" and "Yokum" get the running çelınc's copy;
                             finished → button to results;
                             a failed refetch keeps the last detail with a faint "Sunucuya ulaşamıyorum, gördüğün son bilinen hali."
                             line ("Girişin sıraya alınır…" while I can enter); "Çelınc gelmedi" is only for a çelınc never loaded,
