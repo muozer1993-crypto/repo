@@ -207,6 +207,9 @@ describe('containsBannedName', () => {
     for (const name of [
       'ananısikeyim', 'ananisikeyim', 'anansikeyim', 'annenisikeyim', 'bacinisikeyim', 'karinisikerim', 'avradinisikeyim',
       'sulalenisikeyim', 'ananısokayım', 'senioldururum', 'Seniöldürürüm', 'senigebertirim', 'onubicaklarim', 'onlarigebertirim',
+      // every relative the spaced rule knows, in the second and the third person
+      'babanisikeyim', 'Babanısikeyim', 'ablanisikeyim', 'kardesinisikeyim', 'anneciginisikeyim', 'teyzenisokayim', 'yengenibecereyim',
+      'anasinisikeyim', 'annesinisikeyim', 'karisinisikeyim', 'babasinisiktim', 'ebesinisikeyim', 'olunusikeyim',
     ]) {
       expect(containsBannedName(name), name).toBe(true);
     }
@@ -217,6 +220,8 @@ describe('containsBannedName', () => {
       'Canan Işık', 'canan_isik', 'cananisik', 'kurtcan', 'kurt_can', 'bozkurt', 'mehmettopal', 'aysekiroglu', 'fatmazencirci',
       'kadehidoldur', 'onudoldur', 'ananas', 'Melike', 'Hatice', 'Seniha', 'Onur', 'Karınca', 'soyunma', 'kızınca', 'Ali Rıza', 'aliriza',
       'sıkıntı', 'şikayetçi', 'Şık Şeyma',
+      // a relative written together with anything but a sex verb
+      'babanaselam', 'babanisikayetettim', 'anasinisatayim', 'anasinifi', 'ebenisobeledim', 'kardesinnerede', 'halanisokaktagordum',
     ]) {
       expect(containsBannedName(name), name).toBe(false);
     }

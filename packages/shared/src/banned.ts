@@ -128,6 +128,11 @@ const RELATIVE_OBJECT =
 const RELATIVE_OWNER =
   '(?:karinin|karisinin|ailenin|kizinin|dedenin|ninenin|babanin|babasinin|ablanin|ablasinin|kardesinin|teyzenin|teyzesinin|halanin|halasinin' +
   '|yengenin|yengesinin|anneannenin|babaannenin|ebenin|ebesinin|anasinin|annesinin|bacisinin)';
+// Every family word above, for a sex verb written onto it as one word; the pattern adds the case ending.
+const GLUED_FAMILY =
+  '(?:anan|annen|ananiz|anneniz|bacin|baciniz|kizkardesin|avra[dt]|sulalen|karin|ailen|aileniz|soyun|sopun|ecdadin|olun|olmusun|olulerin|kizin|oglun' +
+  '|dedeni|nineni|baban|ablan|kardesin|teyzen|halan|yengen|anneannen|babaannen|eben|anacigin|annecigin|anasin|annesin|bacisin|karisin|babasin' +
+  '|ablasin|teyzesin|halasin|yengesin|anneannesin|babaannesin|ebesin|dedesin|ninesin|ailesin|sulalesin)';
 
 const ETHNIC_GROUP = '(?:kurt|kurd|ermeni|rum|yahudi|arap|arab|yunan|suriyeli|afgan|cingene|roman|alevi|sunni|zenci|laz|cerkez)';
 
@@ -156,8 +161,8 @@ export const BANNED_PATTERNS: RegExp[] = [
   new RegExp(`\\b(?:sulalen|sulaleniz)${FAMILY_SUFFIX}\\b`),
   new RegExp(`\\b${RELATIVE_OBJECT}\\W+${SEX_VERB}\\w*`),
   new RegExp(`\\b${RELATIVE_OWNER}\\W+am(?:i|ina|ini|inda)\\b`),
-  // The same written as one word ("ananısikeyim"); a username has no spaces at all.
-  new RegExp(`\\b(?:anan|annen|ananiz|anneniz|bacin|baciniz|kizkardesin|avra[dt]|sulalen|karin|ailen|aileniz|soyun|sopun|ecdadin|olulerin|kizin|oglun|dedeni|nineni)(?:i|a|e|ini|ina|izi|iza|ize|u)?${SEX_VERB}\\w*`),
+  // The same written as one word ("ananısikeyim", "babanısikeyim"); a username has no spaces at all.
+  new RegExp(`\\b${GLUED_FAMILY}(?:i|a|e|ini|ina|izi|iza|ize|u)?${SEX_VERB}\\w*`),
   /\boros[bp]u\W*(?:cocu|evlad|dol)\w*/,
   /\borsp?u\W*(?:cocu|evlad)\w*/,
   // Bare ASCII "pic" is not enough (English "pic"); "piç" itself normalizes to "pich".
