@@ -43,4 +43,12 @@ describe('text contrast', () => {
     expect(contrast(Colors.bronze, Colors.surface)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(Colors.bronze, Colors.surfaceHigh)).toBeGreaterThanOrEqual(4.5);
   });
+
+  it('keeps the text on the red and green result boxes readable', () => {
+    // sign-up's error box and the server screen's answer: text and muted on red, text and green on green
+    expect(contrast(Colors.text, Colors.dangerDim)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.textMuted, Colors.dangerDim)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.text, Colors.successDim)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.success, Colors.successDim)).toBeGreaterThanOrEqual(4.5);
+  });
 });

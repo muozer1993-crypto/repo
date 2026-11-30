@@ -108,7 +108,8 @@ export function RecapCard({ title, recap, timeLabel, unread, onPress }: RecapCar
 
 const styles = StyleSheet.create({
   cardUnread: { marginBottom: Spacing.md, backgroundColor: Colors.surfaceHigh },
-  cardRead: { marginBottom: Spacing.md, opacity: 0.82 },
+  // never dimmed with opacity: at 0.82 the faint week, time and "hâlâ sürüyor" fell to 3.75:1
+  cardRead: { marginBottom: Spacing.md },
   inner: { padding: Spacing.md, gap: Spacing.sm },
   top: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   heading: { flex: 1, gap: 2 },

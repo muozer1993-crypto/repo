@@ -487,7 +487,8 @@ const styles = StyleSheet.create({
   rowWrap: { marginBottom: Spacing.md },
   pressed: { opacity: 0.85 },
   cardUnread: { marginBottom: Spacing.md, backgroundColor: Colors.surfaceHigh },
-  cardRead: { marginBottom: Spacing.md, opacity: 0.82 },
+  // never dimmed with opacity: at 0.82 the faint body and time fell to 3.75:1
+  cardRead: { marginBottom: Spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, padding: Spacing.md },
   emojiWrap: {
     width: 40,

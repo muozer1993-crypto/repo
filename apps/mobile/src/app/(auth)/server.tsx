@@ -157,7 +157,8 @@ export default function ServerScreen() {
           <Text variant="small" color={Colors.success} bold>
             ✅ Sunucu ayakta · {state.ms} ms
           </Text>
-          <Text variant="tiny" muted>
+          {/* light on the green box: muted on it was 3.33:1 */}
+          <Text variant="tiny" color={Colors.text}>
             Sürüm {state.version} · {state.url}
           </Text>
         </View>
@@ -165,7 +166,8 @@ export default function ServerScreen() {
 
       {state.kind === 'error' ? (
         <View style={[styles.result, styles.resultError]}>
-          <Text variant="small" color={Colors.danger} bold>
+          {/* light on the red box: red on it was 3.94:1 */}
+          <Text variant="small" color={Colors.text} bold>
             ⛔ Olmadı
           </Text>
           <Text variant="tiny" muted>

@@ -6302,6 +6302,130 @@ describe('a sign-up whose answer never came', () => {
   });
 });
 
+describe('text on a tinted or dimmed ground', () => {
+  /** WCAG 2 contrast of two #RRGGBB colours, measured as theme.test.ts does. */
+  function contrastOf(a: string, b: string): number {
+    const luminance = (hex: string) => {
+      const int = parseInt(hex.slice(1), 16);
+      const [r, g, bl] = [(int >> 16) & 255, (int >> 8) & 255, int & 255].map((channel) => {
+        const c = channel / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+    };
+    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (light! + 0.05) / (dark! + 0.05);
+  }
+
+  const styleOf = (node: ReactTestInstance) => StyleSheet.flatten(node.props.style) ?? {};
+  const textOf = (node: ReactTestInstance) => [node.props.children].flat().join('');
+  /** a native text view, where the colour is finally set */
+  const isText = (node: ReactTestInstance) => String(node.type) === 'Text';
+
+  /** The texts in the first box painted `ground` that read below WCAG's 4.5:1 on it. */
+  function dimTextsOn(tree: ReactTestRenderer, ground: string): string[] {
+    const [box] = tree.root.findAll((node) => typeof node.type === 'string' && styleOf(node).backgroundColor === ground);
+    if (!box) throw new Error(`${ground} zeminli kutu yok`);
+    return box
+      .findAll(isText)
+      .filter((node) => contrastOf(styleOf(node).color as string, ground) < 4.5)
+      .map(textOf);
+  }
+
+  it('does not dim a read Gelen row or recap, whose faint lines keep 4.5:1 only at full strength', async () => {
+    const readAt = new Date().toISOString();
+    api.inbox = jest.fn(async () => [
+      {
+        id: 'n-1',
+        type: 'challenge_started',
+        title: '🚀 Çelınc başladı',
+        body: 'Adım savaşı başladı. Hadi bakalım.',
+        data: { challengeId: 'c-1' },
+        readAt,
+        createdAt: readAt,
+      },
+      {
+        id: 'r-1',
+        type: 'recap',
+        title: '📊 Haftanın hesabı',
+        body: 'Bu hafta 2 kere koydun, 1 kere yedin.',
+        data: {
+          weekKey: '2026-01-11',
+          weekStart: '2026-01-05',
+          weekEnd: '2026-01-11',
+          wins: 2,
+          losses: 1,
+          ties: 0,
+          steps: 0,
+          active: 1,
+          highlights: [],
+        },
+        readAt,
+        createdAt: readAt,
+      },
+    ]);
+    const InboxScreen = require('@/app/(app)/(tabs)/inbox').default;
+    const tree = renderScreen(<InboxScreen />);
+    await settle();
+
+    for (const text of ['Adım savaşı başladı. Hadi bakalım.', '5 – 11 Ocak', '⏳ 1 çelınc hâlâ sürüyor']) {
+      const [node] = tree.root.findAll((candidate) => isText(candidate) && textOf(candidate) === text);
+      if (!node) throw new Error(`"${text}" bulunamadı`);
+      expect(styleOf(node).color).toBe(Colors.textFaint);
+      // what every box above it multiplies in: a card at 0.82 took faint to 3.75:1
+      let opacity = 1;
+      for (let at: ReactTestInstance | null = node; at; at = at.parent) {
+        if (typeof at.type === 'string') opacity *= (styleOf(at).opacity as number | undefined) ?? 1;
+      }
+      expect({ text, opacity }).toEqual({ text, opacity: 1 });
+    }
+  });
+
+  it('writes a failed sign-up in a colour that reads on the red box', async () => {
+    mockServer.url = 'http://192.168.1.20:4000';
+    const RegisterScreen = require('@/app/(auth)/register').default;
+    const tree = renderScreen(<RegisterScreen />);
+    await settle();
+    typeInto(tree, 'Kullanıcı adı', 'ab');
+    press(tree, 'Kaydol ve başla');
+    await settle();
+
+    expect(rendered(tree)).toContain('Kullanıcı adı 3-20 karakter olmalı.');
+    expect(dimTextsOn(tree, Colors.dangerDim)).toEqual([]);
+  });
+
+  it('writes the server check, good or bad, in colours that read on its green and red boxes', async () => {
+    const health = jest.spyOn(ApiClient.prototype, 'health').mockResolvedValue({
+      ok: true,
+      version: '1.1.0',
+      time: '',
+      app: null,
+      publicUrl: null,
+    } as never);
+    try {
+      const ServerScreen = require('@/app/(auth)/server').default;
+      const tree = renderScreen(<ServerScreen />);
+      await settle();
+      await act(async () => {
+        findWith(tree, 'title', 'Bağlantıyı test et', 'onPress').props.onPress();
+      });
+      await settle();
+      expect(rendered(tree)).toMatch(/Sürüm\s+1\.1\.0/);
+      expect(dimTextsOn(tree, Colors.successDim)).toEqual([]);
+
+      health.mockRejectedValue(new ApiError('network', 'Sunucuya ulaşamadım.', 0));
+      await act(async () => {
+        findWith(tree, 'title', 'Bağlantıyı test et', 'onPress').props.onPress();
+      });
+      await settle();
+      expect(rendered(tree)).toContain('Olmadı');
+      expect(dimTextsOn(tree, Colors.dangerDim)).toEqual([]);
+    } finally {
+      health.mockRestore();
+    }
+  });
+});
+
 /** The (mocked) native TextInput inside the Input labelled `label`. */
 function fieldOf(tree: ReactTestRenderer, label: string) {
   return findWith(tree, 'label', label, 'onChangeText').findByType(TextInput);

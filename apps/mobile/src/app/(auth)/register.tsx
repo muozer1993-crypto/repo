@@ -261,7 +261,8 @@ export default function RegisterScreen() {
 
       {error ? (
         <View style={styles.errorBox}>
-          <Text variant="small" color={Colors.danger}>
+          {/* light on the red box: red on it was 3.94:1 */}
+          <Text variant="small" color={Colors.text}>
             {error}
           </Text>
         </View>

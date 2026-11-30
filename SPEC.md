@@ -1382,8 +1382,8 @@ restore, `loadSession`), `utils/format`, one render test for `TauntBubble`. Two 
 
 Dark background `#0B0B0F`, surfaces `#16161D`, accent hot pink `#FF3D71`, secondary yellow `#FFD400`, success `#2EE59D`,
 danger `#FF4D4D`, text `#F5F5F7`, muted `#9A9AA5`, faint `#868692` (the quietest text; it still carries things said
-nowhere else, so like muted it keeps 4.5:1 on the background and both surfaces), bronze `#CD7F32` for third place on the
-podium. Big bold headings (uppercase for CTAs: "KOY BAKALIM", "GELDİM", "KOYDUM MU?"). Emoji-heavy. Haptics on key
+nowhere else, so like muted it keeps 4.5:1 on the background and both surfaces, and no card holding text is dimmed with opacity: a read Gelen row at 0.82 took it to 3.75:1), bronze `#CD7F32` for third place on the
+podium. Text on the dark red and green boxes (`dangerDim`, `successDim`) keeps 4.5:1 too, so never red on red or muted on green. Big bold headings (uppercase for CTAs: "KOY BAKALIM", "GELDİM", "KOYDUM MU?"). Emoji-heavy. Haptics on key
 actions. Loading skeletons/spinners; every list has an EmptyState with level copy.
 
 ---------------------------------------------------------------------------------------
