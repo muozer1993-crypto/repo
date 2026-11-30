@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   addDays,
   compareDayKeys,
@@ -274,6 +274,53 @@ describe('isValidTimeZone', () => {
     expect(isValidTimeZone('Mars/Olympus')).toBe(false);
     expect(isValidTimeZone('')).toBe(false);
     expect(isValidTimeZone(42)).toBe(false);
+  });
+});
+
+describe('the formatter cache', () => {
+  const at = new Date('2026-01-05T21:30:00Z'); // 16:30 in New York, 00:30 the next day in Istanbul
+
+  /** How many formatters `fn` builds. */
+  function built(fn: () => void): number {
+    const spy = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      fn();
+      return spy.mock.calls.length;
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  /** The `n`th way of writing `zone`: bit k of `n` uppercases its k-th letter. */
+  function spelling(zone: string, n: number): string {
+    let k = 0;
+    return zone.replace(/[a-z]/gi, (c) => ((n >> k++) & 1 ? c.toUpperCase() : c.toLowerCase()));
+  }
+
+  it('reads a zone the same in any letter case', () => {
+    for (const tz of ['AMERICA/new_york', 'america/NEW_YORK']) {
+      expect(dayKeyInTz(at, tz)).toBe(dayKeyInTz(at, NY));
+      expect(localTimeHHmm(at, tz)).toBe(localTimeHHmm(at, NY));
+    }
+  });
+
+  it('builds one formatter for every spelling of a zone', () => {
+    expect(dayKeyInTz(at, NY)).toBe('2026-01-05');
+    const spellings = Array.from({ length: 1000 }, (_, n) => spelling(NY, n));
+    expect(new Set(spellings).size).toBe(1000);
+    expect(built(() => spellings.forEach((tz) => expect(dayKeyInTz(at, tz)).toBe('2026-01-05')))).toBe(0);
+  });
+
+  it('keeps the 256 zones used last and builds an older one again', () => {
+    const others = Intl.supportedValuesOf('timeZone').filter((tz) => tz !== IST).slice(0, 256);
+    expect(others).toHaveLength(256);
+    dayKeyInTz(at, IST);
+    others.slice(0, 255).forEach((tz) => dayKeyInTz(at, tz));
+    // 255 zones since: still one of the last 256, and the latest again
+    expect(built(() => expect(dayKeyInTz(at, IST)).toBe('2026-01-06'))).toBe(0);
+    others.forEach((tz) => dayKeyInTz(at, tz));
+    // 256 since
+    expect(built(() => expect(dayKeyInTz(at, IST)).toBe('2026-01-06'))).toBe(1);
   });
 });
 

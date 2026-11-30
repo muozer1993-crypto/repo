@@ -20,11 +20,24 @@ interface LocalParts {
   minute: number; // 0-59
 }
 
+/**
+ * One formatter per zone: each holds ICU memory outside the JS heap (about
+ * 30 KB). Keyed by the lowercased name, since a zone name matches in any letter
+ * case: keyed as written, every new spelling ("eUrOpE/iStAnBuL", of which a long
+ * name has billions) built and kept one more, and `PATCH /me` stores whatever
+ * spelling it is sent. Offset zones still have thousands of spellings ("+05:30",
+ * "+0530", "+05"), so past `FORMATTER_CACHE_MAX` the least recently used one
+ * goes: a Map iterates in insertion order, and a hit moves to the end.
+ */
+const FORMATTER_CACHE_MAX = 256;
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getFormatter(tz: string): Intl.DateTimeFormat {
-  let fmt = formatterCache.get(tz);
-  if (!fmt) {
+  const key = tz.toLowerCase();
+  let fmt = formatterCache.get(key);
+  if (fmt) {
+    formatterCache.delete(key);
+  } else {
     fmt = new Intl.DateTimeFormat('en-US', {
       timeZone: tz,
       year: 'numeric',
@@ -34,8 +47,12 @@ function getFormatter(tz: string): Intl.DateTimeFormat {
       minute: '2-digit',
       hourCycle: 'h23',
     });
-    formatterCache.set(tz, fmt);
+    if (formatterCache.size >= FORMATTER_CACHE_MAX) {
+      const oldest = formatterCache.keys().next().value;
+      if (oldest !== undefined) formatterCache.delete(oldest);
+    }
   }
+  formatterCache.set(key, fmt);
   return fmt;
 }
 
