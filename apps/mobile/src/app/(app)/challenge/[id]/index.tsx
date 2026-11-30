@@ -1316,9 +1316,9 @@ function FocusAction({ id, detail, level, today }: ActionProps) {
 const CHECKIN_QUEUED =
   'Sunucuya ulaşamadım. Sunucu uyuyorsa bastığın saat sayılır, telefonun çekmiyorsa gittiği saat. Bağlantı gelince kendiliğinden gider; saat dolmadan emin olmak için Geldim’e tekrar bas.';
 /**
- * The toast's own, short: it shows two lines, which cut the card's copy before
- * "kendiliğinden gider", and on a 360x640 phone the card is below the button,
- * out of view.
+ * The toast's own, short: the card's copy is too long to take in from a toast
+ * (its two lines once cut it before "kendiliğinden gider"), and on a 360x640
+ * phone the card is below the button, out of view.
  */
 const CHECKIN_QUEUED_TOAST = 'Bağlantı gelince kendiliğinden gider. Emin olmak için Geldim’e tekrar bas.';
 

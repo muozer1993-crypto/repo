@@ -2888,15 +2888,14 @@ describe('a check-in', () => {
     // neither tells someone looking at the app to open it
     expect(rendered(tree).split('Bağlantı gelince kendiliğinden gider').length - 1).toBe(2);
     expect(rendered(tree)).toContain('Geldim’e tekrar bas');
-    // the toast shows two lines: the card's copy was cut there before the advice
-    const [toastBody] = tree.root.findAll(
+    // the toast has its own short copy: the card's is too long to take in from
+    // a toast (its two lines once cut it before the advice)
+    const toastBody = tree.root.findAll(
       (node) =>
         typeof node.type === 'string' &&
-        node.props.numberOfLines === 2 &&
-        typeof node.props.children === 'string' &&
-        node.props.children.includes('kendiliğinden gider')
+        node.props.children === 'Bağlantı gelince kendiliğinden gider. Emin olmak için Geldim’e tekrar bas.'
     );
-    expect(toastBody!.props.children).toBe('Bağlantı gelince kendiliğinden gider. Emin olmak için Geldim’e tekrar bas.');
+    expect(toastBody).toHaveLength(1);
     expect(rendered(tree)).not.toContain('Bağlanınca uygulamayı aç');
     expect(rendered(tree)).not.toContain('Saatinde geldin');
     expect(rendered(tree)).not.toContain('Geldin!');
@@ -7020,6 +7019,10 @@ describe('settings: Health Connect read in the background', () => {
     await settle();
     expect(offered(tree)).toBe(true);
     expect(rendered(tree)).toContain('İzin verilmedi');
+    // all of it: on two lines no phone showed what a missing "Ek erişim"
+    // means, and a 360 dp one lost the "aç" at the end of the way there too
+    const [body] = tree.root.findAll((node) => typeof node.type === 'string' && node.props.children === REFUSED);
+    expect(body!.props.numberOfLines).toBeUndefined();
 
     const [toast] = tree.root.findAll(
       (node) =>

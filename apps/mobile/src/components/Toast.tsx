@@ -200,8 +200,11 @@ export function ToastView() {
           <Text variant="small" bold numberOfLines={1}>
             {toast.title}
           </Text>
+          {/* Never cut: two lines dropped the end of the Health Connect
+              refusal (and why a phone may have no "Ek erişim"), and at a
+              larger font the advice in shorter ones. */}
           {toast.body ? (
-            <Text variant="tiny" muted numberOfLines={2}>
+            <Text variant="tiny" muted>
               {toast.body}
             </Text>
           ) : null}
