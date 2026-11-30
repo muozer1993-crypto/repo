@@ -691,6 +691,12 @@ sayılır (uygulamayı açmamış iPhone'cuya yine gider, adımlar uygulama aç�
 bir şey yazdıysa "Bugün hâlâ sıfırdasın" yalan olur: bildirim boş kalan çelınclardan bitişi en
 yakın olanın adını söyler ("“Şekersiz Günler” bugün boş kaldı. Gir şuraya.") ve dokununca onu açar.
 
+Elle bir şey girilip girilmediğine her çelıncın kendi gününde bakılır: katılırken sabitlenen saat
+dilimindeki, girişlerin yazıldığı ve uygulamanın "Bugün" dediği gün. Profildeki saat dilimine
+bakılınca İstanbul'da katılıp profilini New York'a çeviren kanka, çelıncın gününü 18:00'de
+işaretlemişken 21:00'de "Bugün hâlâ sıfırdasın" alıyor, hiçbir şey girmediği akşam ise hatırlatma
+almıyordu.
+
 ## Gün ortası dürtme
 
 Arkadaşın seni elle dürtebilir. Asıl mesele kimsenin bakmadığı anda gelen bildirim: zamanlayıcı

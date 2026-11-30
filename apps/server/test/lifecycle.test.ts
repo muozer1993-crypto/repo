@@ -744,6 +744,66 @@ describe('challenge lifecycle', () => {
     });
   });
 
+  describe("the daily reminder reads what was typed on each çelınc's own day, in the zone joined in", () => {
+    /**
+     * Ali (reminded at 21:00) and Veli in a Şekersiz Günler opened in Istanbul on
+     * Monday noon; then Ali moves his profile to New York. His days in the çelınc
+     * stay Istanbul's, and so does its "Bugün" in the app.
+     */
+    async function movedToNewYork() {
+      const h = await makeApp({ now: '2026-01-05T09:00:00.000Z' });
+      harness = h;
+      const ali = await registerUser(h.app, 'ali', { reminderHour: 21 });
+      const veli = await registerUser(h.app, 'veli', { reminderHour: null });
+      befriend(h.app, ali.me.id, veli.me.id);
+      const challengeId = await playTogether(h, ali, veli, { typeKey: 'sekersiz_gun' });
+      runSchedulerOnce(h.db, h.now());
+      const moved = await authed(h.app, ali.token)({ method: 'PATCH', url: '/me', payload: { timezone: 'America/New_York' } });
+      expect(moved.statusCode).toBe(200);
+
+      /** Ali marks the çelınc's day `dayKey` at `at`. */
+      const mark = async (at: string, dayKey: string) => {
+        h.setNow(at);
+        const marked = await authed(h.app, ali.token)({
+          method: 'POST',
+          url: `/challenges/${challengeId}/entries`,
+          payload: { dayKey, value: 1, source: 'manual', clientTime: h.now().toISOString() },
+        });
+        expect(marked.statusCode).toBe(201);
+      };
+      /** The reminder pass at `at`. */
+      const remindAt = (at: string) => {
+        h.setNow(at);
+        return sendReminders(h.db, h.now());
+      };
+      const reminders = () =>
+        listByType(h.db, ali.me.id, 'reminder').map((row) => ({ body: row.body, data: JSON.parse(row.data) as unknown }));
+      return { mark, remindAt, reminders };
+    }
+
+    it('leaves him alone at 21:00 in New York after he marked the day at 18:00', async () => {
+      const { mark, remindAt, reminders } = await movedToNewYork();
+      // Tuesday 18:00 in New York is Wednesday 02:00 in Istanbul: the çelınc's today
+      await mark('2026-01-06T23:00:00.000Z', '2026-01-07');
+
+      expect(remindAt('2026-01-07T02:00:30.000Z')).toBe(0); // Tuesday 21:00 in New York
+      expect(reminders()).toEqual([]);
+    });
+
+    it('reminds him on the evening he marked nothing, not on the one he marked', async () => {
+      const { mark, remindAt, reminders } = await movedToNewYork();
+      // Monday 19:00 in New York, Tuesday in Istanbul
+      await mark('2026-01-06T00:00:00.000Z', '2026-01-06');
+      expect(remindAt('2026-01-06T02:00:30.000Z')).toBe(0); // Monday 21:00 in New York
+
+      // Tuesday 21:00 in New York: nothing for Wednesday, the çelınc's today by now
+      expect(remindAt('2026-01-07T02:00:30.000Z')).toBe(1);
+      expect(reminders()).toEqual([
+        { body: 'Bugün hâlâ sıfırdasın. Kalk bir şeyler yap.', data: { dayKey: '2026-01-06' } },
+      ]);
+    });
+  });
+
   it('runSchedulerOnce reports what it did and never throws', async () => {
     harness = await makeApp({ now: '2026-01-05T09:00:00.000Z' });
     const { app, db } = harness;

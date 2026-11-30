@@ -1749,8 +1749,9 @@ export function finalizeEndedChallenges(
 
 /**
  * Step 3 — one daily reminder per user, at (or after) their own `reminder_hour` in
- * their own timezone, only while they have typed nothing today and at least one
- * active challenge can still take an entry today, at most once per local day
+ * their own timezone, only while they have typed nothing today (each çelınc's
+ * today, in the zone pinned when they joined it) and at least one active
+ * challenge can still take an entry today, at most once per local day
  * (`reminders_sent`).
  *
  * The check is `localHour >= reminder_hour`, not equality: on a DST spring-forward
@@ -1774,16 +1775,37 @@ export function sendReminders(db: Database, now: Date = new Date()): number {
 
   const claim = db.prepare('INSERT OR IGNORE INTO reminders_sent (user_id, day_key) VALUES (?, ?)');
   const claimed = db.prepare('SELECT 1 FROM reminders_sent WHERE user_id = ? AND day_key = ?');
-  // Where today's rows in the reader's live çelınclar came from. The reminder
+  // Where today's rows in the reader's active çelınclar came from. The reminder
   // is the one daily prompt to type something, and anything typed today means
   // they have been here. A row the phone wrote by itself (`DEVICE_SOURCES`: a
   // background step sync at 19:30, Android's screen time) does not: it used to
   // silence the reminder for every typed çelınc they also play, for the whole
-  // of a step race.
-  const sourcesToday = db.prepare(
-    `SELECT DISTINCT e.source FROM entries e JOIN challenges c ON c.id = e.challenge_id
-      WHERE e.user_id = ? AND e.day_key = ? AND c.status = 'active' AND e.status <> 'rejected'`,
+  // of a step race. "Today" is each çelınc's own, in the zone pinned when they
+  // joined it, as nudges read it: the day its entries are keyed by and the app
+  // calls "Bugün". Read in the profile's zone, a friend pinned in Istanbul who
+  // moved theirs to New York heard "Bugün hâlâ sıfırdasın" at 21:00 after
+  // marking the çelınc's day at 18:00, and nothing on an evening they marked
+  // nothing. A settling çelınc counts too, and one they have left since: what
+  // was typed into either earlier today is still today's.
+  const pinnedZones = db.prepare(
+    `SELECT c.id, p.timezone AS p_timezone FROM challenge_participants p
+       JOIN challenges c ON c.id = p.challenge_id AND c.status = 'active'
+      WHERE p.user_id = ?`,
   );
+  const sourcesOn = db.prepare(
+    `SELECT DISTINCT e.source FROM entries e
+      WHERE e.challenge_id = ? AND e.user_id = ? AND e.day_key = ? AND e.status <> 'rejected'`,
+  );
+  const sourcesToday = (user: UserRow, profileDay: string): string[] =>
+    (pinnedZones.all(user.id) as { id: string; p_timezone: string | null }[]).flatMap((challenge) => {
+      let today = profileDay;
+      try {
+        today = todayKey(participantTimezone({ timezone: challenge.p_timezone }, user), now);
+      } catch {
+        // a zone this server cannot read: the profile's day, as before
+      }
+      return (sourcesOn.all(challenge.id, user.id, today) as { source: string }[]).map((row) => row.source);
+    });
   // "Çelıncı unutma" has to point at something that still counts today. A
   // check-in past its deadline does not: the tap is stored late with 0, so an
   // erken_kus sleeper reminded at 20:00 would only meet "Bugünün check-in saati
@@ -1848,7 +1870,7 @@ export function sendReminders(db: Database, now: Date = new Date()): number {
     // çelınclar were scored again on every pass until midnight. Only a claimed
     // day is skipped; with nothing open nothing is claimed (below).
     if (claimed.get(user.id, dayKey)) continue;
-    const sources = (sourcesToday.all(user.id, dayKey) as { source: string }[]).map((row) => row.source);
+    const sources = sourcesToday(user, dayKey);
     if (sources.some((source) => !isDeviceSource(source))) continue;
     // before the claim: a çelınc accepted later this evening still gets today's
     const open = stillToPlay(user);
