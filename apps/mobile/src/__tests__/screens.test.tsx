@@ -3,7 +3,7 @@ import { LIMITS, addDays, todayKey } from '@koydum/shared';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { AccessibilityInfo, RefreshControl, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -337,7 +337,11 @@ function rendered(tree: ReactTestRenderer): string {
 
 const NETWORK_ERROR = new ApiError('network', 'Sunucuya ulaşamadım.', 0);
 
+/** What VoiceOver or TalkBack was handed to read out (the RN jest preset's mock). */
+const announced = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+
 beforeEach(() => {
+  announced.mockClear();
   mockServer.url = 'http://localhost:4000';
   mockLevel.value = 2;
   mockDeviceHealth.state = null;
@@ -2382,6 +2386,8 @@ describe('the entry modal', () => {
     await settle();
 
     expect(rendered(tree)).toContain('Küsurat olmaz, tam sayı yaz.');
+    // above "Kaydet", where a screen reader's focus is not: read out
+    expect(announced).toHaveBeenLastCalledWith('Küsurat olmaz, tam sayı yaz.', { queue: true });
     expect(api.addEntry).not.toHaveBeenCalled();
   });
 });
@@ -2630,6 +2636,8 @@ describe('a proof photo with no connection', () => {
     expect(queue[0]?.body).toMatchObject({ value: 5.2, source: 'manual' });
     expect(queue[0]?.body.proofUrl).toBeUndefined();
     expect(rendered(tree)).toContain('Sıraya alındı');
+    // the modal closes in the same tap: the toast is the only word on whether it went
+    expect(announced).toHaveBeenLastCalledWith('Sıraya alındı. 5,2 km · bağlantı gelince gönderilecek.', { queue: true });
   });
 
   it("keeps the photo on the phone too while the owner's PC sleeps and the tunnel answers 530", async () => {
@@ -2723,6 +2731,7 @@ describe('a proof photo with no connection', () => {
 
     // the connection is fine: no "bağlantı gelince", and nothing waits in the queue
     expect(rendered(tree)).toContain(diskFull);
+    expect(announced).toHaveBeenLastCalledWith(diskFull, { queue: true });
     expect(rendered(tree)).not.toContain('Sıraya alındı');
     expect(api.addEntry).not.toHaveBeenCalled();
     expect(await readQueue()).toEqual([]);
@@ -6056,6 +6065,27 @@ describe('login screen', () => {
     expect(rendered(tree)).not.toContain('Oturumun düşmüş');
     expect(mockSession.reason).toBeNull();
   });
+
+  // the error comes up under the password while a screen reader's focus stays
+  // on "Gir bakalım", and nothing read it out: the login just seemed to do nothing
+  it('reads out why a login did not go through', async () => {
+    mockServer.url = 'http://192.168.1.20:4000';
+    mockLogin.mockRejectedValueOnce(new ApiError('invalid_credentials', 'Kullanıcı adı ya da şifre yanlış.', 401));
+    const LoginScreen = require('@/app/(auth)/login').default;
+    const tree = renderScreen(<LoginScreen />);
+    await settle();
+
+    typeInto(tree, 'Kullanıcı adı', 'mustafa');
+    typeInto(tree, 'Şifre', 'yanlis1');
+    press(tree, 'Gir bakalım');
+    await settle();
+    expect(rendered(tree)).toContain('Kullanıcı adı ya da şifre yanlış.');
+    expect(announced).toHaveBeenLastCalledWith('Kullanıcı adı ya da şifre yanlış.', { queue: true });
+
+    typeInto(tree, 'Şifre', 'kisa');
+    press(tree, 'Gir bakalım');
+    expect(announced).toHaveBeenLastCalledWith('Kullanıcı adı en az 3, şifre en az 6 karakter olmalı.', { queue: true });
+  });
 });
 
 /** The first mounted element carrying `props[key] === value` and a handler named `handler`. */
@@ -6273,6 +6303,17 @@ describe('a sign-up whose answer never came', () => {
     await settle();
     return tree;
   }
+
+  it('reads out why a sign-up did not go through', async () => {
+    mockRegister.mockRejectedValueOnce(TAKEN);
+    const tree = await signUp('gizli123');
+    expect(rendered(tree)).toContain('Bu kullanıcı adı kapılmış.');
+    expect(announced).toHaveBeenLastCalledWith(TAKEN.message, { queue: true });
+
+    typeInto(tree, 'Şifre', 'kisa');
+    press(tree, 'Kaydol ve başla');
+    expect(announced).toHaveBeenLastCalledWith('Şifre en az 6 karakter olmalı.', { queue: true });
+  });
 
   it('signs in to the account the lost try made instead of calling the name taken', async () => {
     // the first try made the account and its answer was lost; the second hears the name is in use
@@ -6515,6 +6556,10 @@ describe('settings password sheet', () => {
     const text = rendered(tree);
     expect(text).toContain('Yeni şifre en az 6 karakter olmalı.');
     expect(text).toContain('İkisi aynı değil, bir daha yaz.');
+    // each under its field, while a screen reader's focus stays on "Değiştir"
+    expect(announced).toHaveBeenLastCalledWith('Yeni şifre en az 6 karakter olmalı. İkisi aynı değil, bir daha yaz.', {
+      queue: true,
+    });
     expect(api.changePassword).not.toHaveBeenCalled();
   });
 
@@ -6536,6 +6581,7 @@ describe('settings password sheet', () => {
     // no push token registered on this phone: whatever the server holds is another phone's
     expect(api.changePassword).toHaveBeenCalledWith({ currentPassword: 'yanlis', newPassword: 'yepyeni42', pushToken: null });
     expect(rendered(tree)).toContain('Mevcut şifren tutmadı.');
+    expect(announced).toHaveBeenLastCalledWith('Mevcut şifren tutmadı.', { queue: true });
     expect(mockSetSession).not.toHaveBeenCalled();
   });
 

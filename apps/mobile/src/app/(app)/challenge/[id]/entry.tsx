@@ -21,6 +21,7 @@ import { useChallengeTimezone } from '@/hooks/useTimezone';
 import { ApiError } from '@/lib/api';
 import { useAuth, useLevel } from '@/store/auth';
 import { Colors, FontSize, FontWeight, Radius, Spacing } from '@/theme';
+import { announce } from '@/utils/a11y';
 import { clampToMyDays, safeDayKeysBetween, safeTodayKey } from '@/utils/datetime';
 import { errorText } from '@/utils/errors';
 import { dropFloatNoise, formatDayKeyFriendly, formatNumber, parseTypedNumber } from '@/utils/format';
@@ -226,28 +227,34 @@ export default function EntryModalScreen() {
     setProofLocalUri(null);
   };
 
+  /** Above "Kaydet", and read out: a screen reader's focus stays on the button. */
+  const fail = (message: string) => {
+    setError(message);
+    announce(message);
+  };
+
   const submit = async () => {
     if (parsed === 'fraction') {
-      setError('Küsurat olmaz, tam sayı yaz.');
+      fail('Küsurat olmaz, tam sayı yaz.');
       return;
     }
     if (value === null) {
-      setError('Bir sayı yaz kanka.');
+      fail('Bir sayı yaz kanka.');
       return;
     }
     if (value > type.maxPerEntry) {
-      setError(
+      fail(
         `Tek girişte en fazla ${formatNumber(type.maxPerEntry)} ${type.unitTr} yazabilirsin. Fazlasını ayrı giriş yap.`
       );
       return;
     }
     if (value <= 0 && type.direction === 'higher') {
-      setError('Sıfırdan büyük bir sayı yaz.');
+      fail('Sıfırdan büyük bir sayı yaz.');
       return;
     }
     // a hair of float noise in what was typed is not over the cap
     if (appends && value > remaining + 1e-9) {
-      setError(
+      fail(
         left <= 0
           ? `${dayLabel} için günlük tavan doldu (${formatNumber(type.maxPerDay)} ${type.unitTr}).`
           : `${dayLabel} için ${formatNumber(left)} ${type.unitTr} kaldı. Günlük tavan ${formatNumber(type.maxPerDay)} ${type.unitTr}.`
@@ -255,7 +262,7 @@ export default function EntryModalScreen() {
       return;
     }
     if (proofRequired && !proofUrl && !proofLocalUri) {
-      setError(t('proof_needed', level));
+      fail(t('proof_needed', level));
       return;
     }
     try {
@@ -287,7 +294,7 @@ export default function EntryModalScreen() {
       );
       close();
     } catch (err) {
-      setError(errorText(err, 'Giriş kaydedilemedi.'));
+      fail(errorText(err, 'Giriş kaydedilemedi.'));
     }
   };
   const proofSource = proofUrl ? resolveServerUrl(proofUrl, serverUrl) : proofLocalUri;

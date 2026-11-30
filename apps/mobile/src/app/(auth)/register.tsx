@@ -25,6 +25,7 @@ import { ApiError, type ApiClient } from '@/lib/api';
 import { serverUrlIsEditable } from '@/lib/config';
 import { deviceTimezone, useAuth } from '@/store/auth';
 import { Colors, Radius, Spacing } from '@/theme';
+import { announce } from '@/utils/a11y';
 
 /** The names and scores used in the live taunt preview — nobody real gets hurt. */
 const PREVIEW_VARS: TauntVars = {
@@ -117,26 +118,32 @@ export default function RegisterScreen() {
     }
   };
 
+  /** Above the button, and read out: a screen reader's focus stays on it. */
+  const fail = (message: string) => {
+    setError(message);
+    announce(message);
+  };
+
   const submit = async () => {
     setError(null);
     // the keyboard's "go" still reaches here while the button is disabled
     if (chooseFirst) {
-      setError('Önce yukarıdan sunucuyu seç.');
+      fail('Önce yukarıdan sunucuyu seç.');
       return;
     }
     const name = foldUsername(username);
     const display = displayName.trim();
 
     if (!USERNAME_REGEX.test(name)) {
-      setError('Kullanıcı adı 3-20 karakter olmalı. Harf, rakam ve alt çizgi olur; nokta, tire, emoji olmaz.');
+      fail('Kullanıcı adı 3-20 karakter olmalı. Harf, rakam ve alt çizgi olur; nokta, tire, emoji olmaz.');
       return;
     }
     if (display.length < 1 || display.length > 30) {
-      setError('Görünen adı boş bırakma. En fazla 30 karakter.');
+      fail('Görünen adı boş bırakma. En fazla 30 karakter.');
       return;
     }
     if (password.length < 6) {
-      setError('Şifre en az 6 karakter olmalı.');
+      fail('Şifre en az 6 karakter olmalı.');
       return;
     }
 
@@ -167,7 +174,7 @@ export default function RegisterScreen() {
       await setSession(result.token, me);
       router.replace('/onboarding');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Kayıt olmadı. Bir daha dene.');
+      fail(err instanceof ApiError ? err.message : 'Kayıt olmadı. Bir daha dene.');
     } finally {
       setBusy(false);
     }

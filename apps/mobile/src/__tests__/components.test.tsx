@@ -2,7 +2,7 @@ import type { ParticipantView } from '@koydum/shared';
 import { getChallengeType } from '@koydum/shared';
 import { NavigationContext } from 'expo-router/react-navigation';
 import { useEffect, useState, type ReactElement } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { AccessibilityInfo, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets, type EdgeInsets } from 'react-native-safe-area-context';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -17,7 +17,7 @@ import { Sheet } from '@/components/Sheet';
 import { Standings } from '@/components/Standings';
 import { TauntBubble } from '@/components/TauntBubble';
 import { Text } from '@/components/Text';
-import { ToastProvider, useToast } from '@/components/Toast';
+import { ToastProvider, useToast, type ToastOptions } from '@/components/Toast';
 import { Layout, Spacing } from '@/theme';
 
 /** What the /health probe says; the real hook would poll the network. */
@@ -612,6 +612,124 @@ describe('a toast raised while a sheet is open', () => {
     } finally {
       actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
     }
+  });
+});
+
+describe('a toast and a screen reader', () => {
+  const SAFE_AREA = {
+    frame: { x: 0, y: 0, width: 390, height: 844 },
+    insets: { top: 24, left: 0, right: 0, bottom: 48 },
+  };
+  const announced = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+  const screenReaderOn = AccessibilityInfo.isScreenReaderEnabled as jest.Mock;
+
+  function Raise({ label, options }: { label: string; options: ToastOptions }) {
+    const toast = useToast();
+    return <Pressable accessibilityLabel={label} onPress={() => toast(options)} />;
+  }
+
+  let tree: ReactTestRenderer | null = null;
+  afterEach(() => {
+    act(() => tree?.unmount());
+    tree = null;
+    announced.mockReset();
+    jest.useRealTimers();
+  });
+
+  function render(...raises: { label: string; options: ToastOptions }[]) {
+    act(() => {
+      tree = create(
+        <SafeAreaProvider initialMetrics={SAFE_AREA}>
+          <ToastProvider>
+            {raises.map((raise) => (
+              <Raise key={raise.label} {...raise} />
+            ))}
+          </ToastProvider>
+        </SafeAreaProvider>
+      );
+    });
+  }
+  const press = (label: string) =>
+    tree!.root.find((node) => typeof node.type !== 'string' && node.props.accessibilityLabel === label).props.onPress();
+  const shows = (text: string) =>
+    tree!.root.findAll((node) => typeof node.type === 'string' && node.props.children === text).length > 0;
+  /** The step permission's way to the system switch: no other button leads there. */
+  const SETTINGS_TOAST: ToastOptions = {
+    title: 'Adım izni verilmedi',
+    body: 'Dokun, ayarları açayım.',
+    kind: 'danger',
+    durationMs: 8000,
+    onPress: () => {},
+  };
+
+  // VoiceOver and TalkBack only read what their focus lands on: "Sıraya alındı"
+  // came up after "Kaydet" and nobody using one heard whether the entry went
+  it('reads a toast out as it comes up, after whatever is being said', () => {
+    render(
+      { label: 'Kaydet', options: { title: 'Sıraya alındı', body: '3 bardak · bağlantı gelince gönderilecek.', kind: 'info' } },
+      { label: 'Kopyala', options: { title: 'Kopyalandı', kind: 'success' } }
+    );
+    act(() => press('Kaydet'));
+    expect(announced).toHaveBeenLastCalledWith('Sıraya alındı. 3 bardak · bağlantı gelince gönderilecek.', { queue: true });
+    act(() => press('Kopyala'));
+    expect(announced).toHaveBeenLastCalledWith('Kopyalandı', { queue: true });
+  });
+
+  // react-native-web has no such call: made there, it would throw out of every toast()
+  it('says nothing on the web, and still shows the toast', () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'web');
+    announced.mockImplementation(() => {
+      throw new TypeError('announceForAccessibilityWithOptions is not a function');
+    });
+    try {
+      render({ label: 'Kopyala', options: { title: 'Kopyalandı', kind: 'success' } });
+      act(() => press('Kopyala'));
+      expect(shows('Kopyalandı')).toBe(true);
+      expect(announced).not.toHaveBeenCalled();
+    } finally {
+      os.restore();
+    }
+  });
+
+  // last in the swipe order, it was gone after its 8 s before anybody got there
+  it('keeps a toast with an action up for a minute while a screen reader is on', async () => {
+    jest.useFakeTimers();
+    screenReaderOn.mockResolvedValueOnce(true);
+    render({ label: 'İzin ver', options: SETTINGS_TOAST });
+    act(() => press('İzin ver'));
+    await act(async () => {});
+
+    act(() => jest.advanceTimersByTime(30_000));
+    expect(shows('Adım izni verilmedi')).toBe(true);
+    act(() => jest.advanceTimersByTime(30_500));
+    expect(shows('Adım izni verilmedi')).toBe(false);
+  });
+
+  it('keeps every toast to its own time while none is on', async () => {
+    jest.useFakeTimers();
+    render({ label: 'İzin ver', options: SETTINGS_TOAST });
+    act(() => press('İzin ver'));
+    await act(async () => {});
+
+    act(() => jest.advanceTimersByTime(7_500));
+    expect(shows('Adım izni verilmedi')).toBe(true);
+    act(() => jest.advanceTimersByTime(1_000));
+    expect(shows('Adım izni verilmedi')).toBe(false);
+  });
+
+  it('leaves a newer toast its own time', async () => {
+    jest.useFakeTimers();
+    screenReaderOn.mockResolvedValueOnce(true);
+    render({ label: 'İzin ver', options: SETTINGS_TOAST }, { label: 'Kopyala', options: { title: 'Kopyalandı', kind: 'success' } });
+    // up before the screen reader's answer for the first one came
+    act(() => {
+      press('İzin ver');
+      press('Kopyala');
+    });
+    await act(async () => {});
+
+    act(() => jest.advanceTimersByTime(4_700));
+    expect(shows('Kopyalandı')).toBe(false);
   });
 });
 

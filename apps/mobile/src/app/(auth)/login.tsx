@@ -14,6 +14,7 @@ import { ApiError } from '@/lib/api';
 import { serverUrlIsEditable } from '@/lib/config';
 import { deviceTimezone, useAuth } from '@/store/auth';
 import { Colors, Spacing } from '@/theme';
+import { announce } from '@/utils/a11y';
 
 export default function LoginScreen() {
   const setSession = useAuth((s) => s.setSession);
@@ -40,18 +41,24 @@ export default function LoginScreen() {
   const passwordRef = useRef<TextInput>(null);
   const chooseFirst = needsServerChoice(serverUrl);
 
+  /** Under the password, and read out: a screen reader's focus stays on the button. */
+  const fail = (message: string) => {
+    setError(message);
+    announce(message);
+  };
+
   const submit = async () => {
     setError(null);
     // the keyboard's "go" still reaches here while the button is disabled
     if (chooseFirst) {
-      setError('Önce yukarıdan sunucuyu seç.');
+      fail('Önce yukarıdan sunucuyu seç.');
       return;
     }
     // the spelling the server stores; toLowerCase() left a combining dot on the i of
     // "İsmail", and that name matched nobody
     const name = foldUsername(username);
     if (name.length < 3 || password.length < 6) {
-      setError('Kullanıcı adı en az 3, şifre en az 6 karakter olmalı.');
+      fail('Kullanıcı adı en az 3, şifre en az 6 karakter olmalı.');
       return;
     }
     setBusy(true);
@@ -70,7 +77,7 @@ export default function LoginScreen() {
       }
       router.replace('/(app)/(tabs)');
     } catch (err) {
-      setError(
+      fail(
         err instanceof ApiError
           ? err.message
           : 'Giriş yapılamadı. Kullanıcı adını ve şifreni kontrol et.'

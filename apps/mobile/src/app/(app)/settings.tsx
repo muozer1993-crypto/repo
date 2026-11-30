@@ -71,6 +71,7 @@ import {
 } from '@/services/steps';
 import { deviceTimezone, useAuth, useLevel } from '@/store/auth';
 import { Colors, Radius, Spacing } from '@/theme';
+import { announce } from '@/utils/a11y';
 import { confirmTr } from '@/utils/confirm';
 import { CUSTOM_TAUNT_CEILING_NOTE, SERVER_MOVED, byLevel } from '@/utils/levelCopy';
 
@@ -261,14 +262,23 @@ function PasswordSheet({ visible, onClose }: { visible: boolean; onClose: () => 
     onClose();
   };
 
+  /** Each under its own field, and read out: a screen reader's focus stays on "Değiştir". */
+  const fail = (found: PasswordErrors) => {
+    setErrors(found);
+    announce([found.current, found.next, found.repeat].filter(Boolean).join(' '));
+  };
+
   const submit = async () => {
     const found: PasswordErrors = {};
     if (!current) found.current = 'Mevcut şifreni yaz.';
     if (next.length < LIMITS.PASSWORD_MIN) found.next = `Yeni şifre en az ${LIMITS.PASSWORD_MIN} karakter olmalı.`;
     else if (next.length > LIMITS.PASSWORD_MAX) found.next = `Yeni şifre en fazla ${LIMITS.PASSWORD_MAX} karakter olabilir.`;
     if (repeat !== next) found.repeat = 'İkisi aynı değil, bir daha yaz.';
-    setErrors(found);
-    if (found.current || found.next || found.repeat) return;
+    if (found.current || found.next || found.repeat) {
+      fail(found);
+      return;
+    }
+    setErrors({});
 
     setBusy(true);
     try {
@@ -283,8 +293,8 @@ function PasswordSheet({ visible, onClose }: { visible: boolean; onClose: () => 
         kind: 'success',
       });
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'wrong_password') setErrors({ current: err.message });
-      else if (err instanceof ApiError && err.code === 'same_password') setErrors({ next: err.message });
+      if (err instanceof ApiError && err.code === 'wrong_password') fail({ current: err.message });
+      else if (err instanceof ApiError && err.code === 'same_password') fail({ next: err.message });
       else {
         toast({
           title: 'Şifre değişmedi',

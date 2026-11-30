@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/Text';
 import { Colors, Layout, Radius, Shadow, Spacing } from '@/theme';
+import { announce } from '@/utils/a11y';
 import { USE_NATIVE_DRIVER, useAnimatedValue } from '@/utils/animation';
 
 export type ToastKind = 'info' | 'success' | 'danger' | 'taunt';
@@ -71,6 +72,15 @@ const KIND_COLOR: Record<ToastKind, string> = {
   taunt: Colors.accent,
 };
 
+/**
+ * How long a toast with an action stays up while VoiceOver or TalkBack is on.
+ * Its words are read out as it comes up, but the tap has to reach it first,
+ * and it is the last thing in the swipe order: gone after its 8 s, it took the
+ * one way to the step permission's switch with it. Not for good, though: it
+ * sits over the header's back and close circles.
+ */
+const SCREEN_READER_ACTION_MS = 60_000;
+
 /** In-app banner used for events that arrive while the app is open. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -103,12 +113,29 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback(
     (options: ToastOptions) => {
       nextId.current += 1;
-      setToast({ ...options, id: nextId.current });
+      const id = nextId.current;
+      setToast({ ...options, id });
       fading.current = 'in';
       opacity.setValue(0);
       Animated.timing(opacity, { toValue: 1, duration: 180, useNativeDriver: USE_NATIVE_DRIVER }).start();
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(hide, options.durationMs ?? 4200);
+      const duration = options.durationMs ?? 4200;
+      timer.current = setTimeout(hide, duration);
+      // A screen reader does not notice a view that appears where its focus
+      // is not: "Yazıldı" or "Sıraya alındı" after "Kaydet" went unheard.
+      announce(options.body ? `${options.title}. ${options.body}` : options.title);
+      // react-native-web answers that a screen reader is always on
+      if (options.onPress && Platform.OS !== 'web') {
+        void AccessibilityInfo.isScreenReaderEnabled().then(
+          (on) => {
+            // a newer toast keeps its own time
+            if (!on || nextId.current !== id) return;
+            if (timer.current) clearTimeout(timer.current);
+            timer.current = setTimeout(hide, Math.max(duration, SCREEN_READER_ACTION_MS));
+          },
+          () => {}
+        );
+      }
     },
     [hide, opacity]
   );
