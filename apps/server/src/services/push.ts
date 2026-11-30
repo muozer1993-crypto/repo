@@ -5,9 +5,12 @@
  * `pushed_at IS NULL AND push_error IS NULL`, at most `PUSH_MAX_AGE_MS` old, whose
  * user has a push token is a pending delivery. Rows written before the phone
  * registered that token are marked `before_token` by POST /me/push-token.
- * `flush()` is safe to call on a machine with no network — every failure is
- * recorded as `push_error` on the row instead of being thrown, so the scheduler
- * never dies and a row is never retried forever.
+ * `flush()` is safe to call on a machine with no network — nothing is thrown, so
+ * the scheduler never dies. A send that certainly never reached Expo puts its
+ * rows back in the queue, and later passes try them again until the hour
+ * expires them: a phone holding a token shows no row of its own, so one DNS
+ * hiccup cost the friend that laf's sound for good. Every other failure is
+ * recorded as `push_error` on the row, which is never sent again.
  *
  * A row is claimed (`pushed_at`) before Expo hears of it, and given back with
  * its `push_error` when the send fails. Marked after the send, a write that
@@ -31,6 +34,8 @@ import { nowIso, type Database } from '../db/index.js';
 export interface FlushResult {
   sent: number;
   failed: number;
+  /** Rows a send that never reached Expo put back in the queue for the next pass; only when there were some. */
+  deferred?: number;
 }
 
 export interface PushSender {
@@ -70,6 +75,25 @@ function pushAgent(idleTimeoutMs: number): http.Agent {
     return socket;
   };
   return agent;
+}
+
+/**
+ * node-fetch's system errors that come before a byte of the request went out:
+ * no address for the host, nobody listening, no route out.
+ */
+const NEVER_SENT_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN']);
+
+/**
+ * Whether Expo certainly never took the batch: one of the codes above, or Expo
+ * turning it away (429 after the SDK's own two retries, 503). A reset or a
+ * timeout once the body went out, a 502 or 504 from the gateway, a reply that
+ * makes no sense: Expo may have rung those, so they are never sent again.
+ */
+function neverReachedExpo(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const { type, code, statusCode } = err as { type?: unknown; code?: unknown; statusCode?: unknown };
+  if (statusCode === 429 || statusCode === 503) return true;
+  return type === 'system' && typeof code === 'string' && NEVER_SENT_CODES.has(code);
 }
 
 /** What `withDeadline` gives when the promise did not settle in time. */
@@ -162,6 +186,15 @@ export function createPushSender(config: Config, options: PushSenderOptions = {}
           // it stays claimed: never sent again, only not marked as failed
         }
       };
+      // a claimed row Expo never heard of: waiting again, as it was
+      const release = db.prepare('UPDATE notifications SET pushed_at = NULL WHERE id = ?');
+      const unclaim = (row: PendingRow): void => {
+        try {
+          release.run(row.id);
+        } catch {
+          // it stays claimed: not sent now, and never sent twice
+        }
+      };
       const clearToken = db.prepare('UPDATE users SET push_token = NULL, push_platform = NULL WHERE id = ?');
       const cutoff = nowIso(new Date(now.getTime() - PUSH_MAX_AGE_MS));
 
@@ -226,6 +259,13 @@ export function createPushSender(config: Config, options: PushSenderOptions = {}
         try {
           tickets = await withDeadline(expo.sendPushNotificationsAsync(toSend), PUSH_SEND_TIMEOUT_MS);
         } catch (err) {
+          if (neverReachedExpo(err)) {
+            // Nothing rang: the rows wait for the next pass, which tries them
+            // again until the hour expires them. Not failed, so an outage writes
+            // no line twice a minute; the next chunks would only fail the same way.
+            for (const row of rows) unclaim(row);
+            return { sent, failed, deferred: rows.length };
+          }
           const message = err instanceof Error ? err.message.slice(0, 200) : 'push_failed';
           for (const row of rows) {
             failClaimed(row, message);

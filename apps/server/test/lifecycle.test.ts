@@ -1270,6 +1270,135 @@ describe('push queue', () => {
     }
   });
 
+  /** What node-fetch rejects with when the request never left the machine. */
+  const systemError = (code: string, reason: string) =>
+    Object.assign(new Error(`request to https://exp.host/--/api/v2/push/send failed, reason: ${reason}`), {
+      name: 'FetchError',
+      type: 'system',
+      code,
+      errno: code,
+    });
+  /** What the SDK rejects with when Expo answers with an HTTP error. */
+  const expoAnswered = (statusCode: number) =>
+    Object.assign(new Error(`Expo responded with an error with status code ${statusCode}: `), { statusCode });
+
+  it.each([
+    ['no DNS answer', systemError('EAI_AGAIN', 'getaddrinfo EAI_AGAIN exp.host')],
+    ['no such host', systemError('ENOTFOUND', 'getaddrinfo ENOTFOUND exp.host')],
+    ['nobody listening', systemError('ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:443')],
+    ['too many requests', expoAnswered(429)],
+    ['Expo unavailable', expoAnswered(503)],
+  ])('tries a send that never reached Expo again on the next pass (%s)', async (_, error) => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    harness.advance(MINUTE);
+    const laf = queue(harness, ali.me.id);
+    const send = vi
+      .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
+      .mockRejectedValueOnce(error)
+      .mockImplementation(async (messages) => messages.map(() => ({ status: 'ok' as const, id: 'ticket' })));
+    try {
+      const sender = createPushSender(config);
+      // waiting again, and not failed: an outage writes no line every 30 s
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0, deferred: 1 });
+      expect(db.prepare('SELECT pushed_at, push_error FROM notifications WHERE id = ?').get(laf)).toEqual({
+        pushed_at: null,
+        push_error: null,
+      });
+      harness.advance(30_000);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 1, failed: 0 });
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0 });
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  it.each([
+    ['a connection cut after the request went out', systemError('ECONNRESET', 'socket hang up')],
+    ['the gateway giving up on Expo', expoAnswered(502)],
+    ['an answer that makes no sense', new Error('Expected Expo to respond with 1 ticket but got 0')],
+  ])('never sends twice after a failure Expo may have rung (%s)', async (_, error) => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    harness.advance(MINUTE);
+    const laf = queue(harness, ali.me.id);
+    const send = vi
+      .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
+      .mockRejectedValueOnce(error)
+      .mockImplementation(async (messages) => messages.map(() => ({ status: 'ok' as const, id: 'ticket' })));
+    try {
+      const sender = createPushSender(config);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 1 });
+      expect(pushErrorOf(harness, laf)).toBe(error.message);
+      harness.advance(30_000);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0 });
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  it('gives up on a row Expo cannot be reached for once its hour is over', async () => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    harness.advance(MINUTE);
+    const laf = queue(harness, ali.me.id);
+    const send = vi
+      .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
+      .mockRejectedValue(systemError('ENOTFOUND', 'getaddrinfo ENOTFOUND exp.host'));
+    try {
+      const sender = createPushSender(config);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0, deferred: 1 });
+      harness.advance(61 * MINUTE);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0 });
+      expect(pushErrorOf(harness, laf)).toBe('expired');
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  it('keeps a row it cannot put back claimed, so it never goes twice', async () => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    harness.advance(MINUTE);
+    const laf = queue(harness, ali.me.id);
+    const send = vi
+      .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
+      .mockRejectedValueOnce(systemError('EAI_AGAIN', 'getaddrinfo EAI_AGAIN exp.host'))
+      .mockImplementation(async (messages) => messages.map(() => ({ status: 'ok' as const, id: 'ticket' })));
+    // putting the row back fails the way SQLite's writes do on a full disk:
+    // stubbed, never a real disk filled
+    type Run = (this: { source: string }, ...args: unknown[]) => unknown;
+    const proto = Object.getPrototypeOf(db.prepare('SELECT 1')) as { run: Run };
+    const run = proto.run;
+    const writes = vi.spyOn(proto, 'run').mockImplementation(function (this: { source: string }, ...args: unknown[]) {
+      if (/SET pushed_at = NULL WHERE/.test(this.source)) {
+        throw Object.assign(new Error('database or disk is full'), { code: 'SQLITE_FULL' });
+      }
+      return run.apply(this, args);
+    });
+    try {
+      const sender = createPushSender(config);
+      await sender.flush(db, app.now());
+      harness.advance(30_000);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0 });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(db.prepare('SELECT pushed_at IS NOT NULL AS pushed, push_error FROM notifications WHERE id = ?').get(laf)).toEqual({
+        pushed: 1,
+        push_error: null,
+      });
+    } finally {
+      writes.mockRestore();
+      send.mockRestore();
+    }
+  });
+
   it('leaves the queue alone when the phone sends the same token again', async () => {
     harness = await makeApp();
     const { app, db, config } = harness;

@@ -541,9 +541,10 @@ olanlar davet edilir; engelli ikili ve silinen hesaplar dışarıda kalır. Grup
 final tablosundaki adına dokununca profili açılır, oradan eklenir. Engeller listede yoktur:
 eklemekle çözülmezler, sana konan bir engel de görünmemeli.
 
-Push başarısız olsa bile laf inbox'ta durur. Uygulama 45 saniyede bir okunmamışları sorar ve
-push gelmemiş bir öğe bulursa cihazın kendi yerel bildirimini üretir. Yani Expo Go'da bile
-KOYDUM ulaşır, sadece anında değil.
+Push başarısız olsa bile laf inbox'ta durur. Uygulama 45 saniyede bir okunmamışları sorar;
+push token'ı olmayan telefon push gelmemiş bir öğe bulursa kendi yerel bildirimini üretir. Yani
+Expo Go'da bile KOYDUM ulaşır, sadece anında değil. Token'ı kayıtlı telefon bu işi push'a bırakır,
+yoklamada sadece rozeti günceller.
 
 Yeni bir satır gelince (push ya da bu yoklama) açık ekranlar da tazelenir
 (`invalidateForNotifications`): gelen kutusu ve rozet her zaman, kanka isteğinde Kankalar,
@@ -598,6 +599,14 @@ bir giriş onları zaten geçmiş sayar. Uygulama her açılışta aynı token'�
 ve okunmuşları atlar. Eskiden kuyruğun sonu yoktu: Firebase sonradan açılınca kaydolan her telefona
 aylarca birikmiş geçmiş 30 saniyede 200 satır yağardı, öteki kankaların taze "KOYDUM MU?"su da o
 yığının arkasında beklerdi.
+
+Gidemeyen push `push_error` ile kapanır ve bir daha gönderilmez; Expo'ya varıp varmadığı belli
+olmayan bir gönderimi yeniden denemek aynı lafı iki kez çaldırabilirdi. Tek istisna, Expo'ya hiç
+ulaşmadığı kesin olan gönderimdir: adres çözülemedi, bağlantı reddedildi, ağ yok ya da Expo 429 veya
+503 ile geri çevirdi. Onun satırları kuyruğa geri döner, sonraki turlar saat dolana kadar yeniden
+dener. Eskiden evdeki bağlantıdaki tek bir DNS takılması o lafın push'unu temelli düşürüyordu:
+token'ı kayıtlı telefon satırı kendisi göstermez, kanka sadece rozetin değiştiğini görürdü. Bu
+satırlar "gitmedi" sayılmaz, kesinti sürerken pencereye 30 saniyede bir satır düşmez.
 
 Push gönderimi turun içinde beklenmez: yedeğin ikinci kopyası gibi kendi başına çalışır, aynı anda
 hep bir tane. Eskiden tur gönderimin bitmesini bekliyordu; Expo'dan cevap hiç gelmeyince

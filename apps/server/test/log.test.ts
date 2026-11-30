@@ -107,6 +107,8 @@ describe('ownerLogStream', () => {
     stream.write(pino({ sent: 4, failed: 1, msg: 'push flush' }));
     stream.write(pino({ sent: 3, failed: 0, msg: 'push flush' }));
     stream.write(pino({ sent: 0, failed: 2, msg: 'push flush' }));
+    // rows put back for the next pass are no news: an outage would say so twice a minute
+    stream.write(pino({ sent: 0, failed: 0, deferred: 3, msg: 'push flush' }));
     expect(lines().slice(1)).toEqual([
       '21:03:12 • push: 4 bildirim gitti, 1 tanesi gitmedi',
       '21:03:12 • push: 3 bildirim gitti',

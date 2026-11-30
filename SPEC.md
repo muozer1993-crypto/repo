@@ -738,7 +738,13 @@ After every write: recompute standings (in memory via shared `rankParticipants`)
 4. Push queue: every unread notification row with `pushed_at IS NULL AND push_error IS NULL`, at most 1 h old
    (`PUSH_MAX_AGE_MS`, against the pass's `now`), for users with a token → Expo push (batched, oldest first, 200 a
    pass); each chunk is claimed (`pushed_at`, one transaction) before Expo hears of it, and a failed send or ticket gives
-   the row back with its `push_error` (`pushed_at` cleared again). Every send is bounded: the Expo client's agent gives
+   the row back with its `push_error` (`pushed_at` cleared again), never to be sent again. Only a send that certainly
+   never reached Expo (node-fetch's system `ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, `ENETUNREACH`, `EHOSTUNREACH` or
+   `ENETDOWN`; Expo's 429 after the SDK's two retries, or its 503) gives its rows back still waiting (`pushed_at`
+   cleared, no `push_error`) and ends the flush: later passes try them again until the hour expires them (a phone with a
+   token shows no row of its own, 3.5). Such rows count as `deferred`, not `failed`, so an outage logs no line twice a
+   minute; a reset or timeout after the body went out, a 502 or 504 and an answer that makes no sense may have rung and
+   keep their `push_error`. Every send is bounded: the Expo client's agent gives
    each socket TCP keepalive and cuts it after 15 s without a byte (`PUSH_IDLE_TIMEOUT_MS`: node-fetch sets no timeout,
    and Node 22 drops the agent's keepAlive on TLS), and a send unanswered after 30 s (`PUSH_SEND_TIMEOUT_MS`) gives its
    rows back with `push_error = 'timeout'`, ends the flush (later chunks wait for the next one) and gets a fresh client
