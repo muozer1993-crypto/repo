@@ -1653,6 +1653,9 @@ function CountAction({ id, detail, type, today }: ActionProps) {
 
 /* manual_lower_is_better ------------------------------------------------- */
 
+/** In place of "Bugünkü değeri gir / düzelt" once friends threw today's number out. */
+const THROWN_OUT_TODAY = 'Bugüne artık elle değer girilmez.';
+
 /**
  * Screen time is the one number the phone may or may not be able to give us.
  * Android with usage access: the phone reads it, the manual button disappears
@@ -1700,7 +1703,12 @@ function LowerAction({ id, detail, type, level, today, dayKeys, tz }: ActionProp
   const deviceOn = deviceFed && availability?.available === true;
   const needsPermission = deviceFed && availability?.available === false && availability.reason === 'permission';
   const locked = entry?.source === 'usage_stats';
-  const shown = deviceOn ? (deviceMinutes ?? entry?.value ?? null) : (entry?.value ?? null);
+  // Friends upheld an itiraz on today's number: it counts for nothing, the day
+  // takes the penalty, and the server keeps the row out whatever is typed over
+  // it. So the number is not shown as today's, and no "düzelt" is offered.
+  const thrownOut = entry?.status === 'rejected';
+  const kept = thrownOut ? null : (entry?.value ?? null);
+  const shown = deviceOn ? (deviceMinutes ?? kept) : kept;
   const penalty = formatNumber(type.missingDayPenalty ?? type.maxPerDay);
   // The server averages the days that are over and leaves today for tomorrow;
   // on day one there is no such day, so today counts with what it has, or at
@@ -1766,11 +1774,13 @@ function LowerAction({ id, detail, type, level, today, dayKeys, tz }: ActionProp
         Az olan kazanır. Girmediğin gün {penalty} {type.unitTr} sayılır;{' '}
         {!todayScored
           ? 'herkes aynı sayıda gün oynasın diye bugün sende sayılmıyor.'
-          : firstDay
-            ? `bugün ilk gün, değerin gelene kadar ${penalty} ${type.unitTr} görünürsün.`
-            : cutAt
-              ? `çelınc bugün bitiyor: bugünü saat ${formatTime(detail.challenge.endsAt, tz)} olmadan gir, sonra giremezsin.`
-              : 'bugün ise gün bitince ortalamana katılır.'}
+          : thrownOut
+            ? 'bugünkü değerini kankalar itirazla yaktı, bugün de öyle sayılır.'
+            : firstDay
+              ? `bugün ilk gün, değerin gelene kadar ${penalty} ${type.unitTr} görünürsün.`
+              : cutAt
+                ? `çelınc bugün bitiyor: bugünü saat ${formatTime(detail.challenge.endsAt, tz)} olmadan gir, sonra giremezsin.`
+                : 'bugün ise gün bitince ortalamana katılır.'}
       </Text>
 
       {deviceOn ? (
@@ -1819,12 +1829,18 @@ function LowerAction({ id, detail, type, level, today, dayKeys, tz }: ActionProp
               />
             </>
           ) : null}
-          <Button
-            title={entry ? 'Bugünkü değeri düzelt' : 'Şimdilik elle gir'}
-            variant="ghost"
-            size="sm"
-            onPress={() => openEntryModal(id, today, true)}
-          />
+          {thrownOut ? (
+            <Text variant="tiny" faint>
+              {THROWN_OUT_TODAY}
+            </Text>
+          ) : (
+            <Button
+              title={entry ? 'Bugünkü değeri düzelt' : 'Şimdilik elle gir'}
+              variant="ghost"
+              size="sm"
+              onPress={() => openEntryModal(id, today, true)}
+            />
+          )}
         </>
       ) : (
         <>
@@ -1833,7 +1849,11 @@ function LowerAction({ id, detail, type, level, today, dayKeys, tz }: ActionProp
               📸 {t('proof_needed', level)}
             </Text>
           ) : null}
-          {locked ? (
+          {thrownOut ? (
+            <Text variant="tiny" faint>
+              {THROWN_OUT_TODAY}
+            </Text>
+          ) : locked ? (
             <Text variant="tiny" faint>
               Bugünün değerini telefon okudu, elle değiştirilemez.
             </Text>

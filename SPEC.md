@@ -1189,7 +1189,9 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             it opens on the newest of them, or, before my first day, says "Herkes aynı sayıda gün oynasın diye bugün
                             sende sayılmıyor, ilk günün yarın." with Kaydet off; a manual_lower_is_better çelınc offers back to MANUAL_BACKFILL_DAYS so that first day can still be typed the day after; an auto_steps çelınc offers every window day back to STEPS_BACKFILL_DAYS as chips
                             labelled by formatDayKeyFriendly), the `day` param preselects a day it offers; a step day with an
-                            upheld itiraz is locked like a device_locked one (server 409 `day_rejected`);
+                            upheld itiraz is locked like a device_locked one (server 409 `day_rejected`), and so is a
+                            typed screen-time day friends threw out, which the server keeps `rejected` whatever is typed
+                            over it ("… O gün, girmediğin günler gibi 1.440 dk sayılır; artık elle değiştirilemez.");
                             a manual_count çelınc says what is left of the day's cap cut down to the cent ("Bugün için kalan: 94,62 km."
                             after 5,375 km), never rounded up to a number the cap check would refuse; the day's sum and what is left
                             drop JavaScript's float noise first (`dropFloatNoise`, six decimals), as do the "+" chips' sums in the
@@ -1282,7 +1284,7 @@ of the app (home's greeting, the inbox, the wizard, the recap) keeps `me.timezon
 - manual_count: "+ Giriş" → entry modal; quick-add chips. A chip over what is left of today's cap is greyed out, the
   remainder taken without float noise (`dropFloatNoise`, as in the entry form, so 14,4 + 59,7 + 15,9 km keeps "+10");
   under a cent left reads "Günlük tavan doldu (100 km).", as the entry form says "tavan doldu" and the nudge skips it.
-- manual_lower_is_better: for `deviceMetric: 'screen_time'` on Android with usage access → today's minutes from the phone + "Senkronla" (POST /me/screen-time), no manual button; permission missing → "Kullanım erişimi ver" (opens system usage-access page, re-checked on AppState active), on Android 15+ USAGE_ACCESS_RESTRICTED_HINT + "Uygulama bilgilerini aç" (openAppSettings) under it, every time access is missing, + a ghost manual fallback; iPhone / Expo Go / other → "Bugünkü değeri gir" → entry modal (proof photo emphasized), and a day the phone already reported shows as locked (server 409 `device_locked`).
+- manual_lower_is_better: for `deviceMetric: 'screen_time'` on Android with usage access → today's minutes from the phone + "Senkronla" (POST /me/screen-time), no manual button; permission missing → "Kullanım erişimi ver" (opens system usage-access page, re-checked on AppState active), on Android 15+ USAGE_ACCESS_RESTRICTED_HINT + "Uygulama bilgilerini aç" (openAppSettings) under it, every time access is missing, + a ghost manual fallback; iPhone / Expo Go / other → "Bugünkü değeri gir" → entry modal (proof photo emphasized), and a day the phone already reported shows as locked (server 409 `device_locked`). Today's number friends threw out (`rejected`) is not shown as today's ("—", or the phone's reading with usage access), and neither "Bugünkü değeri gir / düzelt" nor the ghost fallback is offered: the line under it says "… bugünkü değerini kankalar itirazla yaktı, bugün de öyle sayılır." and "Bugüne artık elle değer girilmez." stands in the button's place.
 
 ### 3.5 Notifications & polling
 

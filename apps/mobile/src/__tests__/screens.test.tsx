@@ -1920,6 +1920,53 @@ describe('the entry modal', () => {
     expect(findWith(tree, 'title', 'Kaydet', 'onPress').props.disabled).toBe(true);
   });
 
+  // The server keeps a typed screen-time day friends threw out `rejected`
+  // whatever is typed over it: a new number toasted "Yazıldı" while the day
+  // went on counting 1.440 dk.
+  it('locks a screen-time day friends threw out, and only that day', async () => {
+    const day = addDays(today(), -1);
+    searchParams.id = 'c-1';
+    searchParams.day = day;
+    const detail = challengeDetail();
+    const entry: Entry = {
+      id: 'e-1', challengeId: 'c-1', userId: 'me-1', dayKey: day, value: 300, source: 'manual',
+      note: null, proofUrl: '/uploads/ekran.jpg', status: 'rejected', createdAt: new Date().toISOString(),
+    };
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: {
+        ...detail.challenge,
+        typeKey: 'ekran_suresi_beyani',
+        metricType: 'manual_lower_is_better' as const,
+        direction: 'lower' as const,
+        unit: 'dk',
+      },
+      myEntries: [entry],
+      disputes: [
+        { id: 'd-1', entryId: 'e-1', byUserId: 'u-2', reason: 'beş saat mi', status: 'upheld' as const, createdAt: entry.createdAt },
+      ],
+    }));
+
+    const EntryScreen = require('@/app/(app)/challenge/[id]/entry').default;
+    const tree = renderScreen(<EntryScreen />);
+    await settle();
+
+    const text = rendered(tree);
+    expect(text).toContain(
+      'Dün için yazdığını kankalar itirazla yaktı. O gün, girmediğin günler gibi 1.440 dk sayılır; artık elle değiştirilemez.'
+    );
+    // no phone promised in its place: on an iPhone none ever comes
+    expect(text).not.toContain('telefonun saydığı');
+    expect(findWith(tree, 'title', 'Kaydet', 'onPress').props.disabled).toBe(true);
+
+    // today, with nothing on it, still takes a number
+    act(() => {
+      dayChip(tree, 'Bugün')!.props.onPress();
+    });
+    expect(rendered(tree)).not.toContain('itirazla yaktı');
+    expect(findWith(tree, 'title', 'Kaydet', 'onPress').props.disabled).toBe(false);
+  });
+
   it('prints a run in two decimals like the standings, and never rounds what is left up', async () => {
     searchParams.id = 'c-1';
     const detail = challengeDetail();
@@ -2141,6 +2188,39 @@ describe('the screen-time card', () => {
     const text = rendered(tree);
     expect(text).toContain('bugün ilk gün, değerin gelene kadar 1.440 dk görünürsün.');
     expect(text).not.toContain('gün bitince');
+  });
+
+  // Today's number was put up as "· bugün" under a "Bugünkü değeri düzelt"
+  // whose new number the server keeps out like the old one.
+  it('shows today\'s number friends threw out as gone, and offers no "düzelt"', async () => {
+    searchParams.id = 'c-1';
+    const thrownOut: Entry = {
+      id: 'e-1', challengeId: 'c-1', userId: 'me-1', dayKey: todayKey('Europe/Istanbul'), value: 300, source: 'manual',
+      note: null, proofUrl: null, status: 'rejected', createdAt: new Date().toISOString(),
+    };
+    api.challenge = jest.fn(async () => ({ ...screenTime(2 * 86_400_000), myEntries: [thrownOut] }));
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+
+    const text = rendered(tree);
+    expect(text).toMatch(/SENİN SIRAN\s+—\s+dk\s+· bugün/);
+    expect(text).toMatch(/sayılır;\s+bugünkü değerini kankalar itirazla yaktı, bugün de öyle sayılır\./);
+    expect(text).not.toContain('gün bitince ortalamana katılır');
+    expect(text).toContain('Bugüne artık elle değer girilmez.');
+    expect(() => findWith(tree, 'title', 'Bugünkü değeri düzelt', 'onPress')).toThrow();
+
+    // without usage access on Android the ghost one goes too; the way to the phone's reading stays
+    mockScreenTime.availability = { available: false, reason: 'permission' };
+    try {
+      const noAccess = renderScreen(<ChallengeScreen />);
+      await settle();
+      findWith(noAccess, 'title', 'Kullanım erişimi ver', 'onPress');
+      expect(() => findWith(noAccess, 'title', 'Bugünkü değeri düzelt', 'onPress')).toThrow();
+      expect(rendered(noAccess)).toContain('Bugüne artık elle değer girilmez.');
+    } finally {
+      mockScreenTime.availability = null;
+    }
   });
 });
 

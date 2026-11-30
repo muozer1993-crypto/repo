@@ -175,7 +175,11 @@ export default function EntryModalScreen() {
     detail.disputes.some((row) => row.entryId === dayEntry.id && row.status === 'upheld');
   // a phone reading thrown out never comes back through a sync either
   const stepsGone = stepsRejected && dayEntry?.status === 'rejected' && dayEntry.source !== 'manual';
-  const dayLocked = deviceLocked || stepsRejected;
+  // A typed screen-time day friends threw out: the server keeps the row
+  // `rejected` whatever is typed over it, so a new number would read "Yazıldı"
+  // while the day goes on counting the penalty.
+  const typedGone = type.metricType === 'manual_lower_is_better' && dayEntry?.status === 'rejected' && !deviceLocked;
+  const dayLocked = deviceLocked || stepsRejected || typedGone;
   const dayLabel = formatDayKeyFriendly(selectedDay, today, yesterday);
   // "8 Ekim" keeps its capital in a sentence, "Bugün" does not
   const dayWord = selectedDay === today ? 'bugün' : selectedDay === yesterday ? 'dün' : dayLabel;
@@ -317,9 +321,11 @@ export default function EntryModalScreen() {
                 ? 'Bu çelıncta oyuncu değilsin, giriş yapamazsın.'
                 : deviceLocked
                   ? `${dayLabel} için değeri telefon kendisi okudu, elle değiştirilemez.`
-                  : stepsGone
-                    ? `${dayLabel} için telefonun saydığını kankalar itirazla yaktı. O güne artık bir şey yazılmaz.`
-                    : `${dayLabel} için yazdığını kankalar itirazla yaktı. O güne artık sadece telefonun saydığı adım yazılır.`}
+                  : typedGone
+                    ? `${dayLabel} için yazdığını kankalar itirazla yaktı. O gün, girmediğin günler gibi ${formatNumber(type.missingDayPenalty ?? type.maxPerDay)} ${type.unitTr} sayılır; artık elle değiştirilemez.`
+                    : stepsGone
+                      ? `${dayLabel} için telefonun saydığını kankalar itirazla yaktı. O güne artık bir şey yazılmaz.`
+                      : `${dayLabel} için yazdığını kankalar itirazla yaktı. O güne artık sadece telefonun saydığı adım yazılır.`}
           </Text>
         </Card>
       ) : null}
