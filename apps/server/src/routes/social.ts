@@ -44,6 +44,7 @@ import {
   computeStandings,
   creatorTimezone,
   dayOverByEnd,
+  joinBlock,
   participantTimezone,
   typeForChallenge,
 } from '../services/challenges.js';
@@ -183,18 +184,19 @@ function rematchLineUp(
  * not its creator's friend. Then I may still open my own. Neither does an
  * invite I can no longer take, the accept route's own refusals: past its
  * `acceptClosesAt` or over (I never played it, so I could not rematch from its
- * result either), or one a block came between since (opening mine leaves the
- * blocked creator out), or a check-in one my profile's zone gives fewer
- * deadlines than its creator's (`checkinDaysShort`: a New York friend asked
- * into an Istanbul erken_yat after 07:00 there has six evenings to seven, and
- * as its creator he has seven). It would only lead to a closed door and keep me
- * from opening mine.
+ * result either), or one a block came between since, with its creator, with
+ * whoever called me in or with a player already in it (`joinBlock`; opening
+ * mine leaves the blocked one out), or a check-in one my profile's zone gives
+ * fewer deadlines than its creator's (`checkinDaysShort`: a New York friend
+ * asked into an Istanbul erken_yat after 07:00 there has six evenings to
+ * seven, and as its creator he has seven). It would only lead to a closed door
+ * and keep me from opening mine.
  */
 function findRematch(db: Database, challengeId: string, meId: string, now: Date): RematchView | null {
   const myRow = db.prepare('SELECT timezone FROM users WHERE id = ?').get(meId) as { timezone: string | null } | undefined;
   const rows = db
     .prepare(
-      `SELECT c.*, u.display_name AS creator_name, p.status AS my_status
+      `SELECT c.*, u.display_name AS creator_name, p.status AS my_status, p.invited_by AS my_invited_by
          FROM challenges c
          JOIN challenge_participants p ON p.challenge_id = c.id AND p.user_id = ?
          JOIN users u ON u.id = c.creator_id
@@ -205,13 +207,14 @@ function findRematch(db: Database, challengeId: string, meId: string, now: Date)
     status: ChallengeStatus;
     creator_name: string;
     my_status: 'accepted' | 'invited';
+    my_invited_by: string | null;
   })[];
   const row = rows.find(
     (r) =>
       r.my_status === 'accepted' ||
       ((r.status === 'pending' || r.status === 'active') &&
         now.getTime() < acceptClosesAt(r.starts_at, r.ends_at) &&
-        !isBlockedBetween(db, meId, r.creator_id) &&
+        joinBlock(db, r, meId, r.my_invited_by) === null &&
         !checkinDaysShort(r, typeForChallenge(r), creatorTimezone(db, r), participantTimezone(undefined, myRow))),
   );
   if (!row) return null;

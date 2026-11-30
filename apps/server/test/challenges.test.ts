@@ -2799,6 +2799,99 @@ describe('POST /challenges/:id/rematch', () => {
     expect(own.json().error.code).toBe('no_participants');
   });
 
+  /** Ali, Veli and Can, all friends, finished a three-player çelınc. */
+  async function finishedThree(h: TestApp) {
+    const ali = await registerUser(h.app, 'ali', { displayName: 'Ali' });
+    const veli = await registerUser(h.app, 'veli', { displayName: 'Veli' });
+    const can = await registerUser(h.app, 'can', { displayName: 'Can' });
+    befriend(h.app, ali.me.id, veli.me.id);
+    befriend(h.app, ali.me.id, can.me.id);
+    befriend(h.app, veli.me.id, can.me.id);
+    const challengeId = (await createChallenge(h, ali, { participantIds: [veli.me.id, can.me.id] })).json<Challenge>().id;
+    await authed(h.app, veli.token)({ method: 'POST', url: `/challenges/${challengeId}/accept` });
+    await authed(h.app, can.token)({ method: 'POST', url: `/challenges/${challengeId}/accept` });
+    await h.app.inject({ method: 'POST', url: `/dev/finalize/${challengeId}` });
+    const resultsFor = async (user: RegisteredUser) =>
+      (await authed(h.app, user.token)({ method: 'GET', url: `/challenges/${challengeId}/results` })).json<ChallengeResults>();
+    const lineUpOf = (rematchId: string) =>
+      h.db.prepare('SELECT user_id, status FROM challenge_participants WHERE challenge_id = ?').all(rematchId) as {
+        user_id: string;
+        status: string;
+      }[];
+    return { ali, veli, can, challengeId, resultsFor, lineUpOf };
+  }
+
+  it('does not hold Ali to a group rematch a player he blocked said yes to first', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, can, challengeId, resultsFor, lineUpOf } = await finishedThree(harness);
+    await authed(harness.app, ali.token)({ method: 'POST', url: `/users/${can.me.id}/block` });
+
+    // Veli has no block with either, so his rematch asks both
+    const rematch = (await authed(harness.app, veli.token)({ method: 'POST', url: `/challenges/${challengeId}/rematch` })).json<Challenge>();
+    // Can is only asked: Ali's yes would still be taken
+    expect((await resultsFor(ali)).rematch).toMatchObject({ id: rematch.id, myStatus: 'invited' });
+
+    // Can's yes came first, so Ali's is refused, and it is no rematch to send him to
+    expect((await authed(harness.app, can.token)({ method: 'POST', url: `/challenges/${rematch.id}/accept` })).statusCode).toBe(200);
+    const refused = await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${rematch.id}/accept` });
+    expect(refused.json().error.code).toBe('blocked_in_challenge');
+    const forAli = await resultsFor(ali);
+    expect(forAli.rematch).toBeNull();
+    expect(forAli.rematchInvitable).toBe(1);
+    expect((await resultsFor(can)).rematch).toMatchObject({ id: rematch.id, myStatus: 'accepted' });
+
+    // his own asks Veli and leaves Can out
+    const own = await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${challengeId}/rematch` });
+    expect(own.statusCode).toBe(201);
+    const ownLineUp = lineUpOf(own.json<Challenge>().id);
+    expect(ownLineUp).toHaveLength(2);
+    expect(ownLineUp).toEqual(
+      expect.arrayContaining([
+        { user_id: ali.me.id, status: 'accepted' },
+        { user_id: veli.me.id, status: 'invited' },
+      ]),
+    );
+    expect((await resultsFor(veli)).rematch).toMatchObject({ id: rematch.id, myStatus: 'accepted' });
+  });
+
+  it('does not hold Can to it either when he blocked Ali after Ali said yes', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, can, challengeId, resultsFor, lineUpOf } = await finishedThree(harness);
+    const rematch = (await authed(harness.app, veli.token)({ method: 'POST', url: `/challenges/${challengeId}/rematch` })).json<Challenge>();
+    expect((await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${rematch.id}/accept` })).statusCode).toBe(200);
+    await authed(harness.app, can.token)({ method: 'POST', url: `/users/${ali.me.id}/block` });
+
+    expect((await authed(harness.app, can.token)({ method: 'POST', url: `/challenges/${rematch.id}/accept` })).json().error.code).toBe(
+      'blocked_in_challenge',
+    );
+    expect((await resultsFor(can)).rematch).toBeNull();
+    const own = await authed(harness.app, can.token)({ method: 'POST', url: `/challenges/${challengeId}/rematch` });
+    expect(own.statusCode).toBe(201);
+    expect(lineUpOf(own.json<Challenge>().id).map((row) => row.user_id).sort()).toEqual([can.me.id, veli.me.id].sort());
+  });
+
+  it('does not hold Ali to an invite from a player who blocked him since', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, can, challengeId, resultsFor } = await finishedThree(harness);
+    const rematch = (await authed(harness.app, veli.token)({ method: 'POST', url: `/challenges/${challengeId}/rematch` })).json<Challenge>();
+    await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${rematch.id}/decline` });
+    await authed(harness.app, can.token)({ method: 'POST', url: `/challenges/${rematch.id}/accept` });
+    // Can calls him back with "Kanka ekle", then walks out and blocks him
+    const called = await authed(harness.app, can.token)({
+      method: 'POST',
+      url: `/challenges/${rematch.id}/invite`,
+      payload: { userIds: [ali.me.id] },
+    });
+    expect(called.statusCode).toBe(200);
+    await authed(harness.app, can.token)({ method: 'POST', url: `/challenges/${rematch.id}/leave` });
+    await authed(harness.app, can.token)({ method: 'POST', url: `/users/${ali.me.id}/block` });
+
+    expect((await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${rematch.id}/accept` })).statusCode).toBe(403);
+    expect((await resultsFor(ali)).rematch).toBeNull();
+    const own = await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${challengeId}/rematch` });
+    expect(own.statusCode).toBe(201);
+  });
+
   it('says nobody is left to invite once the rival is no longer a friend', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, veli, challengeId } = await finishedChallenge(harness);

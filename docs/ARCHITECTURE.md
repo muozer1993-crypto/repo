@@ -330,8 +330,9 @@ rövanş sayılmaz, kendi rövanşını açabilirsin. Kendi açıp sonra içinde
 kişiye ikinci rövanşı engelleyen `already_rematched` da yalnız hâlâ içinde olduğun rövanşı sayar,
 yoksa düğme her basışta "zaten rövanş açtın" deyip dururdu. Artık kabul edemeyeceğin bir davet de sayılmaz, kabul
 kapısının kendi kuralıyla: kapısı kapanmış (`acceptClosesAt`) ya da sen cevap vermeden bitmiş bir
-rövanş (onu oynamadığın için sonucundan da rövanş açamazsın), ya da açanla arana sonradan engel
-girmiş bir davet. Yoksa düğme kapalı bir kapıya götürür, kendi rövanşını açmana da izin vermezdi.
+rövanş (onu oynamadığın için sonucundan da rövanş açamazsın), ya da açanla, seni çağıranla ya da
+"Varım" demiş bir oyuncusuyla arana sonradan engel girmiş bir davet. Yoksa düğme kapalı bir kapıya
+götürür, kendi rövanşını açmana da izin vermezdi.
 Davet edilecek kimse kalmadıysa (`rematchInvitable` 0) düğme sönük durur; önceden basınca 400
 `no_participants` dönüyordu.
 

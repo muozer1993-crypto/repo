@@ -315,6 +315,27 @@ export function checkinDaysShort(
 }
 
 /**
+ * The block that keeps `userId` from saying yes to this çelınc, if any: one
+ * with its creator, or with whoever called them in with "Kanka ekle"
+ * (`invitedBy`), is the accept route's 403 `blocked`; one with a player
+ * already `accepted` in it, its 400 `blocked_in_challenge`. Another invitee
+ * does not count: of two blocked people, whoever says yes second is the one
+ * kept out. The accept route refuses by it, and a rematch invite it bars does
+ * not keep anybody from opening their own (`findRematch`).
+ */
+export function joinBlock(
+  db: Database,
+  challenge: Pick<ChallengeRow, 'id' | 'creator_id'>,
+  userId: string,
+  invitedBy: string | null,
+): 'blocked' | 'blocked_in_challenge' | null {
+  if (isBlockedBetween(db, userId, challenge.creator_id)) return 'blocked';
+  if (invitedBy && isBlockedBetween(db, userId, invitedBy)) return 'blocked';
+  const players = acceptedParticipants(db, challenge.id).filter((p) => p.user_id !== userId);
+  return players.some((p) => isBlockedBetween(db, userId, p.user_id)) ? 'blocked_in_challenge' : null;
+}
+
+/**
  * The days a player in `tz` is scored on: `challengeWindow`, but on a metric
  * scored per day never more of them than the creator has.
  *

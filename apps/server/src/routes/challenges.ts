@@ -57,6 +57,7 @@ import {
   cancelIfAbandoned,
   checkinDaysShort,
   creatorTimezone,
+  joinBlock,
   participantRows,
   participantTimezone,
   startedCopy,
@@ -67,7 +68,7 @@ import {
 import { backfillFromPhone } from '../services/deviceSync.js';
 import { isDiskFull, warnDiskFull } from '../services/disk.js';
 import { announceDisputeClocks } from '../services/entries.js';
-import { assertNotBlocked, isBlockedBetween } from '../services/friends.js';
+import { isBlockedBetween } from '../services/friends.js';
 import { BANNED_TEXT_MESSAGES, assertCleanTitle } from '../services/moderation.js';
 
 interface IdParams {
@@ -127,7 +128,8 @@ function isBlocked(db: Database, a: string, b: string): boolean {
 
 /**
  * Who is in a çelınc with one of `statuses`, but `exceptId`: the people the
- * invite and accept routes check a newcomer's blocks against (SPEC 2.2).
+ * invite route checks a newcomer's blocks against (SPEC 2.2; the accept
+ * route's are `joinBlock`'s).
  */
 function lineUpOf(
   db: Database,
@@ -609,16 +611,15 @@ export default async function challengeRoutes(app: FastifyInstance): Promise<voi
       throw badRequest('challenge_closed', 'Bu çelınc kapandı, artık katılamazsın.');
     }
     // the invite predates the block; the block wins, the creator's and that of
-    // whoever called them in with "Kanka ekle"
-    assertNotBlocked(db, me.id, challenge.creator_id);
-    if (membership.invited_by) assertNotBlocked(db, me.id, membership.invited_by);
-    // And anybody already playing: a block placed after the invite (a player
-    // who was never asked about the newcomer has only that to say), or a no
-    // taken back after somebody they blocked came in. Two blocked people are
-    // never both in, whoever says yes second; the refusal names nobody.
-    if (lineUpOf(db, challenge.id, me.id, ['accepted']).some((otherId) => isBlockedBetween(db, me.id, otherId))) {
-      throw badRequest('blocked_in_challenge', 'Bu çelınca katılamazsın.');
-    }
+    // whoever called them in with "Kanka ekle". And anybody already playing: a
+    // block placed after the invite (a player who was never asked about the
+    // newcomer has only that to say), or a no taken back after somebody they
+    // blocked came in. Two blocked people are never both in, whoever says yes
+    // second; that refusal names nobody. One rule with the rematch the results
+    // screen sends a player to (`joinBlock`).
+    const block = joinBlock(db, challenge, me.id, membership.invited_by);
+    if (block === 'blocked') throw forbidden('blocked', 'Bu kişiyle aranızda engel var.');
+    if (block === 'blocked_in_challenge') throw badRequest('blocked_in_challenge', 'Bu çelınca katılamazsın.');
     if (now.getTime() >= acceptClosesAt(challenge.starts_at, challenge.ends_at)) {
       throw badRequest('accept_closed', 'Çelıncın bitmesine az kaldı, artık katılamazsın.');
     }
