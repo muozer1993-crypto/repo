@@ -3183,6 +3183,48 @@ describe('scheduler: a push flush that waits on Expo', () => {
   });
 });
 
+describe('scheduler: what the push receipts said', () => {
+  it('tells the owner of a refused push key once an hour, and of anything else every time', async () => {
+    harness = await makeApp({ now: NOW });
+    let flushes = 0;
+    // every flush reads receipts that say so: what a key missing in EAS looks like
+    const push: PushSender = {
+      flush: () => {
+        flushes += 1;
+        return Promise.resolve({ sent: 0, failed: 0, undelivered: { InvalidCredentials: 2, DeviceNotRegistered: 1 } });
+      },
+    };
+    const warn = vi.spyOn(harness.app.log, 'warn');
+    const said = (error: string): number =>
+      warn.mock.calls.filter((call) => call[1] === 'push receipts' && (call[0] as { error?: unknown }).error === error).length;
+    const beat = async (): Promise<void> => {
+      harness!.advance(SCHEDULER_INTERVAL_MS);
+      await vi.advanceTimersByTimeAsync(SCHEDULER_INTERVAL_MS);
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let stop: (() => Promise<void>) | null = null;
+    try {
+      stop = startScheduler(harness.app, harness.db, harness.config, { push });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(warn).toHaveBeenCalledWith({ undelivered: 2, error: 'InvalidCredentials' }, 'push receipts');
+
+      // the rest of the hour
+      for (let n = 1; n < HOUR / SCHEDULER_INTERVAL_MS; n += 1) await beat();
+      expect(said('InvalidCredentials')).toBe(1);
+      expect(said('DeviceNotRegistered')).toBe(flushes);
+      expect(flushes).toBeGreaterThan(100);
+
+      // an hour after the first, the next
+      await beat();
+      expect(said('InvalidCredentials')).toBe(2);
+    } finally {
+      await stop?.();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('scheduler: stop', () => {
   it('waits for the push flush in flight, so the database does not close under it', async () => {
     harness = await makeApp({ now: NOW });

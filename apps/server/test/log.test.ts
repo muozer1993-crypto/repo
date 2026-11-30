@@ -116,6 +116,20 @@ describe('ownerLogStream', () => {
     ]);
   });
 
+  it('says how many pushes Apple or Google refused later, and what the owner can do about a push key', () => {
+    const { stream, lines } = capture();
+    stream.write(pino({ level: 40, undelivered: 3, error: 'InvalidCredentials', msg: 'push receipts' }));
+    stream.write(pino({ level: 40, undelivered: 1, error: 'MismatchSenderId', msg: 'push receipts' }));
+    stream.write(pino({ level: 40, undelivered: 2, error: 'DeviceNotRegistered', msg: 'push receipts' }));
+    stream.write(pino({ level: 40, undelivered: 1, error: 'MessageTooBig', msg: 'push receipts' }));
+    expect(lines().slice(1)).toEqual([
+      '21:03:12 ! push: 3 bildirim telefona ulaşmadı (InvalidCredentials): EAS\'teki push anahtarı yok ya da geçersiz; Android için README\'de "Anlık olsun istersen" 5. adımı yeniden yap',
+      '21:03:12 ! push: 1 bildirim telefona ulaşmadı (MismatchSenderId): google-services.json ile EAS\'e yüklenen anahtar farklı Firebase projelerinden; README\'de "Anlık olsun istersen" adımlarını tek bir projeyle yeniden yap',
+      '21:03:12 ! push: 2 bildirim telefona ulaşmadı (DeviceNotRegistered): uygulama o telefondan silinmiş ya da yeniden kurulmuş',
+      '21:03:12 ! push: 1 bildirim telefona ulaşmadı (MessageTooBig)',
+    ]);
+  });
+
   it('says how many old proof photos lost their EXIF, and how many could not', () => {
     const { stream, lines } = capture();
     stream.write(pino({ cleaned: 12, msg: 'proof photos scrubbed' }));

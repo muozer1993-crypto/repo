@@ -358,7 +358,7 @@ src/services/challenges.ts  lifecycle: activateDueChallenges(), finalizeEndedCha
                             sendTauntFollowups(), runSchedulerOnce()
 src/services/entries.ts     validateAndUpsertEntry() per metric type (see 2.3)
 src/services/notifications.ts  notify(userId, type, title, body, data) → inbox insert + push queue
-src/services/push.ts        Expo push sender (batch, handles DeviceNotRegistered → clears token; never a row older than 1 h, read, or from before the token)
+src/services/push.ts        Expo push sender (batch, handles DeviceNotRegistered → clears token, from a ticket or from the receipt read 15 min on; never a row older than 1 h, read, or from before the token)
 src/services/stats.ts       computeUserStats(userId), evaluate & award badges
 src/services/scheduler.ts   setInterval 30s: activate due, finalize ended, cancel underfilled, reminders; the push
                             flush runs on its own beside the passes, one at a time (2.4 step 4); the stop function
@@ -756,6 +756,15 @@ After every write: recompute standings (in memory via shared `rankParticipants`)
    than the hour `push_error = 'expired'`, whoever they belong to. So a row older than an hour, a read row and a row
    from before the token (`before_token`, see POST /me/push-token) are never pushed; they stay in the inbox. Turning
    Firebase on later rings nothing old, and one account's backlog never holds back another's fresh row.
+   An ok ticket only says Expo has the push. Its id is kept in memory with its row, user and token (at most 5000, lost
+   with a restart), and after the send the flush reads, at most every 5 min (`RECEIPT_CHECK_EVERY_MS`), the receipts of
+   the tickets at least 15 min old (`RECEIPT_DELAY_MS`, Expo's advice); an ask is bounded like a send, a failed one
+   waits for the next check, and a ticket still without a receipt after a day is dropped (`RECEIPT_KEEP_MS`). An error
+   receipt gives the row back with its error (`pushed_at` cleared, never sent again) and counts in the flush's
+   `undelivered` by error; `DeviceNotRegistered` also clears the token if it is still the one the row went to.
+   `InvalidCredentials` and `MismatchSenderId` (`PUSH_KEY_ERRORS`: the push key in EAS missing, wrong or from another
+   Firebase project) leave the tokens alone; the scheduler warns `push receipts` for those at most once an hour per
+   error (`OWNER_WARN_EVERY_MS`), for any other error at every check.
 
 ### 2.5 Tests (`apps/server/test/*.test.ts`, vitest, in-memory DB, `app.inject`)
 
@@ -805,6 +814,7 @@ In a console (stdout is a TTY, `LOG_FORMAT` is not `json`) `src/main.ts` passes 
 pino line becomes `HH:mm:ss <glyph> <Turkish text>`: Istanbul time, `•` up to info, `!` warn, `✗` error and fatal; a
 `── YYYY-MM-DD ──` line before the first entry of each Istanbul day. The server's own messages have Turkish renderings
 (startup with port and the explicit PUBLIC_URL, Fastify's "Server listening at", scheduler pass counts, push sent/failed,
+pushes a receipt refused ("push: 3 bildirim telefona ulaşmadı (InvalidCredentials): …", with what to fix for a push key),
 backup written/copied/failed, old proof photos cleaned at the start (and how many could not be), unused proof photos deleted (count and MB) or not, photos refused for a nearly full disk (free MB, or the write's ENOSPC) or a spent day (MB in 24 h), a full disk ("disk doldu (N MB boş): kankaların girişleri ve adımları, yeni hesaplar kaydedilmiyor; diskte yer aç, sunucuyu yeniden başlatman gerekmez"), a day's backup that did not fit (the database's size in MB, "bir saat sonra yine denerim"), shutdown reason, the failed/slow request line, YENİ ŞİKAYET with reporter, reported and
 reason, the PC waking after N minutes ("bilgisayar 9 saat 3 dakika uyumuş; …"), the keep-awake helper failing); an `err` adds `: <message>` and, from error up, the first 3 "at" frames of its stack (all of them for fatal).
 An all-zero pass or flush writes nothing. Unknown messages: the message, then the remaining keys as `k=v` (pid,

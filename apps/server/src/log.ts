@@ -133,6 +133,26 @@ function pushLine(entry: Entry): string | null {
   return null;
 }
 
+/** What a receipt's error means for the owner: what to fix for a push key, what happened otherwise. */
+const RECEIPT_NOTES: Record<string, string> = {
+  InvalidCredentials:
+    'EAS\'teki push anahtarı yok ya da geçersiz; Android için README\'de "Anlık olsun istersen" 5. adımı yeniden yap',
+  MismatchSenderId:
+    'google-services.json ile EAS\'e yüklenen anahtar farklı Firebase projelerinden; README\'de "Anlık olsun istersen" adımlarını tek bir projeyle yeniden yap',
+  DeviceNotRegistered: 'uygulama o telefondan silinmiş ya da yeniden kurulmuş',
+};
+
+/**
+ * What the receipts said a quarter of an hour after Expo took the pushes:
+ * "gitti" only meant Expo had them. A push key's error comes once an hour while
+ * it lasts (scheduler).
+ */
+function receiptLine(entry: Entry): string {
+  const error = text(entry.error);
+  const note = Object.hasOwn(RECEIPT_NOTES, error) ? `: ${RECEIPT_NOTES[error]}` : '';
+  return `push: ${count(entry, 'undelivered')} bildirim telefona ulaşmadı (${error})${note}`;
+}
+
 /** "9 saat 3 dakika" rather than "543 dakika": a night asleep reads in hours. */
 function duration(minutes: number): string {
   const hours = Math.floor(minutes / 60);
@@ -197,6 +217,7 @@ const MESSAGES: Record<string, (entry: Entry) => string | null> = {
     "sunucunun kapalı kaldığı saati yazamadım; o arada basılan check-in'ler sunucuya vardıkları saatle sayılır",
   'keep-awake helper failed': () => 'bilgisayarı uyanık tutamadım; uykuyu Ayarlar → Sistem → Güç\'ten kapat (README: "Bilgisayar uyumasın")',
   'push flush': pushLine,
+  'push receipts': receiptLine,
   'push flush failed': () => 'push gönderilemedi',
   'database backup written': (e) => `günün yedeği alındı: ${text(e.file)}`,
   'database backup failed': () => 'günün yedeği alınamadı',

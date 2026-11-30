@@ -1332,7 +1332,9 @@ Expo Go kullanıyorsan normal — yukarıdaki [Expo Go'nun sınırları](#expo-g
 bölümüne bak. Geliştirme derlemesi al ve `eas init` çalıştırdığından emin ol. Ayarlar
 ekranı hangi aşamada takıldığını Türkçe olarak söyler. Anlık bildirim (Firebase) kuruluysa
 sunucunun penceresine de bak: o saatte `push: 2 bildirim gitti` ya da `push: 1 bildirim
-gitmedi` yazar. Geliyor ama saatler sonra geliyorsa
+gitmedi` yazar. `gitti` sadece Expo'nun aldığını söyler: Google ya da Apple bildirimi geri çevirirse
+çeyrek saat kadar sonra `push: 2 bildirim telefona ulaşmadı (InvalidCredentials): …` gibi bir satır
+gelir ve ne yapacağını yazar (anahtar sorunu sürdükçe saatte bir). Geliyor ama saatler sonra geliyorsa
 **Ayarlar → Arka plan**'daki iki satıra bak ([Bildirimler](#bildirimler-gecikmeli-hazır-ve-anlık-firebase-ile)
 bölümünde anlattım). Ana sayfada bildirimlerin kapalı olduğunu söyleyen kırmızı kenarlı bir kart
 (seviyeye göre **Bildirim izni kapalı**, **Bildirimlerin kapalı** ya da **Sana koyanı duyamazsın**)

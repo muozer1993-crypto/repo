@@ -3,7 +3,7 @@
  * standings, activation, finalization, cancellation, reminders and the push queue.
  */
 import net from 'node:net';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { Expo, type ExpoPushTicket } from 'expo-server-sdk';
 import type { FastifyInstance } from 'fastify';
 import type { Challenge, ChallengeDetail, Notification } from '@koydum/shared';
@@ -16,7 +16,13 @@ import {
   runSchedulerOnce,
   sendReminders,
 } from '../src/services/challenges.js';
-import { createPushSender, PUSH_SEND_TIMEOUT_MS } from '../src/services/push.js';
+import {
+  createPushSender,
+  PUSH_SEND_TIMEOUT_MS,
+  RECEIPT_CHECK_EVERY_MS,
+  RECEIPT_DELAY_MS,
+  RECEIPT_KEEP_MS,
+} from '../src/services/push.js';
 import { listByType, listInbox } from '../src/services/notifications.js';
 import { computeUserStats, getBadges } from '../src/services/stats.js';
 import { newId, nowIso, type ChallengeRow } from '../src/db/index.js';
@@ -985,6 +991,17 @@ describe('declining and leaving', () => {
 describe('push queue', () => {
   const MINUTE = 60_000;
 
+  // Nothing here asks Expo for receipts over the network; a test about them says what they hold.
+  let receipts: MockInstance<Expo['getPushNotificationReceiptsAsync']>;
+  beforeEach(() => {
+    receipts = vi
+      .spyOn(Expo.prototype, 'getPushNotificationReceiptsAsync')
+      .mockRejectedValue(new Error('receipts are stubbed in these tests'));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   /** A row waiting for the push queue, written `agoMs` before the clock's now. */
   function queue(h: TestApp, userId: string, agoMs = 0, readAt: string | null = null): string {
     const id = newId();
@@ -1395,6 +1412,135 @@ describe('push queue', () => {
       });
     } finally {
       writes.mockRestore();
+      send.mockRestore();
+    }
+  });
+
+  /** Expo taking every message, each ticket named after its row. */
+  const ticketsByRow = () =>
+    vi
+      .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
+      .mockImplementation(async (messages) =>
+        messages.map((message) => ({ status: 'ok' as const, id: `bilet-${String(message.data?.notificationId)}` })),
+      );
+
+  it('reads the receipts a quarter of an hour on, and gives a push Google refused back as not pushed', async () => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    harness.advance(MINUTE);
+    const laf = queue(harness, ali.me.id);
+    const davet = queue(harness, ali.me.id);
+    const send = ticketsByRow();
+    receipts.mockResolvedValue({
+      [`bilet-${laf}`]: {
+        status: 'error',
+        message: "Unable to retrieve the FCM server key for the recipient's app.",
+        details: { error: 'InvalidCredentials' },
+      },
+      [`bilet-${davet}`]: { status: 'ok' },
+    });
+    try {
+      const sender = createPushSender(config);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 2, failed: 0 });
+      // Expo's advice: not there yet
+      harness.advance(RECEIPT_DELAY_MS - MINUTE);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0 });
+      expect(receipts).not.toHaveBeenCalled();
+
+      harness.advance(MINUTE);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({
+        sent: 0,
+        failed: 0,
+        undelivered: { InvalidCredentials: 1 },
+      });
+      expect(receipts).toHaveBeenCalledTimes(1);
+      expect([...receipts.mock.calls[0]![0]].sort()).toEqual([`bilet-${laf}`, `bilet-${davet}`].sort());
+      expect(db.prepare('SELECT pushed_at, push_error FROM notifications WHERE id = ?').get(laf)).toEqual({
+        pushed_at: null,
+        push_error: 'InvalidCredentials',
+      });
+      expect(db.prepare('SELECT pushed_at IS NOT NULL AS pushed FROM notifications WHERE id = ?').get(davet)).toEqual({ pushed: 1 });
+      // the key is the owner's to fix: the phone keeps its token
+      expect(db.prepare('SELECT push_token FROM users WHERE id = ?').get(ali.me.id)).toEqual({ push_token: 'ExponentPushToken[ali]' });
+
+      // read once, never asked about again
+      harness.advance(RECEIPT_CHECK_EVERY_MS);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0 });
+      expect(receipts).toHaveBeenCalledTimes(1);
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  it('lets go of the token a receipt says is gone, and not one the phone registered since', async () => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[eski]' });
+    const veli = await registerUser(app, 'veli', { pushToken: 'ExponentPushToken[veli]' });
+    harness.advance(MINUTE);
+    const forAli = queue(harness, ali.me.id);
+    const forVeli = queue(harness, veli.me.id);
+    const send = ticketsByRow();
+    const gone = { status: 'error' as const, message: 'not a registered push token', details: { error: 'DeviceNotRegistered' as const } };
+    receipts.mockResolvedValue({ [`bilet-${forAli}`]: gone, [`bilet-${forVeli}`]: gone });
+    try {
+      const sender = createPushSender(config);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 2, failed: 0 });
+      // ali put KOYDUM back on his phone meanwhile, and it registered its new token
+      const registered = await authed(app, ali.token)({
+        method: 'POST',
+        url: '/me/push-token',
+        payload: { token: 'ExponentPushToken[yeni]', platform: 'android' },
+      });
+      expect(registered.statusCode).toBe(200);
+
+      harness.advance(RECEIPT_DELAY_MS);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({
+        sent: 0,
+        failed: 0,
+        undelivered: { DeviceNotRegistered: 2 },
+      });
+      expect(db.prepare('SELECT push_token FROM users WHERE id = ?').get(ali.me.id)).toEqual({ push_token: 'ExponentPushToken[yeni]' });
+      expect(db.prepare('SELECT push_token, push_platform FROM users WHERE id = ?').get(veli.me.id)).toEqual({
+        push_token: null,
+        push_platform: null,
+      });
+      expect(pushErrorOf(harness, forVeli)).toBe('DeviceNotRegistered');
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  it('asks again after a failed ask, at most every five minutes, and forgets a ticket after a day', async () => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    harness.advance(MINUTE);
+    const laf = queue(harness, ali.me.id);
+    const send = ticketsByRow();
+    receipts.mockRejectedValue(systemError('EAI_AGAIN', 'getaddrinfo EAI_AGAIN exp.host'));
+    try {
+      const sender = createPushSender(config);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 1, failed: 0 });
+      harness.advance(RECEIPT_DELAY_MS);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0 });
+      expect(receipts).toHaveBeenCalledTimes(1);
+      expect(db.prepare('SELECT pushed_at IS NOT NULL AS pushed FROM notifications WHERE id = ?').get(laf)).toEqual({ pushed: 1 });
+
+      // the passes in between do not ask
+      harness.advance(RECEIPT_CHECK_EVERY_MS - 30_000);
+      await sender.flush(db, app.now());
+      expect(receipts).toHaveBeenCalledTimes(1);
+      harness.advance(30_000);
+      await sender.flush(db, app.now());
+      expect(receipts).toHaveBeenCalledTimes(2);
+
+      // a day on, Expo has forgotten it too
+      harness.advance(RECEIPT_KEEP_MS);
+      await sender.flush(db, app.now());
+      expect(receipts).toHaveBeenCalledTimes(2);
+    } finally {
       send.mockRestore();
     }
   });

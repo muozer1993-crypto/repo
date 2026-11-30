@@ -15,10 +15,10 @@ import type { Database } from '../db/index.js';
 import { clearDeletedTraces } from './accounts.js';
 import { backupIfDue, copyBackupIfDue } from './backup.js';
 import { runSchedulerOnce } from './challenges.js';
-import { isDiskFull, warnDiskFull } from './disk.js';
+import { isDiskFull, OWNER_WARN_EVERY_MS, warnDiskFull } from './disk.js';
 import { holdPause, readLastBeat, recordPause, writeHeldPauses, writeLastBeat } from './pauses.js';
 import { sweepOrphanPhotos } from './photos.js';
-import { createPushSender, type PushSender } from './push.js';
+import { createPushSender, PUSH_KEY_ERRORS, type PushSender } from './push.js';
 
 export const SCHEDULER_INTERVAL_MS = 30_000;
 
@@ -161,10 +161,23 @@ export function startScheduler(
     if (lastRun && lastRun.getTime() < bootAt.getTime()) pause(lastRun, bootAt);
   });
 
+  // when the owner was last told, by error, that Apple or Google refuse the push key
+  const keyWarnedAt = new Map<string, number>();
+
   const flushPush = async (): Promise<void> => {
     try {
       const result = await push.flush(db, app.now());
       if (result.sent || result.failed) app.log.info(result, 'push flush');
+      for (const [error, undelivered] of Object.entries(result.undelivered ?? {})) {
+        // a missing key fails every push until the owner fixes it: once an hour, not every check
+        if (PUSH_KEY_ERRORS.has(error)) {
+          const at = app.now().getTime();
+          const last = keyWarnedAt.get(error);
+          if (last !== undefined && at - last < OWNER_WARN_EVERY_MS) continue;
+          keyWarnedAt.set(error, at);
+        }
+        app.log.warn({ undelivered, error }, 'push receipts');
+      }
     } catch (err) {
       report(err, () => app.log.error({ err }, 'push flush failed'));
     }

@@ -617,6 +617,17 @@ TCP keepalive alır ve 15 saniye tek bayt geçmezse kesilir; 30 saniyede cevap g
 satırları `timeout` ile geri verilir, gönderim orada biter (kalan parçalar bir sonrakine kalır) ve
 Expo istemcisi yenilenir: yarıda kalan istek SDK'nın altı istek yuvasından birini tutmaya devam ederdi.
 
+Expo'nun "tamam" bileti sadece bildirimi aldığını söyler; Google'ın ya da Apple'ın onu alıp
+almadığı çeyrek saat sonra hazır olan makbuzda (receipt) yazar. EAS'te Firebase anahtarı yoksa ya da
+yanlışsa Android'e giden her push orada reddediliyor, pencere ise "gitti" diyordu; token'ı kayıtlı
+telefon kendi bildirimini göstermediği için kankalar hiçbir şey duymuyor, sebebini de kimse
+bilmiyordu. Artık "tamam" biletler bellekte tutulur (en fazla 5000, yeniden başlatınca unutulur) ve
+en çok beş dakikada bir, çeyrek saati dolanların makbuzu sorulur. Reddedilen push gitmemiş sayılır ve
+hatasıyla kapanır; `DeviceNotRegistered` (uygulama silinmiş) o push'un gittiği token'ı bırakır,
+telefon o arada yenisini kaydettiyse ona dokunmaz. Anahtar hatasında (`InvalidCredentials`,
+`MismatchSenderId`) token'lar kalır, pencere ne yapılacağını saatte bir söyler. Bir gün içinde
+makbuzu gelmeyen bilet unutulur.
+
 Hesapta push token için tek yer var ve o yer token'ı en son gönderen telefonundur. Çıkıştaki
 `DELETE /me/push-token` eskiden orada ne varsa silerdi: yeni telefona geçen kanka eskisini
 vermeden önce oradan çıkış yapınca yeni telefonu susardı, ne laf ne davet ne itiraz uyarısı
