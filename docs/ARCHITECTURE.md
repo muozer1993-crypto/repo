@@ -176,7 +176,10 @@ Sunucu istemcinin gönderdiği saate, tek bir istisna dışında, güvenmez:
   sonraki ilk tur bekleyenler sayılmış haliyle gönderir, hak satırları da ikincisine izin vermez.
   Telefonu 20 dakikadan geç gelen yine hatırlatma alabilir.
 * Sunucu çelınc bittikten sonra odak dakikası almaz. Odak ekranı seansı kalan süreye sığdırır,
-  molalarla uzayan seansı da bitişe 30 saniye kala kapatıp tam dakikalarını gönderir.
+  molalarla uzayan seansı da bitişe 30 saniye kala kapatıp tam dakikalarını gönderir. Bitişi
+  sunucunun saatiyle sayar: sunucunun saati telefonunkinden ileriyse seans o kadar erken biter.
+  Saati geri olan sunucu seansı uzatmaz, çünkü seansın günü telefonun saatinden yazılır: son
+  gece yarısını geçen seans çelıncta olmayan bir güne düşerdi.
 * Geçmiş güne giriş penceresi (manuel 2 gün, adım 7 gün) sunucunun "şimdi"sine göredir.
 
 Sunucudaki tek "şimdi" kaynağı `app.now()`'dur. Testler oraya kontrollü bir saat enjekte eder,

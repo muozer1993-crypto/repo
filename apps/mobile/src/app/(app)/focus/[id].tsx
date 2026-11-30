@@ -41,6 +41,7 @@ import { errorText } from '@/utils/errors';
 import { formatClock, formatMinutes } from '@/utils/format';
 import { uuidV4 } from '@/utils/ids';
 import { runningUnseen } from '@/utils/joinWindow';
+import { useClockSkew } from '@/utils/serverClock';
 
 const KEEP_AWAKE_TAG = 'koydum-focus';
 /**
@@ -67,7 +68,13 @@ export default function FocusScreen() {
   const type = detail ? getChallengeType(detail.challenge.typeKey) : undefined;
   // an end that cannot be read caps nothing, rather than every session at NaN
   const parsedEnd = detail ? Date.parse(detail.challenge.endsAt) : NaN;
-  const endsAtMs = Number.isNaN(parsedEnd) ? Infinity : parsedEnd;
+  // The server ends the çelınc on its own clock (it refuses a focus entry from
+  // `endsAt` on), so a server ahead of this phone ends it that much sooner on
+  // the phone's clock. Never later: the session is dated by the phone's day,
+  // and an end pushed past the phone's midnight would post a day the çelınc
+  // does not have.
+  const skew = useClockSkew() ?? 0;
+  const endsAtMs = Number.isNaN(parsedEnd) ? Infinity : parsedEnd - Math.max(0, skew);
   const addEntry = useAddEntry(id);
 
   const [restored, setRestored] = useState(false);

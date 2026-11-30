@@ -7340,6 +7340,67 @@ describe('effort that would not count', () => {
     expect(findWith(tree, 'title', 'Başlat', 'onPress').props.disabled).toBe(true);
   });
 
+  describe("by a server whose clock is off from the phone's", () => {
+    const { forgetServerTime, noteServerTime } = require('@/utils/serverClock') as typeof import('@/utils/serverClock');
+
+    /** As if /health had just answered with the server `skewMs` ahead of this phone (behind when negative). */
+    function serverAhead(skewMs: number): void {
+      const now = Date.now();
+      act(() => {
+        noteServerTime(new Date(now + skewMs).toISOString(), now, now);
+      });
+    }
+
+    // the reading lives in a module every screen in this file shares
+    afterEach(() => {
+      act(() => forgetServerTime());
+    });
+
+    it("fits a focus session into the time the çelınc has left on the server's clock", async () => {
+      // the owner's PC a minute fast: under three minutes, no card says so
+      serverAhead(60_000);
+      searchParams.id = 'c-1';
+      api.challenge = jest.fn(async () => focusEndingIn(20 * 60_000 + 45_000));
+      const FocusScreen = require('@/app/(app)/focus/[id]').default;
+      const tree = renderScreen(<FocusScreen />);
+      await settle();
+
+      expect(rendered(tree)).toMatch(/en fazla\s+19dk\s+sayılır/);
+      pickPreset(tree, 45);
+      press(tree, 'Başlat');
+      // 20 minutes ended seconds after the server's end, and the server refused every one
+      expect(rendered(tree)).toMatch(/Hedef\s+19dk/);
+    });
+
+    it('does not start a focus session the server has no whole minute left for', async () => {
+      serverAhead(60_000);
+      searchParams.id = 'c-1';
+      api.challenge = jest.fn(async () => focusEndingIn(2 * 60_000));
+      const FocusScreen = require('@/app/(app)/focus/[id]').default;
+      const tree = renderScreen(<FocusScreen />);
+      await settle();
+
+      expect(rendered(tree)).toContain('Çelıncın bitmesine bir dakika bile yok, seans skora yazılmaz.');
+      expect(findWith(tree, 'title', 'Başlat', 'onPress').props.disabled).toBe(true);
+    });
+
+    it('does not stretch a focus session for a server behind the phone', async () => {
+      // the session is dated by the phone's day: past the phone's midnight on the
+      // last night it would post a day the çelınc does not have
+      serverAhead(-60_000);
+      searchParams.id = 'c-1';
+      api.challenge = jest.fn(async () => focusEndingIn(20 * 60_000 + 45_000));
+      const FocusScreen = require('@/app/(app)/focus/[id]').default;
+      const tree = renderScreen(<FocusScreen />);
+      await settle();
+
+      expect(rendered(tree)).toMatch(/en fazla\s+20dk\s+sayılır/);
+      pickPreset(tree, 45);
+      press(tree, 'Başlat');
+      expect(rendered(tree)).toMatch(/Hedef\s+20dk/);
+    });
+  });
+
   /** Today's finished sessions, in the zone the screen falls back to (ME.timezone is unusable). */
   function focusedToday(...minutes: number[]): Entry[] {
     const day = todayKey('Europe/Istanbul');
