@@ -11,6 +11,7 @@ import {
   getChallengeRow,
   invitableFor,
   participantTimezone,
+  readableZone,
   runSchedulerOnce,
   scoringBar,
   scoringWindow,
@@ -4412,6 +4413,42 @@ describe('what one read works out', () => {
     for (const friend of [can, cem]) expect((await accept(friend, challengeId)).statusCode).toBe(200);
     expect(zoneWork()).toBe(before);
     for (const reader of [ali, leyla, can, cem]) await expectAsAlone(h, reader, challengeId);
+  });
+
+  it('checks a zone once in any letter case, and keeps only the 256 zones used last', () => {
+    /** How many zones `fn` has Intl check: `isValidTimeZone` builds a formatter for each. */
+    const checks = (fn: () => void): number => {
+      const formatters = vi.spyOn(Intl, 'DateTimeFormat');
+      try {
+        fn();
+        return formatters.mock.calls.length;
+      } finally {
+        formatters.mockRestore();
+      }
+    };
+    /** The `n`th way of writing `zone`: bit k of `n` uppercases its k-th letter. */
+    const spelling = (zone: string, n: number): string => {
+      let k = 0;
+      return zone.replace(/[a-z]/gi, (c) => ((n >> k++) & 1 ? c.toUpperCase() : c.toLowerCase()));
+    };
+    const NY = 'America/New_York';
+    expect(readableZone(NY)).toBe(NY);
+    // `PATCH /me` stores a zone as it is sent, and Intl reads it in any letter
+    // case: every new spelling used to be checked, and kept for good
+    const spellings = Array.from({ length: 1000 }, (_, n) => spelling(NY, n));
+    expect(new Set(spellings).size).toBe(1000);
+    expect(checks(() => spellings.forEach((tz) => expect(readableZone(tz)).toBe(tz)))).toBe(0);
+    // but a Kelvin sign is no "k" to Intl, whatever toLowerCase() makes of it
+    expect(readableZone('America/New_Yor\u212A')).toBe(DEFAULT_TIMEZONE);
+
+    // offset zones alone have thousands of spellings: once 256 other zones
+    // have been used since, the one used before them is checked again
+    const others = Intl.supportedValuesOf('timeZone').filter((tz) => tz !== NY).slice(0, 256);
+    expect(others).toHaveLength(256);
+    for (const tz of others.slice(0, 255)) readableZone(tz);
+    expect(checks(() => expect(readableZone(NY)).toBe(NY))).toBe(0);
+    for (const tz of others) readableZone(tz);
+    expect(checks(() => expect(readableZone(NY)).toBe(NY))).toBe(1);
   });
 });
 

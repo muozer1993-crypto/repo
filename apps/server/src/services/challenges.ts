@@ -214,15 +214,32 @@ const DAY_MS = 86_400_000;
 /**
  * Zones `isValidTimeZone` already passed. It builds an Intl formatter per
  * call, and the home list asked it again for every player of every card. Only
- * zones Intl takes are kept, as shared's formatters are: the ones stored on rows.
+ * zones Intl takes are kept, by the name with its ASCII letters lowercased:
+ * Intl reads a zone in any letter case, and `PATCH /me` stores whatever
+ * spelling it is sent, so keyed as written every new one ("eUrOpE/iStAnBuL",
+ * of which a long name has billions) stayed here for good. Not `toLowerCase()`:
+ * it makes a Kelvin sign (U+212A) a "k", so a "New_York" written with one,
+ * which Intl refuses, would pass for New York once that was checked, and the
+ * home list would answer 500. Offset zones still have thousands of spellings
+ * ("+05:30", "+0530", "+05"), so past `READABLE_ZONES_MAX` the least recently
+ * used one goes: a Set iterates in insertion order, and a hit moves to the end.
  */
+const READABLE_ZONES_MAX = 256;
 const readableZones = new Set<string>();
 
 /** the zone `challengeWindow` falls back to for one it cannot read */
-function readableZone(tz: string): string {
-  if (readableZones.has(tz)) return tz;
+export function readableZone(tz: string): string {
+  const key = tz.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  if (readableZones.delete(key)) {
+    readableZones.add(key);
+    return tz;
+  }
   if (!isValidTimeZone(tz)) return DEFAULT_TIMEZONE;
-  readableZones.add(tz);
+  if (readableZones.size >= READABLE_ZONES_MAX) {
+    const oldest = readableZones.values().next().value;
+    if (oldest !== undefined) readableZones.delete(oldest);
+  }
+  readableZones.add(key);
   return tz;
 }
 
