@@ -1664,9 +1664,10 @@ der, uygulama da yalnızca mesajı gösterir. Yalnızca yeni yazılan denetlenir
 dokunulmaz, `PATCH /me` aynı adı geri gönderene de takılmaz (yoksa eski adlı biri başka bir ayarını
 kaydedemezdi), rövanş da eski başlığı ve cezayı olduğu gibi kopyalar. Kullanıcı adında boşluk
 olmaz (`foldUsername` atar); "Seni Öldürürüm" yazan `senioldururum` olarak kaydoluyordu, çünkü
-kalıplar kelime sınırı arıyordu. Artık aileye sövgü ve tehdit bitişik yazılınca da yakalanır
-("ananısikeyim", "senioldururum"); hakaret kökü yine kelimenin içinde aranmaz, `cananisik` ile
-`mehmettopal` geçer.
+kalıplar kelime sınırı arıyordu. Artık bir aile ferdine cinsel küfür ("ananısikeyim",
+"babanısikeyim") ve "seni öldürürüm" türü tehdit (seni, sizi, onu, onları + öldür, gebert,
+bıçakla: "senioldururum") bitişik yazılınca da yakalanır. Kalıplar yine kelimenin başına bakar,
+ortasına bakmaz: `cananisik` ile `mehmettopal` geçer.
 
 Adlar için filtrenin bir istisnası var (`containsBannedName`, `assertCleanName`): engellilik ve
 etnik köklü kalıplar kelimenin başına bakar, bu yüzden "Mehmet Topal", "Ayşe Kıroğlu", Zencir,
