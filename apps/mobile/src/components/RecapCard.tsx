@@ -24,10 +24,31 @@ export interface RecapCardProps {
 export function RecapCard({ title, recap, timeLabel, unread, onPress }: RecapCardProps) {
   const level = useLevel();
   const polite = level === 1;
+  const week = formatWeekRange(recap.weekStart, recap.weekEnd);
+  const winLabel = polite ? 'Galibiyet' : 'Koydun';
+  const lossLabel = polite ? 'Yenilgi' : 'Yedin';
+  // Unread is a colour and a bold title here, which a screen reader does not
+  // say. The label says it, and as it replaces the texts the reader would
+  // gather, it carries the whole card.
+  const spoken = [
+    unread ? 'Okunmamış' : null,
+    title,
+    week,
+    timeLabel,
+    `${winLabel}: ${recap.wins}`,
+    `${lossLabel}: ${recap.losses}`,
+    recap.ties > 0 ? `Berabere: ${recap.ties}` : null,
+    recap.steps > 0 ? `Adım: ${formatNumber(recap.steps)}` : null,
+    ...recap.highlights,
+    recap.active > 0 ? `${recap.active} çelınc hâlâ sürüyor` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   return (
     <Card
       onPress={onPress}
+      accessibilityLabel={spoken}
       padded={false}
       edgeColor={unread ? Colors.yellow : undefined}
       style={unread ? styles.cardUnread : styles.cardRead}>
@@ -41,7 +62,7 @@ export function RecapCard({ title, recap, timeLabel, unread, onPress }: RecapCar
               {title}
             </Text>
             <Text variant="micro" faint>
-              {formatWeekRange(recap.weekStart, recap.weekEnd)}
+              {week}
             </Text>
           </View>
           <Text variant="micro" faint>
@@ -52,14 +73,14 @@ export function RecapCard({ title, recap, timeLabel, unread, onPress }: RecapCar
         <View style={styles.tiles}>
           <Stat
             compact
-            label={polite ? 'Galibiyet' : 'Koydun'}
+            label={winLabel}
             value={recap.wins}
             emoji={polite ? '🏆' : '🍆'}
             color={Colors.success}
           />
           <Stat
             compact
-            label={polite ? 'Yenilgi' : 'Yedin'}
+            label={lossLabel}
             value={recap.losses}
             emoji="😵"
             color={Colors.danger}

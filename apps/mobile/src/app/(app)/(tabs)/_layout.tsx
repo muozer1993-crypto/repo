@@ -50,6 +50,12 @@ export default function TabsLayout() {
         tabBarItemStyle: styles.item,
         tabBarLabelStyle: styles.label,
         tabBarLabel: LABELS[route.name] ?? route.name,
+        // What a screen reader says for the tab, set for every tab: left out,
+        // iOS gets "Gelen, tab, 3 of 4", English and without the badge's count.
+        tabBarAccessibilityLabel:
+          route.name === 'inbox' && unreadCount > 0
+            ? `${LABELS.inbox}, ${unreadCount} okunmamış bildirim`
+            : (LABELS[route.name] ?? route.name),
         tabBarIcon: ({ focused }) => (
           <View style={styles.iconWrap}>
             <Text style={[styles.icon, !focused && styles.iconDim]}>{icons[route.name] ?? '•'}</Text>

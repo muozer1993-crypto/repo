@@ -957,7 +957,7 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             later). "Geç" before the last slide jumps to it; "Geç" / "BAŞLAYALIM" there → setOnboarding(false)
                             + home, whatever was answered. Leaving any other way (Android back) also clears the flag (unmount).
                             Each slide scrolls on its own (a short phone or a large font still reaches the two buttons)
-(app)/(tabs)/_layout.tsx    Tabs: index "Çelınclar", friends "Kankalar", inbox "Gelen" (badge = unread; the screen's heading is "Gelen Kutusu"), profile "Ben"
+(app)/(tabs)/_layout.tsx    Tabs: index "Çelınclar", friends "Kankalar", inbox "Gelen" (badge = unread, and screen readers hear it: "Gelen, 3 okunmamış bildirim"; every tab names itself, or iOS said "Gelen, tab, 3 of 4"; the screen's heading is "Gelen Kutusu"), profile "Ben"
 (app)/(tabs)/index.tsx      header: today's steps + sync button + level chip; sections: Davetler (accept/decline inline;
                             "Reddet" asks first, and says so when the no would cancel the çelınc; the title on up to two
                             lines (one cut a 30-letter title on a 360 dp phone); each card says who invited
@@ -1004,7 +1004,8 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             `/challenge/[id]?invite=<their id>`; else the screen's own "Aç bir çelınc" line
 (app)/(tabs)/inbox.tsx      inbox list grouped by day; taunt items rendered as TauntBubble (big, red, shame) under the sender's name and
                             avatar (`data.fromUserId`, else the winner); tap → challenge or friends (a `friend_accepted` with a
-                            `challengeId` → that çelınc with `?invite=` the new kanka); "Hepsini okundu yap";
+                            `challengeId` → that çelınc with `?invite=` the new kanka); "Hepsini okundu yap"; an unread row or recap
+                            says "Okunmamış" first to screen readers (its colour, bold title and dot say nothing to them);
                             pages of 30 (useInfiniteQuery on qk.inbox): reaching the end, or "Daha eskileri göster", loads the next
                             older page with `before` = the last row's createdAt + 1 ms (rows sharing that millisecond come again and
                             are shown once); a failed older page keeps the list, says "Eskiler gelmedi" and only the button retries

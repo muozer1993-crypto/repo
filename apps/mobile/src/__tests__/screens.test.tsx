@@ -8966,6 +8966,61 @@ describe('a tap on a Gelen row', () => {
     expect(router.navigate).toHaveBeenCalledWith('/challenge/c-1');
     expect(router.push).not.toHaveBeenCalled();
   });
+
+  it('says "Okunmamış" first to a screen reader on an unread row and recap, and only there', async () => {
+    const at = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    const readAt = new Date().toISOString();
+    const started = {
+      type: 'challenge_started',
+      title: '🚀 Çelınc başladı',
+      body: 'Adım savaşı başladı. Hadi bakalım.',
+      data: { challengeId: 'c-1' },
+      createdAt: at,
+    };
+    const recap = {
+      type: 'recap',
+      title: '📊 Haftanın hesabı',
+      body: 'Bu hafta 2 kere koydun, 1 kere yedin.',
+      data: {
+        weekKey: '2026-01-11',
+        weekStart: '2026-01-05',
+        weekEnd: '2026-01-11',
+        wins: 2,
+        losses: 1,
+        ties: 0,
+        steps: 22200,
+        active: 1,
+        highlights: ['👑 Haftanın kralı sensin.'],
+      },
+      createdAt: at,
+    };
+    // the same two notifications twice, once still unread
+    api.inbox = jest.fn(async () => [
+      { ...started, id: 'n-1', readAt: null },
+      { ...started, id: 'n-2', readAt },
+      { ...recap, id: 'r-1', readAt: null },
+      { ...recap, id: 'r-2', readAt },
+    ]);
+    const InboxScreen = require('@/app/(app)/(tabs)/inbox').default;
+    const tree = renderScreen(<InboxScreen />);
+    await settle();
+
+    // a label replaces what the reader would gather from the row, so it is all it says
+    const [row, readRow, recapRow, readRecap] = tree.root
+      .findAll(
+        (node) =>
+          typeof node.type === 'string' &&
+          node.props.accessibilityRole === 'button' &&
+          typeof node.props.accessibilityLabel === 'string'
+      )
+      .map((node) => node.props.accessibilityLabel as string);
+    expect(row).toMatch(/^Okunmamış, 🚀 Çelınc başladı, .+, Adım savaşı başladı\. Hadi bakalım\.$/);
+    expect(readRow).toBe(row!.replace('Okunmamış, ', ''));
+    expect(recapRow).toMatch(
+      /^Okunmamış, 📊 Haftanın hesabı, 5 – 11 Ocak, .+, Koydun: 2, Yedin: 1, Adım: 22\.200, 👑 Haftanın kralı sensin\., 1 çelınc hâlâ sürüyor$/
+    );
+    expect(readRecap).toBe(recapRow!.replace('Okunmamış, ', ''));
+  });
 });
 
 describe('an inbox longer than one page', () => {

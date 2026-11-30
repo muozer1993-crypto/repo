@@ -29,6 +29,11 @@ export interface CardProps {
    * anyway, so a card that resizes pays the whole cost for nothing.
    */
   flat?: boolean;
+  /**
+   * What a screen reader says for a pressable card. It replaces the texts the
+   * reader would gather from the children, so it has to carry them all.
+   */
+  accessibilityLabel?: string;
 }
 
 export function Card({
@@ -40,6 +45,7 @@ export function Card({
   glow,
   clip = true,
   flat,
+  accessibilityLabel,
 }: CardProps) {
   const inner = (
     <View
@@ -59,6 +65,7 @@ export function Card({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       style={({ pressed }) => (pressed ? styles.pressed : undefined)}>
       {inner}

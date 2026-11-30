@@ -438,6 +438,8 @@ function InboxRow({
   return (
     <Card
       onPress={() => onPress(item)}
+      // unread is a colour, a bold title and a dot here, none of which a screen reader says
+      accessibilityLabel={[unread ? 'Okunmamış' : null, item.title, time, item.body].filter(Boolean).join(', ')}
       padded={false}
       edgeColor={unread ? accent : undefined}
       style={unread ? styles.cardUnread : styles.cardRead}>
