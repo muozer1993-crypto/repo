@@ -148,7 +148,8 @@ function checkinIdentifier(challengeId: string, dayKey: string): string {
 /**
  * Today's slots the reader checked in for on this phone. A refresh that read
  * the list just before the check-in landed would put the slot right back.
- * Keyed by the identifier, so yesterday's entries never match again.
+ * Keyed by the identifier, so yesterday's entries never match again, until a
+ * logout (`clearReminders`) forgets them with the alarms.
  */
 const checkedInHere = new Set<string>();
 
@@ -196,7 +197,14 @@ export function refreshReminders(
  * check-in alarms to be scheduled right after, with nothing left to clear them.
  */
 export function clearReminders(): Promise<void> {
-  const run = refreshQueue.then(cancelAllReminders);
+  const run = refreshQueue.then(() => {
+    // The slots the leaving account checked in for here: a çelınc two
+    // accounts on this phone share has the same slots for both, and the next
+    // one's poke for today was never set. Cleared in the queue, so a "Geldim"
+    // that answers while a refresh ahead of this still runs is forgotten too.
+    checkedInHere.clear();
+    return cancelAllReminders();
+  });
   refreshQueue = run.catch(() => undefined);
   return run;
 }

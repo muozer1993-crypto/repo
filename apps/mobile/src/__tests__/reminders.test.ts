@@ -352,6 +352,37 @@ describe('which days get a check-in poke', () => {
     expect(mockScheduled.map((item) => item.identifier)).not.toContain('koydum-checkin-c9-2026-10-05');
     expect(mockScheduled.map((item) => item.identifier)).toContain('koydum-checkin-c9-2026-10-06');
   });
+
+  // a fresh çelınc id in each: the slots taken back live in the module, and 'c9' is among them
+  it("does not let one account's check-in take back the next account's poke after a logout", async () => {
+    const client = listOf(checkinSummary({ id: 'c42', endsAt: new Date(NOW.getTime() + 2 * DAY_MS) }));
+    await refreshReminders(client, 2, TZ);
+    // Veli's phone is dead: he signs in on Ali's, taps "Geldim" in their shared çelınc and signs out
+    await skipTodayCheckinReminder('c42', TZ);
+    await clearReminders();
+    expect(mockScheduled).toEqual([]);
+
+    // Ali back on his phone, the same çelınc, nothing checked in today
+    await refreshReminders(client, 2, TZ);
+    expect(mockScheduled.map((item) => item.identifier)).toContain('koydum-checkin-c42-2026-10-05');
+  });
+
+  it("forgets a check-in that answers while a refresh ahead of the logout's clear still runs", async () => {
+    const summary = checkinSummary({ id: 'c43', endsAt: new Date(NOW.getTime() + 2 * DAY_MS) });
+    let release!: (value: ChallengeSummary[]) => void;
+    const slow = { challenges: jest.fn(() => new Promise<ChallengeSummary[]>((resolve) => (release = resolve))) };
+    const inFlight = refreshReminders(slow, 2, TZ);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // "Çıkış yap", then the answer to a "Geldim" the leaving account tapped before it
+    const cleared = clearReminders();
+    const skipped = skipTodayCheckinReminder('c43', TZ);
+    release([summary]);
+    await Promise.all([inFlight, cleared, skipped]);
+
+    await refreshReminders(listOf(summary), 2, TZ);
+    expect(mockScheduled.map((item) => item.identifier)).toContain('koydum-checkin-c43-2026-10-05');
+  });
 });
 
 /** 23:59:59.999 tonight in Istanbul, where the app snaps an end. */

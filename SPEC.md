@@ -1331,7 +1331,8 @@ of the app (home's greeting, the inbox, the wizard, the recap) keeps `me.timezon
   yes in the evening to a çelınc that starts at 04:00 is often the last thing done on the phone, and 2.4 says no
   "başladı" before 07:00); Ayarlar right after the switch, the headless task (services/backgroundWork.ts) after the
   inbox with the stored `me`'s level and zone. A "Geldim" the server took calls `skipTodayCheckinReminder(id, tz)`:
-  today's slot is cancelled (behind any refresh in flight) and stays out of later refreshes while this app runs, since
+  today's slot is cancelled (behind any refresh in flight) and stays out of later refreshes while this app runs and
+  that account stays signed in (`clearReminders()` forgets it: two accounts sharing a çelınc share its slots), since
   a refresh may have read the list just before it landed. A parked one keeps the slot: it has not counted, and the poke
   brings the app, and with it the queue, to the front before the deadline. A drain that sent anything refreshes the
   reminders once more, so a parked check-in that lands takes its poke with it, and so does a pull-to-refresh's flush
