@@ -50,7 +50,7 @@ import {
   requestBatteryExemption,
   type BackgroundHealth,
 } from '@/services/deviceHealth';
-import { serverFromInviteLink } from '@/services/invite';
+import { parsePastedInvite, savePendingInvite } from '@/services/invite';
 import { pushTokenNeedsSending, registerForPush, type PushRegistration } from '@/services/notifications';
 import { deviceRemindersEnabled, refreshReminders, setDeviceRemindersEnabled } from '@/services/reminders';
 import {
@@ -384,7 +384,7 @@ function ServerSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
   };
 
   const connect = async () => {
-    const url = serverFromInviteLink(value) ?? normalizeServerUrl(value);
+    const { server: url, code } = parsePastedInvite(value);
     if (!url) {
       setError('Bunu adres olarak okuyamadım. Kankanın attığı bağlantıyı olduğu gibi yapıştır.');
       return;
@@ -414,6 +414,10 @@ function ServerSheet({ visible, onClose }: { visible: boolean; onClose: () => vo
     if (!ok) return;
     close();
     await logout();
+    // a pasted invite link's code, parked before the address changes (the
+    // logout leaves it alone): the login screen's banner finds it and the
+    // request goes out right after sign-up, as when the link is tapped
+    if (code) await savePendingInvite(code, url);
     // it answered /health a moment ago, so the login screen can start there
     await setServerUrl(url);
     router.replace('/(auth)/login');

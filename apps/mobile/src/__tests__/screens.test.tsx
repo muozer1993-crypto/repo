@@ -12,6 +12,7 @@ import { PULL_FLUSH_WAIT_MS } from '@/hooks/usePullRefresh';
 import { ApiClient, ApiError } from '@/lib/api';
 import { clearPendingInvite, readPendingInvite, savePendingInvite } from '@/services/invite';
 import type { ScreenTimeAvailability } from '@/services/screenTime';
+import type { MoveOutcome } from '@/services/serverMove';
 import { Colors, Spacing } from '@/theme';
 
 /**
@@ -111,6 +112,8 @@ const mockServer = { url: 'http://localhost:4000' };
 const mockSetServerUrl = jest.fn(async (url: string) => {
   mockServer.url = url;
 });
+/** what Ayarlar's server sheet runs on its way to another server (the store's own is in logout.test) */
+const mockLogout = jest.fn(async () => {});
 /** the reader's level, as useLevel answers it; 2 unless a test reads as somebody else */
 const mockLevel: { value: 1 | 2 | 3 } = { value: 2 };
 
@@ -123,6 +126,7 @@ jest.mock('@/store/auth', () => {
       token: mockSignedIn.value ? 'token' : null,
       serverUrl: mockServer.url,
       setServerUrl: mockSetServerUrl,
+      logout: mockLogout,
       refreshMe: mockRefreshMe,
       setSession: mockSetSession,
       setMe: mockSetMe,
@@ -143,6 +147,14 @@ jest.mock('@/store/auth', () => {
     deviceTimezone: () => 'Europe/Istanbul',
   };
 });
+
+/** What a pasted address turns out to be for this session (services/serverMove has its own test). */
+const mockMoveSession = jest.fn(async (_url: string): Promise<MoveOutcome> => 'unreachable');
+
+jest.mock('@/services/serverMove', () => ({
+  ...(jest.requireActual('@/services/serverMove') as typeof import('@/services/serverMove')),
+  moveSession: (url: string) => mockMoveSession(url),
+}));
 
 jest.mock('@/services/steps', () => ({
   getDailySteps: jest.fn(async () => []),
@@ -5883,6 +5895,107 @@ describe('settings password sheet', () => {
     const tree = openSheet();
     await settle();
     expect(walkWithNext(tree, ['Mevcut şifre', 'Yeni şifre', 'Yeni şifre (tekrar)'])).toEqual([true, true]);
+  });
+});
+
+describe('settings server sheet', () => {
+  const { Alert } = require('react-native') as typeof import('react-native');
+  /** what Kankalar → Paylaş sends, from a friend on another server */
+  const SHARED =
+    "KOYDUM'da kanka olalım 🍆 Bağlantıya dokun, uygulama açılsın: https://abc.trycloudflare.com/davet/K7M2QX\nAçılmazsa davet kodum: K7M2QX (@ali)";
+  /** the Sunucu row's line under the address */
+  const ROW_HINT = 'Adres değiştiyse dokun, yenisini yaz. Aynı sunucuysa çıkış yok.';
+  let alert: jest.SpyInstance | null = null;
+
+  /** Ayarlar with the server sheet open and `text` pasted into it. */
+  async function pasteIntoSheet(text: string): Promise<ReactTestRenderer> {
+    const SettingsScreen = require('@/app/(app)/settings').default;
+    const tree = renderScreen(<SettingsScreen />);
+    await settle();
+    const [row] = tree.root.findAll(
+      (node) =>
+        node.props.accessibilityRole === 'button' &&
+        typeof node.props.onPress === 'function' &&
+        node.findAll((child) => child.props.children === ROW_HINT).length > 0
+    );
+    act(() => {
+      row!.props.onPress();
+    });
+    typeInto(tree, 'Yeni adres ya da davet bağlantısı', text);
+    return tree;
+  }
+
+  /** "Bu başka bir sunucu" gets answered with the button reading `answer`. */
+  function answerWith(answer: 'Çıkış yap ve geç' | 'Vazgeç'): void {
+    alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      buttons?.find((button) => button.text === answer)?.onPress?.();
+    });
+  }
+
+  beforeEach(() => {
+    mockServer.url = 'http://192.168.1.20:4000';
+    mockMoveSession.mockClear();
+    mockLogout.mockClear();
+    mockSetServerUrl.mockClear();
+  });
+
+  afterEach(async () => {
+    alert?.mockRestore();
+    alert = null;
+    await clearPendingInvite();
+  });
+
+  it("keeps a pasted invite link's code for the other server, so the request goes out after sign-up there", async () => {
+    const { router } = require('expo-router') as { router: Record<string, jest.Mock> };
+    router.replace!.mockClear();
+    mockMoveSession.mockResolvedValue('different');
+    answerWith('Çıkış yap ve geç');
+    let parkedBeforeMove: unknown = null;
+    mockSetServerUrl.mockImplementationOnce(async (url: string) => {
+      parkedBeforeMove = await readPendingInvite();
+      mockServer.url = url;
+    });
+    const tree = await pasteIntoSheet(SHARED);
+    press(tree, 'Bağlan');
+    await settle();
+
+    expect(mockMoveSession).toHaveBeenCalledWith('https://abc.trycloudflare.com');
+    expect(mockLogout).toHaveBeenCalledTimes(1);
+    expect(mockSetServerUrl).toHaveBeenCalledWith('https://abc.trycloudflare.com');
+    expect(router.replace).toHaveBeenCalledWith('/(auth)/login');
+    expect(await readPendingInvite()).toMatchObject({ code: 'K7M2QX', server: 'https://abc.trycloudflare.com' });
+    // parked before the address changes, which is when login's banner reads it again
+    expect(parkedBeforeMove).toMatchObject({ code: 'K7M2QX' });
+  });
+
+  it('keeps nothing when the logout is called off, nor when it is this same server at a new address', async () => {
+    mockMoveSession.mockResolvedValue('different');
+    answerWith('Vazgeç');
+    const tree = await pasteIntoSheet(SHARED);
+    press(tree, 'Bağlan');
+    await settle();
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(mockSetServerUrl).not.toHaveBeenCalled();
+    expect(await readPendingInvite()).toBeNull();
+
+    // the session moves: whoever sent the link is most likely a kanka already
+    mockMoveSession.mockResolvedValue('moved');
+    press(tree, 'Bağlan');
+    await settle();
+    expect(rendered(tree)).toContain('Tamamdır, yeni adrese geçtik. Hesabın yerinde.');
+    expect(mockLogout).not.toHaveBeenCalled();
+    expect(await readPendingInvite()).toBeNull();
+  });
+
+  it('reads a bare address inside a message, as the login screen does', async () => {
+    mockMoveSession.mockResolvedValue('moved');
+    const tree = await pasteIntoSheet('Yeni adres: https://xyz.trycloudflare.com');
+    press(tree, 'Bağlan');
+    await settle();
+
+    expect(mockMoveSession).toHaveBeenCalledWith('https://xyz.trycloudflare.com');
+    expect(rendered(tree)).not.toContain('Bunu adres olarak okuyamadım.');
+    expect(rendered(tree)).toContain('Tamamdır, yeni adrese geçtik. Hesabın yerinde.');
   });
 });
 
