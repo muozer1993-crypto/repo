@@ -115,8 +115,8 @@ export function normalizeForBanned(text: string): string {
 const FAMILY_SUFFIX = '(?:i|in|ini|inin|a|e|la|le|dan|den|da|de|im|iz|izi|izin|iza|ize|lar|lari|larin|larini|lara)?';
 
 // Verb stems used to "complete" ambiguous family words (karın, ailen, soyun ...).
-// Not "şikayet" (complaint): "babanı şikayet ettim".
-const SEX_VERB = '(?:sik(?!ayet)|sok(?:ay|ar)|becer)';
+// Not "şikayet" (complaint): "babanı şikayet ettim"; not "becerikli" / "beceriksiz" (skilled / clumsy).
+const SEX_VERB = '(?:sik(?!ayet)|sok(?:ay|ar)|becer(?!ikli|iksiz))';
 
 // Relatives that are innocent alone ("babana selam söyle", "işin anasını ağlattık") and an
 // insult right before a sex verb; third-person forms count, a laf names the loser.

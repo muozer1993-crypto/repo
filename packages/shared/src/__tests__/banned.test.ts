@@ -125,14 +125,14 @@ describe('containsBanned', () => {
       'babanı sikeyim', 'BABANI SİKEYİM', 'b4b4nı s1keyim', 'ablanı sikeyim', 'kardeşini sikeyim', 'teyzeni sikeyim', 'halanı sikeyim',
       'yengeni sikeyim', 'anneanneni sikeyim', 'babaanneni sikeyim', 'ebeni sikeyim', 'babanı sokayım', 'ablanı becereyim',
       'anneciğini sikeyim', 'anneciğini', 'anneciğine', 'anasını sikeyim', "Veli'nin anasını sikeyim", "Veli'in anasını sikeyim",
-      'karısını sikeyim', 'bacısını sikeyim', 'annesini sikeyim', 'babasını siktim', 'kardeşini sıkeyim',
+      'karısını sikeyim', 'bacısını sikeyim', 'annesini sikeyim', 'babasını siktim', 'kardeşini sıkeyim', 'babanı beceririm',
       'karının amına koyayım', 'babanın amı', 'anasının amına koyayım', 'ablanın amını', 'kardeşinin amına',
     ]) {
       expect(containsBanned(text), text).toBe(true);
     }
   });
 
-  it('lets the same relatives through in everyday talk, şikayet and şık included', () => {
+  it('lets the same relatives through in everyday talk, şikayet, şık and becerikli included', () => {
     for (const text of [
       'babana selam söyle', 'babanı selamla', 'baban nasıl', 'kardeşin nerede', 'halan geldi', 'teyzenin evi', 'anneciğim',
       'işin anasını ağlattık', 'anasını satayım', 'işin anasını belleyen', 'annesini aradı', 'kardeşinin düğünü', 'Ebeni sobeledim',
@@ -141,6 +141,7 @@ describe('containsBanned', () => {
       'ablanın sıkıntısı var', 'babasının sıkıntısı', 'şikayet', 'şikâyetçi', 'babanı şikayet ettim', 'karını şikayet ettim',
       'aileni şikayet edeceğim', 'ablanı şikâyet ederim', 'şık', 'çok şık', 'kızın şık olmuş', 'ablan şık olmuş',
       'oğlun şık giyinmiş', 'kızını şık giydirmişsin', 'babanın şık arabası', 'kaşık', 'Aşık Veysel', 'Canan Işık',
+      'Ablanı beceriksiz sanırdım', 'Kardeşini becerikli bulurum', 'babasını beceriksiz buldu', 'KIZINI BECERİKLİ YETİŞTİRMİŞSİN',
     ]) {
       expect(containsBanned(text), text).toBe(false);
     }
@@ -222,6 +223,7 @@ describe('containsBannedName', () => {
       'sıkıntı', 'şikayetçi', 'Şık Şeyma',
       // a relative written together with anything but a sex verb
       'babanaselam', 'babanisikayetettim', 'anasinisatayim', 'anasinifi', 'ebenisobeledim', 'kardesinnerede', 'halanisokaktagordum',
+      'kardesinibecerikli', 'ablanbeceriksiz',
     ]) {
       expect(containsBannedName(name), name).toBe(false);
     }
@@ -269,7 +271,9 @@ describe('containsBannedTitle', () => {
   });
 
   it('takes a relative named without a curse', () => {
-    for (const title of ['Kaybeden anneannesini arar', 'Babaannenin evine kadar yürü', 'Kazanan babasına kahve ısmarlatır']) {
+    for (const title of [
+      'Kaybeden anneannesini arar', 'Babaannenin evine kadar yürü', 'Kazanan babasına kahve ısmarlatır', 'Kaybeden babaannesini becerikli bulsun',
+    ]) {
       expect(containsBannedTitle(title), title).toBe(false);
     }
   });
