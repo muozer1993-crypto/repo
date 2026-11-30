@@ -789,6 +789,30 @@ describe('a toast and a screen reader', () => {
     act(() => jest.advanceTimersByTime(4_700));
     expect(shows('Kopyalandı')).toBe(false);
   });
+
+  // A push that came in while the app is open: the phone shows it as a banner
+  // too and reads that out, so Ali's poke was heard twice, and the toast then
+  // sat over the back circle for a minute although the phone's list has it.
+  it('neither reads out nor holds a toast the phone also shows as a banner', async () => {
+    jest.useFakeTimers();
+    screenReaderOn.mockImplementation(() => Promise.resolve(true));
+    try {
+      render({
+        label: 'Dürt',
+        options: { title: 'Dürtüldün', body: 'Ali seni dürttü.', kind: 'info', onPress: () => {}, mirrorsBanner: true },
+      });
+      act(() => press('Dürt'));
+      await act(async () => {});
+      expect(announced).not.toHaveBeenCalled();
+
+      act(() => jest.advanceTimersByTime(4_000));
+      expect(shows('Dürtüldün')).toBe(true);
+      act(() => jest.advanceTimersByTime(500));
+      expect(shows('Dürtüldün')).toBe(false);
+    } finally {
+      screenReaderOn.mockImplementation(() => Promise.resolve(false));
+    }
+  });
 });
 
 describe('a sheet left open when its screen goes out of front', () => {

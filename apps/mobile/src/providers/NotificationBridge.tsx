@@ -270,6 +270,8 @@ export function NotificationBridge() {
         body,
         kind: payload.type === 'taunt' ? 'taunt' : 'info',
         onPress: () => go(route),
+        // the handler (services/notifications) has the phone show it as a banner too
+        mirrorsBanner: true,
       });
     });
     return () => {

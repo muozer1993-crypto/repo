@@ -6,6 +6,7 @@
  */
 import type { Me } from '@koydum/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AccessibilityInfo } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -368,5 +369,36 @@ describe('a notification that opens a tab', () => {
 
     tapPush({ type: 'badge' });
     expect(stack()).toEqual(['(tabs) /inbox']);
+  });
+});
+
+describe("a notification's toast and a screen reader", () => {
+  /** What VoiceOver or TalkBack was handed to read out (the RN jest preset's mock). */
+  const announced = AccessibilityInfo.announceForAccessibilityWithOptions as jest.Mock;
+
+  beforeEach(() => {
+    announced.mockClear();
+  });
+
+  // the handler has the phone show it as a banner as well, and that is read out
+  it('does not read out a second time a push that came in while the app is open', async () => {
+    renderBridge();
+    await settle();
+
+    act(() => {
+      mockListeners.received!('Dürtüldün', 'Ali seni dürttü.', { type: 'poke', challengeId: 'c-1' });
+    });
+    expect(announced).not.toHaveBeenCalled();
+  });
+
+  // without push no banner shows: the poll's toast is the only word of it
+  it("reads out the poll's toast", async () => {
+    mockDelivery.items = [
+      { id: 'n1', type: 'poke', title: 'Dürtüldün', body: 'Veli seni dürttü.', data: { challengeId: 'c-1' }, readAt: null, createdAt: '2026-10-18T10:00:00.000Z', pushed: false },
+    ];
+    renderBridge();
+    await settle();
+
+    expect(announced).toHaveBeenCalledWith('Dürtüldün. Veli seni dürttü.', { queue: true });
   });
 });

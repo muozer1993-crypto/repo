@@ -15,6 +15,13 @@ export interface ToastOptions {
   kind?: ToastKind;
   durationMs?: number;
   onPress?: () => void;
+  /**
+   * The phone shows the same notification as a banner: a push or a reminder
+   * that came in while the app is open. VoiceOver and TalkBack read that out
+   * and it stays in the phone's list, so the toast is neither read out again
+   * nor kept up longer for a screen reader.
+   */
+  mirrorsBanner?: boolean;
 }
 
 interface ToastState extends ToastOptions {
@@ -121,6 +128,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (timer.current) clearTimeout(timer.current);
       const duration = options.durationMs ?? 4200;
       timer.current = setTimeout(hide, duration);
+      // the phone reads its own banner out, and keeps the notification in its list
+      if (options.mirrorsBanner) return;
       // A screen reader does not notice a view that appears where its focus
       // is not: "Yazıldı" or "Sıraya alındı" after "Kaydet" went unheard.
       announce(options.body ? `${options.title}. ${options.body}` : options.title);
