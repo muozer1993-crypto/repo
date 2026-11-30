@@ -1,3 +1,5 @@
+import type { ParticipantView } from '@koydum/shared';
+import { getChallengeType } from '@koydum/shared';
 import { NavigationContext } from 'expo-router/react-navigation';
 import { useEffect, useState, type ReactElement } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -313,6 +315,73 @@ describe('Standings: a rival whose phone went quiet', () => {
 
   it('says nothing where the çelınc is not running (home card, results)', () => {
     expect(linesAt()).not.toMatch(/Telefon/);
+  });
+});
+
+describe('Standings to a screen reader', () => {
+  const NOW = Date.parse('2026-09-08T18:00:00Z');
+  const STEPS = getChallengeType('adim_yarisi');
+  const person = (id: string, name: string, rank: number, score: number, extra: Partial<ParticipantView> = {}) => ({
+    user: { id, username: id, displayName: name, avatarEmoji: '🔥', createdAt: '2026-09-01T00:00:00.000Z' },
+    status: 'accepted' as const,
+    score,
+    days: 2,
+    rank,
+    lastEntryAt: null,
+    isWinner: false,
+    ...extra,
+  });
+
+  /** A rival's row is one button, and its label is all a screen reader says of it. */
+  function rows(element: ReactElement): { label: unknown; hint: unknown }[] {
+    let tree: ReactTestRenderer;
+    act(() => {
+      tree = create(element);
+    });
+    return tree!.root
+      .findAll((node) => typeof node.type === 'string' && node.props.accessibilityRole === 'button')
+      .map((node) => ({ label: node.props.accessibilityLabel, hint: node.props.accessibilityHint }));
+  }
+
+  it("reads a rival's rank, score, clock and silent phone, not just whose profile it opens", () => {
+    // Veli leads on Tokyo time and his phone went quiet two days ago; Cem has not answered yet
+    const participants = [
+      person('veli', 'Veli', 1, 12430, { lastSyncAt: '2026-09-06T15:00:00Z', timezone: 'Asia/Tokyo' }),
+      person('me', 'Mustafa', 2, 4201, { lastSyncAt: '2026-09-08T17:00:00Z' }),
+      person('cem', 'Cem', 0, 0, { status: 'invited' }),
+    ];
+    expect(
+      rows(
+        <Standings
+          participants={participants}
+          type={STEPS}
+          meId="me"
+          onPressUser={() => {}}
+          freshness={{ now: NOW, level: 2 }}
+          zone="Europe/Istanbul"
+        />
+      )
+    ).toEqual([
+      {
+        label: '1., Veli, 12.430 adım, Tokyo saati, Telefonu 2 gündür ses vermiyor, sayı eski olabilir',
+        hint: 'Profilini açar',
+      },
+      // my own row opens nothing, so it is no button
+      { label: 'Cem, bekliyor', hint: 'Profilini açar' },
+    ]);
+  });
+
+  it('reads the final table by rank where it shows a medal', () => {
+    const participants = [
+      person('veli', 'Veli', 1, 12430, { isWinner: true }),
+      person('me', 'Mustafa', 2, 4201),
+      person('cem', 'Cem', 3, 900),
+    ];
+    expect(
+      rows(<Standings participants={participants} type={STEPS} meId="me" finished onPressUser={() => {}} />).map(
+        (row) => row.label
+      )
+    ).toEqual(['1., Veli, 12.430 adım', '3., Cem, 900 adım']);
   });
 });
 

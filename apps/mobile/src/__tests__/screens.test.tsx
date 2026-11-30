@@ -5185,12 +5185,20 @@ describe('a group rival who is not a friend', () => {
     const tree = renderScreen(<ResultsScreen />);
     await settle();
 
+    // a screen reader hears each rival's rank and final score, not only whose profile the row opens
+    const profileRows = tree.root.findAll(
+      (node) => node.props.accessibilityHint === 'Profilini açar' && typeof node.props.onPress === 'function'
+    );
+    expect(profileRows.map((node) => node.props.accessibilityLabel)).toEqual([
+      '1., Ali, 15.000 adım',
+      '3., Veli, 3.000 adım',
+    ]);
     act(() => {
-      findWith(tree, 'accessibilityLabel', 'Veli profili', 'onPress').props.onPress();
+      findWith(tree, 'accessibilityLabel', '3., Veli, 3.000 adım', 'onPress').props.onPress();
     });
     const { router } = require('expo-router') as { router: Record<string, jest.Mock> };
     expect(router.push).toHaveBeenCalledWith({ pathname: '/user/[id]', params: { id: VELI.id } });
-    expect(() => findWith(tree, 'accessibilityLabel', 'Mustafa profili', 'onPress')).toThrow();
+    expect(profileRows.some((node) => String(node.props.accessibilityLabel).includes('Mustafa'))).toBe(false);
   });
 
   it('names only the players the rematch really invited', async () => {

@@ -121,11 +121,32 @@ export function Standings({
             : null;
         const silent = silentHours !== null && silentHours >= SILENT_PHONE_HOURS;
         const away = zone && participant.timezone && participant.timezone !== zone ? participant.timezone : null;
+        const unranked = pending || participant.rank <= 0;
+        const scoreText = pending
+          ? 'bekliyor'
+          : type
+            ? scoreLabel(type, participant.score)
+            : formatNumber(participant.score);
+        const zoneText = away ? `${zoneCityTr(away)} saati` : null;
+        const silentText = silent && freshness ? silentPhoneLine(freshness.level, silentHours) : null;
+        // A rival's row is one button to a screen reader, and a label of its
+        // own replaces every text inside it: "Veli profili" alone never said
+        // who leads, by how much, who is still "bekliyor" or whose phone went
+        // quiet. So it says what the row shows; the medal reads as its rank.
+        const spoken = [
+          unranked ? null : `${participant.rank}.`,
+          participant.user.displayName,
+          scoreText,
+          zoneText,
+          silentText,
+        ]
+          .filter(Boolean)
+          .join(', ');
 
         const row = (
           <>
             <Text variant="tiny" style={styles.rank} muted={!leading}>
-              {pending || participant.rank <= 0
+              {unranked
                 ? '—'
                 : finished && participant.rank <= 3
                   ? MEDALS[participant.rank - 1]
@@ -148,23 +169,19 @@ export function Standings({
                   bold
                   color={leading ? Colors.yellow : Colors.text}
                   numberOfLines={1}>
-                  {pending
-                    ? 'bekliyor'
-                    : type
-                      ? scoreLabel(type, participant.score)
-                      : formatNumber(participant.score)}
+                  {scoreText}
                 </Text>
               </View>
               <ProgressBar value={pending ? 0 : fill} color={barColor} height={6} />
               {/* its own line: by the name, one line on a 360 dp phone cut it to "(Los Angel…" or hid it */}
-              {away ? (
+              {zoneText ? (
                 <Text variant="tiny" muted numberOfLines={1}>
-                  {`🕐 ${zoneCityTr(away)} saati`}
+                  {`🕐 ${zoneText}`}
                 </Text>
               ) : null}
-              {silent && freshness ? (
+              {silentText ? (
                 <Text variant="tiny" faint numberOfLines={1}>
-                  {silentPhoneLine(freshness.level, silentHours)}
+                  {silentText}
                 </Text>
               ) : null}
             </View>
@@ -176,7 +193,8 @@ export function Standings({
             <Pressable
               key={participant.user.id}
               accessibilityRole="button"
-              accessibilityLabel={`${participant.user.displayName} profili`}
+              accessibilityLabel={spoken}
+              accessibilityHint="Profilini açar"
               onPress={() => onPressUser(participant.user.id)}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
               {row}
