@@ -1278,6 +1278,9 @@ function CheckinAction({ id, detail, level, today, tz, dayKeys }: ActionProps) {
 
   const entry = detail.myEntries.find((e) => e.dayKey === today);
   const done = !!entry;
+  // Friends upheld an itiraz on it: the morning counts for nothing, and a
+  // second "Geldim" is refused all the same (409 already_checked_in).
+  const rejected = entry?.status === 'rejected';
   const deadline = detail.challenge.deadlineTime;
   // The end can come before today's deadline: in London an Istanbul
   // erken_yat's last evening ends at 20:59, and a 22:30 tap is refused.
@@ -1336,8 +1339,9 @@ function CheckinAction({ id, detail, level, today, tz, dayKeys }: ActionProps) {
   };
 
   const settled = done ? (entry && entry.value > 0 ? 'ok' : 'late') : null;
-  // once the parked one lands, the server's verdict replaces "sırada"
-  const shown = result === 'queued' && settled ? settled : (result ?? settled);
+  // once the parked one lands, the server's verdict replaces "sırada"; an
+  // itiraz upheld later in the day replaces even this mount's own "Geldin!"
+  const shown = rejected ? 'rejected' : result === 'queued' && settled ? settled : (result ?? settled);
 
   return (
     <View style={styles.actionBody}>
@@ -1352,7 +1356,7 @@ function CheckinAction({ id, detail, level, today, tz, dayKeys }: ActionProps) {
         </Text>
       ) : null}
       <Button
-        title={done ? 'Bugün geldin ✅' : 'Geldim'}
+        title={rejected ? 'İtirazla düştü' : done ? 'Bugün geldin ✅' : 'Geldim'}
         size="xl"
         fullWidth
         variant={done ? 'secondary' : 'primary'}
@@ -1360,7 +1364,11 @@ function CheckinAction({ id, detail, level, today, tz, dayKeys }: ActionProps) {
         disabled={done}
         onPress={() => void checkIn()}
       />
-      {shown === 'queued' ? (
+      {shown === 'rejected' ? (
+        <Text variant="small" color={Colors.danger}>
+          Kankalar bugünkü check-in’ine itiraz etti, gün sayılmıyor. Artık değiştirilemez.
+        </Text>
+      ) : shown === 'queued' ? (
         <Text variant="small" color={Colors.danger}>
           {CHECKIN_QUEUED}
         </Text>

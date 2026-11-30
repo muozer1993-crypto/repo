@@ -1266,7 +1266,9 @@ of the app (home's greeting, the inbox, the wizard, the recap) keeps `me.timezon
 - focus_minutes: "Odak seansı başlat" → focus/[id]; today's total.
 - checkin_deadline: big "GELDİM" button visible only today, and only when today is a day I am scored on (`myDays`;
   else "Herkes aynı sayıda check-in yapsın diye bugün sende sayılmıyor, ilk check-in günün yarın." / "…, son check-in
-  günün dündü."); shows deadline; after tap → success or late copy. A parked
+  günün dündü."); shows deadline; after tap → success or late copy; one friends threw out (`rejected`) reads
+  "İtirazla düştü" on the still-disabled button and "Kankalar bugünkü check-in’ine itiraz etti, gün sayılmıyor.
+  Artık değiştirilemez." under it, over this mount's own tap too. A parked
   one (no connection, server asleep) says "Check-in gitmedi, sırada" (toast, `danger`, "Bağlantı gelince
   kendiliğinden gider. Emin olmak için Geldim’e tekrar bas.": a toast shows two lines, which cut the card's copy
   before its advice) and, under the still-enabled

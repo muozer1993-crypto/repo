@@ -2759,6 +2759,65 @@ describe('a check-in', () => {
       jest.useRealTimers();
     }
   });
+
+  /** This morning's "Geldim", on time, at `status`. */
+  function checkedIn(status: Entry['status']): Entry {
+    return {
+      id: 'e-1', challengeId: 'c-1', userId: 'me-1', dayKey: todayKey('Europe/Istanbul'), value: 1, source: 'checkin',
+      note: null, proofUrl: null, status, createdAt: new Date().toISOString(),
+    };
+  }
+
+  // In a 1v1 one itiraz is a majority, and with no photo a morning check-in is
+  // thrown out that same evening; the card still said "Saatinde geldin, gün senin".
+  it('shows a check-in friends threw out as gone, not "Saatinde geldin"', async () => {
+    searchParams.id = 'c-1';
+    api.challenge = jest.fn(async () => ({ ...checkinDetail(), myEntries: [checkedIn('rejected')] }));
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+
+    const text = rendered(tree);
+    expect(text).toContain('İTİRAZLA DÜŞTÜ');
+    expect(text).toContain('Kankalar bugünkü check-in’ine itiraz etti, gün sayılmıyor. Artık değiştirilemez.');
+    expect(text).not.toContain('Saatinde geldin');
+    expect(text).not.toContain('Check-in tamam');
+    expect(text).not.toContain('BUGÜN GELDİN');
+    expect(text).toContain('Kayıt saati');
+    // a second "Geldim" would only be refused (409 already_checked_in)
+    expect(findWith(tree, 'title', 'İtirazla düştü', 'onPress').props.disabled).toBe(true);
+  });
+
+  it('drops its own "Saatinde geldin" once an itiraz throws the morning out with the screen open', async () => {
+    searchParams.id = 'c-1';
+    let myEntries: Entry[] = [];
+    api.challenge = jest.fn(async () => ({ ...checkinDetail(), myEntries }));
+    api.addEntry = jest.fn(async () => {
+      myEntries = [checkedIn('ok')];
+      return { entry: { value: 1, late: false }, standings: [] };
+    });
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+    await act(async () => {
+      await findWith(tree, 'title', 'Geldim', 'onPress').props.onPress();
+    });
+    await settle();
+    const ON_TIME = 'Saatinde geldin';
+    // in the toast and under the button
+    const shown = () => rendered(tree).split(ON_TIME).length - 1;
+    expect(shown()).toBe(2);
+
+    myEntries = [checkedIn('rejected')];
+    await act(async () => {
+      await clientOf(tree).invalidateQueries({ queryKey: ['challenge'] });
+    });
+    await settle();
+
+    // only the toast of the tap, which goes by itself
+    expect(shown()).toBe(1);
+    expect(rendered(tree)).toContain('gün sayılmıyor');
+  });
 });
 
 /**
