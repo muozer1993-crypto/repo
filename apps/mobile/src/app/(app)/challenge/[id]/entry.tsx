@@ -343,6 +343,8 @@ export default function EntryModalScreen() {
               setError(null);
             }}
             placeholder="0"
+            // its label is the "Değer" above, outside the Input: unnamed, a screen reader said "0"
+            accessibilityLabel={`Değer (${type.unitTr})`}
             keyboardType={Platform.OS === 'web' ? 'default' : 'decimal-pad'}
             inputMode="decimal"
             style={styles.valueInput}
@@ -481,6 +483,7 @@ export default function EntryModalScreen() {
           value={note}
           onChangeText={setNote}
           placeholder="Akşam koşusu, park turu..."
+          accessibilityLabel="Not (isteğe bağlı)"
           maxLength={LIMITS.NOTE_MAX}
           multiline
           hint={`${note.length}/${LIMITS.NOTE_MAX}`}

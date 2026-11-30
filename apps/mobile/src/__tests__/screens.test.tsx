@@ -2070,6 +2070,24 @@ describe('the entry modal', () => {
     expect(dayChip(tree, formatDayKey(addDays(today(), -LIMITS.STEPS_BACKFILL_DAYS - 1)))).toBeUndefined();
   });
 
+  it('names the value and note fields to a screen reader, whose labels are drawn over them', async () => {
+    searchParams.id = 'c-1';
+    const detail = challengeDetail();
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: { ...detail.challenge, typeKey: 'su_bardak', metricType: 'manual_count' as const, unit: 'bardak' },
+    }));
+    const EntryScreen = require('@/app/(app)/challenge/[id]/entry').default;
+    const tree = renderScreen(<EntryScreen />);
+    await settle();
+
+    // "0" was all it said of the field the screen is for
+    const value = findWith(tree, 'placeholder', '0', 'onChangeText').findByType(TextInput);
+    expect(value.props.accessibilityLabel).toBe('Değer (bardak)');
+    const note = findWith(tree, 'placeholder', 'Akşam koşusu, park turu...', 'onChangeText').findByType(TextInput);
+    expect(note.props.accessibilityLabel).toBe('Not (isteğe bağlı)');
+  });
+
   it('keeps a typed count to today and yesterday', async () => {
     searchParams.id = 'c-1';
     searchParams.day = addDays(today(), -2);
@@ -6550,6 +6568,15 @@ describe('settings password sheet', () => {
     const tree = openSheet();
     await settle();
     expect(walkWithNext(tree, ['Mevcut şifre', 'Yeni şifre', 'Yeni şifre (tekrar)'])).toEqual([true, true]);
+  });
+
+  it('names the three fields apart to a screen reader, though all three show "••••••"', async () => {
+    const tree = openSheet();
+    await settle();
+    const labels = ['Mevcut şifre', 'Yeni şifre', 'Yeni şifre (tekrar)'];
+    expect(labels.map((label) => fieldOf(tree, label).props.placeholder)).toEqual(['••••••', '••••••', '••••••']);
+    // where "İleri" lands, the field says which it is
+    expect(labels.map((label) => fieldOf(tree, label).props.accessibilityLabel)).toEqual(labels);
   });
 });
 

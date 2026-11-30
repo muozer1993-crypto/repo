@@ -80,6 +80,7 @@ export function ChooseServerCard({ onChosen }: { onChosen?: (code: string | null
       </Text>
       <Input
         placeholder="Davet bağlantısı ya da 192.168.1.20"
+        accessibilityLabel="Davet bağlantısı ya da sunucu adresi"
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"

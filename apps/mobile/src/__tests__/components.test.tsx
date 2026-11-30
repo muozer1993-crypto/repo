@@ -2,13 +2,14 @@ import type { ParticipantView } from '@koydum/shared';
 import { getChallengeType } from '@koydum/shared';
 import { NavigationContext } from 'expo-router/react-navigation';
 import { useEffect, useState, type ReactElement } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets, type EdgeInsets } from 'react-native-safe-area-context';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Button } from '@/components/Button';
 import { Chip } from '@/components/Chip';
 import { formatRemaining } from '@/components/Countdown';
+import { Input } from '@/components/Input';
 import { OfflineFrame } from '@/components/OfflineBanner';
 import { ProgressBar } from '@/components/ProgressBar';
 import { Screen } from '@/components/Screen';
@@ -149,6 +150,39 @@ describe('Button', () => {
     // the row is what the pill centres; uncapped it takes the label's whole width
     const row = tree!.root.find((node) => typeof node.type === 'string' && flat(node).flexDirection === 'row');
     expect(flat(row).maxWidth).toBe('100%');
+  });
+});
+
+describe('Input', () => {
+  /** What a screen reader says for the field itself: its name, then its hint. */
+  function spoken(element: ReactElement): { name: unknown; hint: unknown } {
+    let tree: ReactTestRenderer;
+    act(() => {
+      tree = create(element);
+    });
+    const field = tree!.root.findByType(TextInput);
+    return { name: field.props.accessibilityLabel, hint: field.props.accessibilityHint };
+  }
+
+  it('is named by its label, not its placeholder, and reads the line under it as its hint', () => {
+    const hint = 'Kankalar seni bu adla bulacak.';
+    expect(spoken(<Input label="Kullanıcı adı" placeholder="mustafa" hint={hint} />)).toEqual({
+      name: 'Kullanıcı adı',
+      hint,
+    });
+    // an error takes the hint's place, under the field and in what is said
+    const error = 'Şifre en az 6 karakter olmalı.';
+    expect(spoken(<Input label="Şifre" placeholder="••••••" hint={hint} error={error} />)).toEqual({
+      name: 'Şifre',
+      hint: error,
+    });
+  });
+
+  it('takes its name from the caller where the label is drawn outside it', () => {
+    expect(spoken(<Input placeholder="0" suffix="adım" accessibilityLabel="Değer (adım)" />)).toEqual({
+      name: 'Değer (adım)',
+      hint: undefined,
+    });
   });
 });
 

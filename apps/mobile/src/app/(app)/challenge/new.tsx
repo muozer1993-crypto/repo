@@ -566,6 +566,7 @@ export default function NewChallengeScreen() {
               {durationChoice === 'custom' ? (
                 <Input
                   placeholder="Örn. 21"
+                  accessibilityLabel="Kaç gün sürsün?"
                   value={customDays}
                   onChangeText={(value) => setCustomDays(value.replace(/[^0-9]/g, '').slice(0, 2))}
                   keyboardType="number-pad"
@@ -690,6 +691,7 @@ export default function NewChallengeScreen() {
               <>
                 <Input
                   placeholder="Kanka ara..."
+                  accessibilityLabel="Kanka ara"
                   value={search}
                   onChangeText={setSearch}
                   autoCapitalize="none"

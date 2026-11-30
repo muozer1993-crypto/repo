@@ -19,7 +19,19 @@ export interface InputProps extends TextInputProps {
 }
 
 export const Input = forwardRef<TextInput, InputProps>(function Input(
-  { label, error, hint, containerStyle, suffix, style, onFocus, onBlur, ...rest },
+  {
+    label,
+    error,
+    hint,
+    containerStyle,
+    suffix,
+    style,
+    onFocus,
+    onBlur,
+    accessibilityLabel,
+    accessibilityHint,
+    ...rest
+  },
   ref
 ) {
   const [focused, setFocused] = useState(false);
@@ -41,6 +53,12 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
           placeholderTextColor={Colors.textFaint}
           selectionColor={Colors.accent}
           {...rest}
+          // The label and the line under the field are Texts of their own, and
+          // a screen reader named the field by its placeholder ("mustafa",
+          // three alike "••••••" in "Şifreni değiştir"). A field with no label
+          // here gets a name from its caller.
+          accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityHint={accessibilityHint ?? (error || hint || undefined)}
           onFocus={(e) => {
             setFocused(true);
             onFocus?.(e);
