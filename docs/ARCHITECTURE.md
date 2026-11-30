@@ -485,8 +485,10 @@ diye reddedilmiş görünmez, yazılan satır döner. Günde tek satır tutan t�
 süresi, elle yazılan adım) kimliğin işini gün görür: günün satırı gönderilenin aynısıysa (kaynak, sayı,
 `clientTime`, fotoğraf, not) ve itirazla düşmediyse, tekrar bitişten sonra da, çelınc bittikten sonra da,
 gün yazılamayacak kadar eskidiğinde de reddedilmez, satır değişmeden döner. Yoksa son akşam basılıp
-cevabı kaybolan bir "Yaptım", sayıldığı halde kankaya "gönderilemedi" diye görünüyordu. Tekrarın
-getirdiği fotoğraf günün zaten taşıdığıdır, açık bir itiraza cevap sayılmaz.
+cevabı kaybolan bir "Yaptım", sayıldığı halde kankaya "gönderilemedi" diye görünüyordu. Böyle
+cevaplanan bir tekrarın getirdiği fotoğraf günün zaten taşıdığıdır, açık bir itirazı kapatmaz. Gün
+hâlâ yazılabilirken ise aynı gönderim her yazış gibi geçer: sunucu onu eski uygulamanın günü
+fotoğrafla yeniden göndermesinden ayırmaz, açık itirazı da kapatır.
 
 Odak günü kataloğun dediği gibi 360 dakikada kesilir (`maxPerDay`, itirazla düşen seanslar
 sayılmaz). Kalanı aşan seans reddedilmez, kalana kırpılarak yazılır: eski APK seansın tamamını
