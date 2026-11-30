@@ -259,6 +259,13 @@ export default function NewChallengeScreen() {
   const type = typeKey ? getChallengeType(typeKey) : undefined;
   const needsDeadline = type?.metricType === 'checkin_deadline';
   const canProof = photoApplies(type);
+  // under the photo switch, and said after its name by a screen reader
+  const proofHint = byLevel(
+    level,
+    'Açarsan her giriş için fotoğraf şart olur.',
+    'Açarsan fotoğrafsız giriş geçmez.',
+    'Açarsan fotoğrafsız giriş geçmez 🍆'
+  );
 
   const rawDays = durationChoice === 'custom' ? Number(customDays.replace(',', '.')) : durationChoice;
   const days = Number.isFinite(rawDays) ? rawDays : 0;
@@ -597,15 +604,13 @@ export default function NewChallengeScreen() {
                   Fotoğraf kanıtı zorunlu
                 </Text>
                 <Text variant="tiny" muted>
-                  {byLevel(
-                    level,
-                    'Açarsan her giriş için fotoğraf şart olur.',
-                    'Açarsan fotoğrafsız giriş geçmez.',
-                    'Açarsan fotoğrafsız giriş geçmez 🍆'
-                  )}
+                  {proofHint}
                 </Text>
               </View>
               <Switch
+                // a switch reads no text beside it: unnamed it was only "anahtar, kapalı"
+                accessibilityLabel="Fotoğraf kanıtı zorunlu"
+                accessibilityHint={proofHint}
                 value={proofRequired}
                 onValueChange={setProofRequired}
                 trackColor={{ false: Colors.surfaceHigh, true: Colors.accentDim }}

@@ -5979,6 +5979,31 @@ describe('the wizard\'s kanka filter', () => {
   });
 });
 
+describe('the wizard\'s photo-proof switch', () => {
+  it('has a name a screen reader says, as the Ayarlar switches do', async () => {
+    const NewChallengeScreen = require('@/app/(app)/challenge/new').default;
+    const tree = renderScreen(<NewChallengeScreen />);
+    await settle();
+    const [row] = tree.root.findAll(
+      (node) => typeof node.props.onSelect === 'function' && node.props.type?.key === 'kosu_km'
+    );
+    if (!row) throw new Error('kosu_km bulunamadı');
+    act(() => {
+      row.props.onSelect(row.props.type);
+    });
+    press(tree, 'İleri');
+
+    const proof = () => findWith(tree, 'accessibilityLabel', 'Fotoğraf kanıtı zorunlu', 'onValueChange');
+    // a run starts with the photo on; the line under the switch follows its name
+    expect(proof().props.value).toBe(true);
+    expect(proof().props.accessibilityHint).toBe('Açarsan fotoğrafsız giriş geçmez.');
+    act(() => {
+      proof().props.onValueChange(false);
+    });
+    expect(proof().props.value).toBe(false);
+  });
+});
+
 describe('login screen', () => {
   it('tells a friend who forgot the password whom to ask', async () => {
     const LoginScreen = require('@/app/(auth)/login').default;
