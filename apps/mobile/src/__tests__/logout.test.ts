@@ -16,6 +16,7 @@ import type { Me } from '@koydum/shared';
 import { ApiClient } from '@/lib/api';
 import { StorageKeys, getItem, getJson, removeItem, setItem, setJson } from '@/lib/storage';
 import { createSession, saveSession, tick } from '@/services/focus';
+import { enqueueEntry, flushQueue, readQueue, removeFromQueue } from '@/services/offlineQueue';
 import { flushPendingPushClear } from '@/services/pushClear';
 import { useAuth } from '@/store/auth';
 import { clockSkewMs, noteServerTime } from '@/utils/serverClock';
@@ -245,6 +246,94 @@ describe('a 401 from the server', () => {
     expect(useAuth.getState().token).toBeNull();
     expect(useAuth.getState().sessionEnded).toBe(true);
     expect(useAuth.getState().sessionEndReason).toBeNull();
+  });
+});
+
+describe('a profile read that answers after its session ended', () => {
+  const A = { id: 'user-A', username: 'ayse', displayName: 'Ayşe' } as Me;
+  const B = { id: 'user-B', username: 'veli', displayName: 'Veli' } as Me;
+  const settle = async () => {
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  /** GET /me with `token` waits for the returned call (a slow tunnel); every other request answers at once. */
+  function slowProfileFor(token: string, profile: Me, entryPosts: string[] = []): () => void {
+    let answer: (() => void) | null = null;
+    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      const auth = (init.headers as Record<string, string>).Authorization;
+      if (url.endsWith('/me') && init.method === 'GET' && auth === `Bearer ${token}`) {
+        return new Promise<Response>((resolve) => {
+          answer = () => resolve(new Response(JSON.stringify(profile), { status: 200 }));
+        });
+      }
+      if (url.endsWith('/entries')) {
+        entryPosts.push(auth);
+        return new Response(JSON.stringify({ entry: { id: 'e-1' }, standings: [] }), { status: 201 });
+      }
+      return new Response('{"ok":true}', { status: 200 });
+    }) as unknown as typeof fetch;
+    return () => answer?.();
+  }
+
+  beforeEach(async () => {
+    for (const item of await readQueue()) await removeFromQueue(item.id);
+    useAuth.setState({ token: 'tokA', me: A });
+    await setJson(StorageKeys.me, A);
+  });
+
+  it("does not put the old account back over the next one's session, nor send its parked entries", async () => {
+    // Ayşe parked an entry while the PC slept
+    await enqueueEntry('c-1', { dayKey: '2026-11-29', value: 3, source: 'manual', clientTime: 'x' }, 'k', undefined, 'Su', A.id);
+    const entryPosts: string[] = [];
+    const answer = slowProfileFor('tokA', A, entryPosts);
+    const read = useAuth.getState().refreshMe();
+    await settle();
+
+    // she signs out and Veli signs in, while her /me is still on its way
+    await useAuth.getState().logout();
+    await useAuth.getState().setSession('tokB', B);
+    answer();
+
+    expect(await read).toBeNull();
+    expect(useAuth.getState().me?.id).toBe(B.id);
+    expect((await getJson<Me>(StorageKeys.me))?.id).toBe(B.id);
+    // the queue's owner is the stored profile: Ayşe's entry waits for her
+    const flushed = await flushQueue(useAuth.getState().client());
+    expect(flushed.sent).toBe(0);
+    expect(entryPosts).toEqual([]);
+    expect((await readQueue()).map((item) => item.ownerId)).toEqual([A.id]);
+  });
+
+  it('leaves no profile behind on a phone signed out meanwhile', async () => {
+    const answer = slowProfileFor('tokA', A);
+    const read = useAuth.getState().refreshMe();
+    await settle();
+
+    await useAuth.getState().logout();
+    answer();
+
+    expect(await read).toBeNull();
+    expect(useAuth.getState().me).toBeNull();
+    expect(await getJson(StorageKeys.me)).toBeNull();
+    // a profile change's answer (PATCH /me) the same way
+    await useAuth.getState().setMe(A);
+    expect(useAuth.getState().me).toBeNull();
+    expect(await getJson(StorageKeys.me)).toBeNull();
+  });
+
+  it('still takes the answer across a renewal of the same session', async () => {
+    const renamed = { ...A, displayName: 'Ayşe K.' };
+    const answer = slowProfileFor('tokA', renamed);
+    const read = useAuth.getState().refreshMe();
+    await settle();
+
+    // the weekly renewal swaps the token while the read is out
+    useAuth.setState({ token: 'tokA-yeni' });
+    answer();
+
+    expect(await read).toEqual(renamed);
+    expect(useAuth.getState().me).toEqual(renamed);
+    expect(await getJson(StorageKeys.me)).toEqual(renamed);
   });
 });
 

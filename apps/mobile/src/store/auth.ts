@@ -145,6 +145,14 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   setMe: async (me) => {
+    const { token, me: current } = get();
+    // A /me or PATCH /me answer that lands after a logout, or after another
+    // account signed in, is not this session's profile: written back, it put
+    // the old account in the store and in storage, and the offline queue,
+    // which takes its owner from the stored copy, then sent that account's
+    // parked entries and photos with the next one's token. The id, not the
+    // token: the weekly renewal and a password change keep the person.
+    if (!token || (current && current.id !== me.id)) return;
     set({ me });
     await setJson(StorageKeys.me, me);
   },
@@ -244,6 +252,8 @@ export const useAuth = create<AuthState>((set, get) => ({
     try {
       const me = await get().client().me();
       await get().setMe(me);
+      // dropped by setMe: nobody may act on the profile of a session that ended
+      if (!stillSignedInAs(me.id)) return null;
       return me;
     } catch {
       // stale cache is better than an empty screen; a 401 already logged us out
