@@ -16,6 +16,9 @@ describe('dativeTr', () => {
     expect(dativeTr('Ayşegül ')).toBe("Ayşegül'e");
     // an initial that is a vowel is read as itself: "E'ye"
     expect(dativeTr('Ali E')).toBe("Ali E'ye");
+    // a Turkish final "e" is sounded: a silent-e guess for "Mike" must not take these
+    expect(dativeTr('Melike')).toBe("Melike'ye");
+    expect(dativeTr('Hatice')).toBe("Hatice'ye");
   });
 
   it('fronts the suffix after the soft "l" of Kemal and Hilal', () => {
@@ -23,6 +26,14 @@ describe('dativeTr', () => {
     expect(dativeTr('Mustafa Kemal')).toBe("Mustafa Kemal'e");
     expect(dativeTr('Celâl')).toBe("Celâl'e");
     expect(dativeTr('HİLAL')).toBe("HİLAL'e");
+    expect(dativeTr('Şevval')).toBe("Şevval'e");
+    expect(dativeTr('ŞEVVAL')).toBe("ŞEVVAL'e");
+    expect(dativeTr('Sevval')).toBe("Sevval'e");
+    expect(dativeTr('Zülal')).toBe("Zülal'e");
+    expect(dativeTr('Hayal')).toBe("Hayal'e");
+    expect(dativeTr('Visal')).toBe("Visal'e");
+    // only the last word counts
+    expect(dativeTr('Şevval Nur')).toBe("Şevval Nur'a");
     // a Turkish "l" stays back
     expect(dativeTr('Vural')).toBe("Vural'a");
   });

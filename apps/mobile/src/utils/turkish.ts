@@ -22,7 +22,11 @@ function isVowel(ch: string): boolean {
  * suffix whatever their last vowel, "Kemal'e", "Hilal'e" (as "hilale" does).
  * The spelling cannot tell, and these are the ones a friend is likely to have.
  */
-const SOFT_L_NAMES = new Set(['kemal', 'cemal', 'celal', 'bilal', 'hilal', 'nihal', 'ikbal', 'iclal']);
+const SOFT_L_NAMES = new Set([
+  'kemal', 'cemal', 'celal', 'bilal', 'hilal', 'nihal', 'ikbal', 'iclal',
+  // "sevval" is Şevval typed without Turkish letters
+  'şevval', 'sevval', 'zülal', 'hayal', 'visal',
+]);
 
 /**
  * A name in the dative, "kime?": Can'a, Gül'e, Ali'ye, Mustafa'ya.
