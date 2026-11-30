@@ -60,11 +60,12 @@ const CONFUSABLE_REGEX = new RegExp(`[${Object.keys(CONFUSABLE_FOLD).join('')}]`
 const EMOJI_GLUE_REGEX = new RegExp('[\\u200D\\uFE00-\\uFE0F]', 'g');
 
 /**
- * Tag characters and variation selectors 17-256 (U+E0000-E01EF), the musical and
- * shorthand format controls: invisible, noise for matching. Dropped only here, not by
+ * Every default-ignorable character beyond the BMP: plane 14's whole block (U+E0000-E0FFF:
+ * tag characters, variation selectors 17-256 and the unassigned rest) and the musical and
+ * shorthand format controls. Invisible, noise for matching. Dropped only here, not by
  * `stripInvisible`: the tags are part of a subdivision flag (🏴 + tags is Scotland's).
  */
-const ASTRAL_FORMAT_REGEX = /\uDB40[\uDC00-\uDDEF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]/g;
+const ASTRAL_FORMAT_REGEX = /[\uDB40-\uDB43][\uDC00-\uDFFF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]/g;
 
 /** One non-ASCII character; an astral one as its surrogate pair. */
 const NON_ASCII_CHAR_REGEX = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\x00-\x7F]/g;

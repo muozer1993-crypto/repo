@@ -40,6 +40,8 @@ describe('normalizeForBanned', () => {
     expect(normalizeForBanned('ｉｂｎｅ 𝐢𝐛𝐧𝐞 ⓘⓑⓝⓔ ＩＢＮＥ 𝐈𝐁𝐍𝐄')).toBe('ibne ibne ibne ibne ibne');
     // variation selector 17, a tag character, a musical and a shorthand format control
     expect(normalizeForBanned('a\u{E0100}n\u{E0041}a\u{1D173}n\u{1BCA0}ı')).toBe('anani');
+    // and the unassigned rest of plane 14's invisible block, up to U+E0FFF
+    expect(normalizeForBanned('a\u{E01F0}n\u{E0200}a\u{E0FFF}nı')).toBe('anani');
     // a fold that is not one letter or digit is left alone: "…" is still one symbol
     expect(normalizeForBanned('ana…nı ﬁnal ½')).toBe('anani ﬁnal ½');
   });
@@ -100,6 +102,7 @@ describe('containsBanned', () => {
     for (const text of [
       '𝐢𝐛𝐧𝐞', 'ｉｂｎｅ', 'ＩＢＮＥ', 'ⓘⓑⓝⓔ', '𝓪𝓷𝓪𝓷𝓲 𝓼𝓲𝓴𝓮𝔂𝓲𝓶', '𝐬𝐞𝐧𝐢 𝐨\u0308𝐥𝐝𝐮\u0308𝐫𝐮\u0308𝐫𝐮\u0308𝐦', '𝐩𝐢𝐜 𝐤𝐮𝐫𝐮𝐬𝐮', 'tecａvüz', 'ｂａｃıｎı', 'ibn³',
       'ana\u{E0100}nı sikeyim', 'ana\u{E0041}nı sikeyim', 'ana\u{1D173}nı sikeyim', 'ana\u{1BCA0}nı sikeyim', 'ana…nı sikeyim', 'i…bne',
+      'ana\u{E0200}nı sikeyim', 'ana\u{E01F0}nı sikeyim', 'ana\u{E0FFF}nı sikeyim', 'i\u{E0500}bne',
     ]) {
       expect(containsBanned(text), text).toBe(true);
     }
