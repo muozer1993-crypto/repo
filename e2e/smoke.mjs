@@ -323,6 +323,33 @@ async function expectText(page, needles, label) {
   }
 }
 
+/**
+ * Every tab's label is drawn whole. A flex column shrinks text on the web (not
+ * on a phone), and the label's one-line clip then cut "Çelınclar" in half when
+ * the tab's content was a few pixels taller than the bar left it.
+ */
+async function expectTabLabelsWhole(page) {
+  const { tabs, cut } = await page.evaluate(() => {
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const cut = tabs
+      .map((tab) => {
+        // the label comes after the icon and the unread badge
+        const label = [...tab.querySelectorAll('*')]
+          .filter((node) => node.childElementCount === 0 && node.textContent.trim() !== '')
+          .pop();
+        if (!label) return null;
+        const height = label.getBoundingClientRect().height;
+        const line = parseFloat(getComputedStyle(label).lineHeight);
+        return height + 0.5 < line ? `${label.textContent.trim()} (${Math.round(height)}px of ${line}px)` : null;
+      })
+      .filter(Boolean);
+    return { tabs: tabs.length, cut };
+  });
+  if (tabs !== 4) throw new Error(`expected the 4 tabs of the tab bar, found ${tabs}`);
+  if (cut.length > 0) throw new Error(`tab labels drawn cut short: ${cut.join(', ')}`);
+  log('✓ tab labels drawn whole');
+}
+
 /* ------------------------------------------------------------------- main */
 
 async function main() {
@@ -474,6 +501,7 @@ async function main() {
     // 6. the inbox
     await page.goto(`${statics.url}/inbox`, { waitUntil: 'domcontentloaded' });
     await expectText(page, ['Gelen Kutusu', 'Gelen', 'okundu'], 'inbox');
+    await expectTabLabelsWhole(page);
     await page.screenshot({ path: join(SHOT_DIR, '06-inbox.png'), fullPage: true });
 
     // 6b. a toast raised inside a sheet is drawn over it, where a tap reaches it.

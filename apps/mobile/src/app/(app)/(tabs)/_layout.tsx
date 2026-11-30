@@ -94,7 +94,13 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   item: { paddingVertical: 2 },
-  label: { fontSize: 10, lineHeight: 14, fontWeight: FontWeight.bold, letterSpacing: 0.2, marginTop: 2 },
+  /**
+   * The tab's icon box (28) and this label need 4 dp more than the bar leaves
+   * them. A phone's text does not shrink, so the label sits in the tab's bottom
+   * padding; on the web a flex column shrank it to 9 of its 14 and its one-line
+   * clip cut "Çelınclar" in half. flexShrink 0 draws the web as a phone does.
+   */
+  label: { fontSize: 10, lineHeight: 14, fontWeight: FontWeight.bold, letterSpacing: 0.2, marginTop: 2, flexShrink: 0 },
   iconWrap: { width: 30, height: 22, alignItems: 'center', justifyContent: 'center' },
   icon: { fontSize: 18, lineHeight: 22 },
   iconDim: { opacity: 0.45 },
