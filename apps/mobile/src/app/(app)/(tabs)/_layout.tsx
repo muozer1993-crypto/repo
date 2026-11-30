@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router/js-tabs';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/Text';
@@ -23,6 +23,21 @@ const LABELS: Record<string, string> = {
   inbox: 'Gelen',
   profile: 'Ben',
 };
+
+/** The tabs, left to right: the screens are listed from it, so a tab's name says where it really sits. */
+const ORDER = ['index', 'friends', 'inbox', 'profile'];
+
+/**
+ * What a screen reader says for a tab, set for every tab: left out, iOS gets
+ * "Gelen, tab, 3 of 4", English and without the badge's count. iOS draws a tab
+ * as a plain button, so that name was also the only thing saying it is a tab
+ * and which of the four: there the Turkish one says it too ("sekme 3/4").
+ */
+function accessibilityLabelOf(name: string, unreadCount: number): string {
+  const label =
+    name === 'inbox' && unreadCount > 0 ? `${LABELS.inbox}, ${unreadCount} okunmamış bildirim` : (LABELS[name] ?? name);
+  return Platform.OS === 'ios' ? `${label}, sekme ${ORDER.indexOf(name) + 1}/${ORDER.length}` : label;
+}
 
 export default function TabsLayout() {
   const unread = useUnread();
@@ -50,12 +65,7 @@ export default function TabsLayout() {
         tabBarItemStyle: styles.item,
         tabBarLabelStyle: styles.label,
         tabBarLabel: LABELS[route.name] ?? route.name,
-        // What a screen reader says for the tab, set for every tab: left out,
-        // iOS gets "Gelen, tab, 3 of 4", English and without the badge's count.
-        tabBarAccessibilityLabel:
-          route.name === 'inbox' && unreadCount > 0
-            ? `${LABELS.inbox}, ${unreadCount} okunmamış bildirim`
-            : (LABELS[route.name] ?? route.name),
+        tabBarAccessibilityLabel: accessibilityLabelOf(route.name, unreadCount),
         tabBarIcon: ({ focused }) => (
           <View style={styles.iconWrap}>
             <Text style={[styles.icon, !focused && styles.iconDim]}>{icons[route.name] ?? '•'}</Text>
@@ -69,10 +79,9 @@ export default function TabsLayout() {
           </View>
         ),
       })}>
-      <Tabs.Screen name="index" />
-      <Tabs.Screen name="friends" />
-      <Tabs.Screen name="inbox" />
-      <Tabs.Screen name="profile" />
+      {ORDER.map((name) => (
+        <Tabs.Screen key={name} name={name} />
+      ))}
     </Tabs>
   );
 }

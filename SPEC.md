@@ -957,7 +957,7 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             later). "Geç" before the last slide jumps to it; "Geç" / "BAŞLAYALIM" there → setOnboarding(false)
                             + home, whatever was answered. Leaving any other way (Android back) also clears the flag (unmount).
                             Each slide scrolls on its own (a short phone or a large font still reaches the two buttons)
-(app)/(tabs)/_layout.tsx    Tabs: index "Çelınclar", friends "Kankalar", inbox "Gelen" (badge = unread, and screen readers hear it: "Gelen, 3 okunmamış bildirim"; every tab names itself, or iOS said "Gelen, tab, 3 of 4"; the screen's heading is "Gelen Kutusu"), profile "Ben"
+(app)/(tabs)/_layout.tsx    Tabs: index "Çelınclar", friends "Kankalar", inbox "Gelen" (badge = unread, and screen readers hear it: "Gelen, 3 okunmamış bildirim"; every tab names itself, or iOS said "Gelen, tab, 3 of 4"; iOS draws a tab as a plain button, so there the name ends with its place: ", sekme 3/4"; the screen's heading is "Gelen Kutusu"), profile "Ben"
 (app)/(tabs)/index.tsx      header: today's steps + sync button + level chip; sections: Davetler (accept/decline inline;
                             "Reddet" asks first, and says so when the no would cancel the çelınc; the title on up to two
                             lines (one cut a 30-letter title on a 360 dp phone); each card says who invited
