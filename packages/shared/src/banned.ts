@@ -181,7 +181,8 @@ export const BANNED_PATTERNS: RegExp[] = [
   /\bseni\W+bicakla\w*/,
   /\bbicakla\w*\W+seni\b/,
   /\bkursun\w*\W*(?:s[iy]k|yersin|yiyeceksin|dizer|dizerim)\w*/,
-  /\bkafa(?:ni|nizi|sini)\W*(?:kir|kopar|ez|patlat|ucur|yar)\w*/,
+  // "kafanı kırarım" — but not "kafanı kiraya mı verdin" (rented out your head: out of your mind)
+  /\bkafa(?:ni|nizi|sini)\W*(?:kir(?!aya)|kopar|ez|patlat|ucur|yar)\w*/,
   KAFA_DAGIT,
   // Future/aorist threat forms only: "canını çıkardım koşarken" (wore you out) is an idiom
   /\bcan(?:ini|inizi)\W*(?:al|cikar)(?:ir|ar|acag|acak|cam|cem|icam|icem|tir|sin)\w*/,

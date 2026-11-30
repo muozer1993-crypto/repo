@@ -53,7 +53,7 @@ describe('containsBanned', () => {
   });
 
   it('blocks threats of violence and sexual violence', () => {
-    for (const text of ['seni öldürürüm', 'ÖLDÜRCEM', 'gebertirim', 'geber', 'kafanı kırarım', 'ırzına geçerim', 'tecavüz', 'bıçaklarım seni']) {
+    for (const text of ['seni öldürürüm', 'ÖLDÜRCEM', 'gebertirim', 'geber', 'kafanı kırarım', 'kafanı kırayım', 'kafanı kıracağım', 'ırzına geçerim', 'tecavüz', 'bıçaklarım seni']) {
       expect(containsBanned(text), text).toBe(true);
     }
   });
@@ -73,6 +73,8 @@ describe('containsBanned', () => {
       'bıçaklar keskin', 'bıçakla kesmek', 'pic', 'resim pic attım', 'anane', 'ananevi',
       // idioms in the past tense: wore you out / gave you a hard time
       'canını çıkardım koşarken', 'canını yaktım koşuda',
+      // rented out your head: are you out of your mind
+      'kafanı kiraya mı verdin', 'KAFANI KİRAYA MI VERDİN', 'kafasını kiraya vermiş',
     ]) {
       expect(containsBanned(text), text).toBe(false);
     }
