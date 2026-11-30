@@ -524,6 +524,22 @@ describe('scrubUploadDir', () => {
     expect(await scrubUploadDir(uploads)).toEqual({ checked: 3, cleaned: 0, failed: 0 });
   });
 
+  it("leaves no mark from a pass that read no JPEG, so the old PC's photos copied in after it are read whole", async () => {
+    // a new install's first start, in the empty folder buildApp made
+    const uploads = folder({});
+    expect(await scrubUploadDir(uploads)).toEqual({ checked: 0, cleaned: 0, failed: 0 });
+    expect(fs.readdirSync(uploads)).toEqual([]);
+
+    // then the old data/uploads is copied in: a big photo whose head is clean, stored
+    // by a server that copied everything from the first scan on
+    const scan = Buffer.alloc(200 * 1024, 0x5a);
+    const picture = Buffer.concat([JPEG_1X1.subarray(0, -2), scan, JPEG_1X1.subarray(-2)]);
+    fs.writeFileSync(path.join(uploads, 'eski.jpg'), Buffer.concat([picture, MOTION_VIDEO]));
+    expect(await scrubUploadDir(uploads)).toEqual({ checked: 1, cleaned: 1, failed: 0 });
+    expect(read('eski.jpg')).toEqual(picture);
+    expect(fs.readdirSync(uploads).sort()).toEqual(['.koydum-temizlendi', 'eski.jpg']);
+  });
+
   it('leaves the photo as it was when the rewrite fails, and no temp file behind', async () => {
     const uploads = folder({ 'konumlu.jpg': JPEG_WITH_GPS });
     vi.spyOn(fs.promises, 'rename').mockRejectedValueOnce(Object.assign(new Error('EPERM'), { code: 'EPERM' }));

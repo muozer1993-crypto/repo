@@ -279,11 +279,15 @@ const SCRUBBED = /\.(jpe?g|png|webp)$/i;
 const JPEG_HEAD_BYTES = 64 * 1024;
 
 /**
- * Left in the uploads folder by a pass that read every JPEG whole and failed on
- * none. A server from before the strip stopped at the main image's end stored
- * whatever followed it, a second image's GPS or a video, and a clean head says
- * nothing about that; a photo stored since ends at its picture. A stricter strip
- * needs a new name here, so every photo is read whole once more.
+ * Left in the uploads folder by a pass that read every JPEG whole, at least one,
+ * and failed on none. A server from before the strip stopped at the main image's
+ * end stored whatever followed it, a second image's GPS or a video, and a clean
+ * head says nothing about that; a photo stored since ends at its picture. The
+ * mark stands for every JPEG in the folder, the ones copied in after it too, so a
+ * pass that read none leaves none: a new install's first start finds its folder
+ * empty, and the old PC's photos are often copied in after that (README, "Yeni
+ * bilgisayarda"). A stricter strip needs a new name here, so every photo is read
+ * whole once more.
  */
 const WHOLE_PASS_DONE = '.koydum-temizlendi';
 
@@ -320,6 +324,7 @@ export async function scrubUploadDir(dir: string): Promise<ScrubResult> {
     throw err;
   }
   const readWhole = !names.includes(WHOLE_PASS_DONE);
+  let jpegsReadWhole = 0;
   for (const name of names) {
     if (!SCRUBBED.test(name)) continue;
     const file = path.join(dir, name);
@@ -337,6 +342,7 @@ export async function scrubUploadDir(dir: string): Promise<ScrubResult> {
       const whole = head.length < JPEG_HEAD_BYTES;
       if (kind === 'jpg' && !whole && !readWhole && stripMetadata(head, kind)?.equals(head)) continue;
       const original = whole ? head : await fs.promises.readFile(file);
+      if (kind === 'jpg') jpegsReadWhole += 1;
       const clean = stripMetadata(original, kind);
       if (!clean || clean.equals(original)) continue;
       await fs.promises.writeFile(temp, clean, { flush: true });
@@ -349,7 +355,7 @@ export async function scrubUploadDir(dir: string): Promise<ScrubResult> {
     }
   }
   // without it the next start reads every JPEG whole again, which costs time and nothing else
-  if (readWhole && result.failed === 0) {
+  if (readWhole && jpegsReadWhole > 0 && result.failed === 0) {
     await fs.promises.writeFile(path.join(dir, WHOLE_PASS_DONE), '').catch(() => undefined);
   }
   return result;

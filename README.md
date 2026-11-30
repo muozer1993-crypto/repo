@@ -869,7 +869,10 @@ fotoğrafları"): yanlış yedeği geri alınca fotoğraflar da yerinde olur.
 `BACKUP_DIR` satırını yaz, OneDrive klasörü inene kadar bekle, sonra `npm run yonet -- geri-yukle`
 ve sunucuyu aç. Yedeği geri yüklemeden önce sunucuyu açtıysan sorun değil: boş veritabanının
 yedeği alınmaz, `geri-yukle` yine son gerçek yedeği bulur; eski `data\uploads` klasörünü kopyaladıysan
-fotoğraflar da silinmez, hiçbir girişin fotoğraf göstermediği bir veritabanında temizlik hiç çalışmaz. Herkes uygulamaya bir kez yeniden giriş
+fotoğraflar da silinmez, hiçbir girişin fotoğraf göstermediği bir veritabanında temizlik hiç çalışmaz.
+Eski fotoğrafları sunucuyu açtıktan sonra kopyaladıysan `data\uploads` içinde `.koydum-temizlendi`
+diye bir dosya varsa sil: sunucu bir sonraki açılışta her fotoğrafı baştan sona okur, eski
+sürümlerin silmediği video ve konum bilgisini de siler. Herkes uygulamaya bir kez yeniden giriş
 yapar (kullanıcı adı ve şifresiyle), çünkü oturum anahtarı (`data\secret`) yedeğe girmez; eski
 bilgisayardan o dosyayı kurtardıysan yeni `data` klasörüne koy, kimse çıkış yapmaz. Kanıt
 fotoğrafları (`data\uploads`) da yedeğe girmez. Yayınladığın APK (`data\app`) da girmez: davet
