@@ -2969,6 +2969,31 @@ describe('scheduler: what deleted accounts left', () => {
       .all(challengeId, veli.me.id);
     expect(left).toEqual([{ note: null, proof_url: null, value: 9000 }]);
   });
+
+  it("takes the phone's daily steps and screen time of an account deleted before deleting did", async () => {
+    harness = await makeApp({ now: NOW });
+    const ali = await registerUser(harness.app, 'ali');
+    const veli = await registerUser(harness.app, 'veli');
+    const now = nowIso(harness.now());
+    for (const user of [ali, veli]) {
+      harness.db
+        .prepare("INSERT INTO steps_daily (user_id, day_key, steps, source, updated_at) VALUES (?, ?, 8000, 'pedometer', ?)")
+        .run(user.me.id, today(harness), now);
+      harness.db
+        .prepare('INSERT INTO screen_time_daily (user_id, day_key, minutes, updated_at) VALUES (?, ?, 240, ?)')
+        .run(user.me.id, today(harness), now);
+    }
+    // deleted by a server from before this, which kept them
+    harness.db.prepare("UPDATE users SET display_name = 'Silinen kanka', deleted_at = ? WHERE id = ?").run(now, veli.me.id);
+
+    const stop = startScheduler(harness.app, harness.db, harness.config, { push: quietPush });
+    await stop();
+
+    const rows = (table: string, userId: string): number =>
+      (harness!.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`).get(userId) as { n: number }).n;
+    expect([rows('steps_daily', veli.me.id), rows('screen_time_daily', veli.me.id)]).toEqual([0, 0]);
+    expect([rows('steps_daily', ali.me.id), rows('screen_time_daily', ali.me.id)]).toEqual([1, 1]);
+  });
 });
 
 describe('scheduler: proof photos no entry shows', () => {

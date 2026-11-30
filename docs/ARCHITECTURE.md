@@ -1701,7 +1701,11 @@ dokunulmaz, çünkü kullanıcı o çelıncta kalır ve bir itirazın cevabı o 
 zamanlayıcı alır: her turda `clearDeletedTraces` silinmiş hesapların, artık bekleyen bir çelıncta
 olmayan girişlerindeki notu ve fotoğrafı aynı kuralla siler. Kural tek yerde (`takeTraces`), hem
 "Hesabı sil" hem bu tur onu kullanır. Bu, güncellemeden önce silinmiş hesapların kalanlarını da
-ilk turda temizler; o zamanki "Hesabı sil" onlara hiç dokunmuyordu. Silinmiş hesabın token'ı
+ilk turda temizler; o zamanki "Hesabı sil" onlara hiç dokunmuyordu. Telefonun gönderdiği günlük
+adım ve ekran süresi satırları (`steps_daily`, `screen_time_daily`) da aynı kuralla gider
+(`dropDeviceHistory`). Çelınc olsun olmasın her senkronu tutan bu satırlar hesabın gün gün
+kaydıdır ve silinmiş bir hesabınkine, sonucu bekleyen bir çelınctan (bitişten sonraki saat,
+bitişteki rozetler) başka bakan yoktur. Silinmiş hesabın token'ı
 ayrı bir 401 mesajı alır ("Bu hesap kapatıldı…"): ona "tekrar giriş yap" demek boşa umut olurdu. Telefonlarda
 önbelleğe girmiş bir kopya (fotoğraflar bir yıl önbellekte durur) sunucudan silinemez.
 

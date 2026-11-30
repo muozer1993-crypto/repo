@@ -757,10 +757,11 @@ yazıyı gizleyen kaçış kodları atılır: liste hep düz yazı çıkar. Tan�
 **Hesap kapatmak.** `npm run yonet -- sil ali` önce "Ali (@ali) silinsin mi?" diye sorar, `evet`
 yazarsan kapatır. Uygulamadaki **Hesabı sil** ne yapıyorsa o olur: telefonundaki oturum hemen
 düşer, o hesapla bir daha giremez, süren çelınclarından çıkar (iki kişilikse çelınc iptal olur),
-kanıt fotoğrafları ve notları silinir. Biten çelınclardaki skoru sonuçlar bozulmasın diye "Silinen
-kanka" adıyla kalır. Süresi bitip sonucu henüz çıkmamış bir çelınc (bitişten sonraki bir saat,
-süren bir itiraz) onu bırakmaz; oradaki fotoğrafı ve notu sonuç çıkana kadar kalır, sonuç çıkınca
-sunucu onları da siler. Bu sürümden önce silinmiş hesapların kalan fotoğraf ve notlarını da
+kanıt fotoğrafları, notları ve telefonunun gönderdiği günlük adım ve ekran süresi kayıtları silinir.
+Biten çelınclardaki skoru sonuçlar bozulmasın diye "Silinen kanka" adıyla kalır. Süresi bitip
+sonucu henüz çıkmamış bir çelınc (bitişten sonraki bir saat, süren bir itiraz) onu bırakmaz;
+oradaki fotoğrafı ve notu da, günlük kayıtları da sonuç çıkana kadar kalır, sonuç çıkınca sunucu
+onları da siler. Bu sürümden önce silinmiş hesapların kalan fotoğraf, not ve günlük kayıtlarını da
 güncellemeden sonraki ilk açılışta siler. Telefonu "Bu hesap kapatıldı" der. Geri alınamaz. Bir betikten
 çalıştırıyorsan soracak kimse olmadığı için sonuna `--evet` ekle:
 `npm run yonet -- sil ali --evet`. Davet bağlantısı elinde olan biri yeniden kaydolabilir;

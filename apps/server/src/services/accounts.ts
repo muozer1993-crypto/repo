@@ -152,6 +152,8 @@ export function anonymizedUsername(userId: string): string {
  *   they stay in above (an itiraz there may still be waiting on that photo). Values and
  *   statuses stay, so no standing or result moves. Those few go once their çelınc is
  *   decided (`clearDeletedTraces`, on the scheduler's pass);
+ * - the phone's daily step and screen-time rows go too (`dropDeviceHistory`), unless the
+ *   user stays in a çelınc above, which still reads them: then they go with those notes;
  * - with `uploadDir`, the photo files those entries pointed at are deleted from it,
  *   unless some entry still points at one (`removeUnusedPhotos`);
  * - finished/cancelled challenges, the rest of their entries, taunts and badges are
@@ -203,6 +205,7 @@ export function softDeleteUser(
     // finished çelınc still adds up to the result everybody was told. The
     // çelınclar they stayed in above are the ones `takeTraces` leaves alone.
     for (const url of takeTraces(db, user.id).photos) photos.add(url);
+    dropDeviceHistory(db, user.id);
 
     // Pending friend requests in either direction are meaningless now, and the
     // "kanka isteği" rows they left in the other side's Gelen wait for nothing.
@@ -259,15 +262,39 @@ function takeTraces(db: Database, userId?: string): { cleared: number; photos: S
 }
 
 /**
- * What `softDeleteUser` had to leave, cleared once nothing needs it: the notes
- * and proof photos of a deleted account in a çelınc that was still being
- * decided when the account went, after that çelınc finishes or is cancelled,
- * and those of every account deleted before deleting cleared them at all (the
- * first pass after the upgrade). The scheduler runs it on every pass; with
- * nothing left to clear it is one query. Returns how many entries it cleared.
+ * Deletes the phone's daily step and screen-time rows (`steps_daily`,
+ * `screen_time_daily`) of every deleted account (only `userId` when given) that
+ * no çelınc still being decided holds: while the account is `accepted` in one
+ * still `pending`/`active`, its settle hour, last sync and finish read them, as
+ * `takeTraces` keeps the notes there. Nothing reads a deleted account's rows
+ * after that, and they are a day-by-day log of its steps and screen time. Runs
+ * inside the caller's transaction.
+ */
+function dropDeviceHistory(db: Database, userId?: string): void {
+  const gone = `SELECT u.id FROM users u
+                 WHERE u.deleted_at IS NOT NULL
+                   AND (@userId IS NULL OR u.id = @userId)
+                   AND NOT EXISTS (SELECT 1 FROM challenge_participants p JOIN challenges c ON c.id = p.challenge_id
+                                    WHERE p.user_id = u.id AND p.status = 'accepted' AND c.status IN ('pending', 'active'))`;
+  const params = { userId: userId ?? null };
+  db.prepare(`DELETE FROM steps_daily WHERE user_id IN (${gone})`).run(params);
+  db.prepare(`DELETE FROM screen_time_daily WHERE user_id IN (${gone})`).run(params);
+}
+
+/**
+ * What `softDeleteUser` had to leave, cleared once nothing needs it: the notes,
+ * proof photos and daily phone rows of a deleted account in a çelınc that was
+ * still being decided when the account went, after that çelınc finishes or is
+ * cancelled, and those of every account deleted before deleting cleared them at
+ * all (the first pass after the upgrade). The scheduler runs it on every pass;
+ * with nothing left to clear it is three queries. Returns how many entries it
+ * cleared.
  */
 export function clearDeletedTraces(db: Database, uploadDir?: string): number {
-  const { cleared, photos } = db.transaction(() => takeTraces(db))();
+  const { cleared, photos } = db.transaction(() => {
+    dropDeviceHistory(db);
+    return takeTraces(db);
+  })();
   // after the commit, as in softDeleteUser
   if (uploadDir) removeUnusedPhotos(db, photos, uploadDir);
   return cleared;

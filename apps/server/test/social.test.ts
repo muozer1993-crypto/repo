@@ -733,6 +733,60 @@ describe('DELETE /me', () => {
     expect(entryRow(h, old)).toMatchObject({ note: null, proof_url: null, value: 12_000 });
     expect(fs.existsSync(photo.file)).toBe(false);
   });
+
+  /** Three days of steps and screen time from the phone, in a çelınc or not. */
+  async function syncPhone(h: TestApp, token: string): Promise<void> {
+    const call = authed(h.app, token);
+    const days = ['2026-01-03', '2026-01-04', '2026-01-05'];
+    const steps = days.map((dayKey) => ({ dayKey, steps: 8_000, source: 'pedometer' }));
+    expect((await call({ method: 'POST', url: '/me/steps', payload: { days: steps } })).statusCode).toBe(200);
+    const minutes = days.map((dayKey) => ({ dayKey, minutes: 240 }));
+    expect((await call({ method: 'POST', url: '/me/screen-time', payload: { days: minutes } })).statusCode).toBe(200);
+  }
+
+  function phoneDays(h: TestApp, userId: string): { steps: number; screenTime: number } {
+    const count = (table: string): number =>
+      (h.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`).get(userId) as { n: number }).n;
+    return { steps: count('steps_daily'), screenTime: count('screen_time_daily') };
+  }
+
+  it("deletes the phone's daily steps and screen time, and nobody else's", async () => {
+    const h = await boot();
+    const user = await registerUser(h.app, 'mustafa');
+    const rival = await registerUser(h.app, 'kemal');
+    await syncPhone(h, user.token);
+    await syncPhone(h, rival.token);
+    expect(phoneDays(h, user.me.id)).toEqual({ steps: 3, screenTime: 3 });
+
+    expect((await authed(h.app, user.token)({ method: 'DELETE', url: '/me' })).statusCode).toBe(200);
+
+    expect(phoneDays(h, user.me.id)).toEqual({ steps: 0, screenTime: 0 });
+    expect(phoneDays(h, rival.me.id)).toEqual({ steps: 3, screenTime: 3 });
+  });
+
+  it("keeps the phone's days while a çelınc still being decided reads them, and takes them after", async () => {
+    const h = await boot();
+    const user = await registerUser(h.app, 'mustafa');
+    const rival = await registerUser(h.app, 'kemal');
+    await syncPhone(h, user.token);
+    // ended half an hour ago: the phones' hour reads his last day
+    const settling = insertChallenge(h, {
+      creatorId: rival.me.id,
+      accepted: [rival.me.id, user.me.id],
+      startsAt: '2026-01-01T00:00:00.000Z',
+      endsAt: '2026-01-05T08:30:00.000Z',
+      status: 'active',
+    });
+
+    expect((await authed(h.app, user.token)({ method: 'DELETE', url: '/me' })).statusCode).toBe(200);
+    expect(phoneDays(h, user.me.id)).toEqual({ steps: 3, screenTime: 3 });
+    clearDeletedTraces(h.db, h.config.uploadDir);
+    expect(phoneDays(h, user.me.id)).toEqual({ steps: 3, screenTime: 3 });
+
+    h.db.prepare("UPDATE challenges SET status = 'finished' WHERE id = ?").run(settling);
+    clearDeletedTraces(h.db, h.config.uploadDir);
+    expect(phoneDays(h, user.me.id)).toEqual({ steps: 0, screenTime: 0 });
+  });
 });
 
 // ---------------------------------------------------------------------------
