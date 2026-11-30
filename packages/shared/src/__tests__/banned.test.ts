@@ -11,6 +11,8 @@ import {
 
 const SOFT_HYPHEN = String.fromCharCode(0xad);
 const ZWSP = String.fromCharCode(0x200b);
+/** 🏴 and the tag characters that make it Scotland's flag. */
+const SCOTLAND = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
 
 describe('normalizeForBanned', () => {
   it('folds Turkish letters, case and leet-speak', () => {
@@ -32,6 +34,14 @@ describe('normalizeForBanned', () => {
   it('turns digits and underscores into separators and drops soft hyphens', () => {
     expect(normalizeForBanned('an_an 2ibne anan9 k1r0')).toBe('an an ibne anan kiro');
     expect(normalizeForBanned(`an${SOFT_HYPHEN}an a${ZWSP}nan`)).toBe('anan anan');
+  });
+
+  it('folds styled, full-width and circled letters to ASCII and drops invisible characters beyond the BMP', () => {
+    expect(normalizeForBanned('ｉｂｎｅ 𝐢𝐛𝐧𝐞 ⓘⓑⓝⓔ ＩＢＮＥ 𝐈𝐁𝐍𝐄')).toBe('ibne ibne ibne ibne ibne');
+    // variation selector 17, a tag character, a musical and a shorthand format control
+    expect(normalizeForBanned('a\u{E0100}n\u{E0041}a\u{1D173}n\u{1BCA0}ı')).toBe('anani');
+    // a fold that is not one letter or digit is left alone: "…" is still one symbol
+    expect(normalizeForBanned('ana…nı ﬁnal ½')).toBe('anani ﬁnal ½');
   });
 });
 
@@ -82,6 +92,16 @@ describe('containsBanned', () => {
       expect(containsBanned(text), text).toBe(true);
     }
     for (const text of ['e-posta', 'pic.jpg', 'ana.ne', 'x.com', 'koydum-mu', 'kalk bi su iç']) {
+      expect(containsBanned(text), text).toBe(false);
+    }
+    // "fancy text" letters, and invisible characters beyond the BMP inside a word
+    for (const text of [
+      '𝐢𝐛𝐧𝐞', 'ｉｂｎｅ', 'ＩＢＮＥ', 'ⓘⓑⓝⓔ', '𝓪𝓷𝓪𝓷𝓲 𝓼𝓲𝓴𝓮𝔂𝓲𝓶', '𝐬𝐞𝐧𝐢 𝐨\u0308𝐥𝐝𝐮\u0308𝐫𝐮\u0308𝐫𝐮\u0308𝐦', '𝐩𝐢𝐜 𝐤𝐮𝐫𝐮𝐬𝐮', 'tecａvüz', 'ｂａｃıｎı', 'ibn³',
+      'ana\u{E0100}nı sikeyim', 'ana\u{E0041}nı sikeyim', 'ana\u{1D173}nı sikeyim', 'ana\u{1BCA0}nı sikeyim', 'ana…nı sikeyim', 'i…bne',
+    ]) {
+      expect(containsBanned(text), text).toBe(true);
+    }
+    for (const text of ['ａｎａｎａｓ', 'Ｃａｎ', '𝐂𝐚𝐧𝐚𝐧', 'ﬁnal haftası', '½ maraton', 'm² alan', 'Kalk lan… yürü', '🇹🇷 bayrak', `Şampiyon ${SCOTLAND}`]) {
       expect(containsBanned(text), text).toBe(false);
     }
   });
@@ -151,13 +171,13 @@ describe('BANNED_PATTERNS', () => {
 
 describe('containsBannedName', () => {
   it('lets real surnames that share a stem with a slur through as names', () => {
-    for (const name of ['Mehmet Topal', 'Topal', 'Ayşe Kıroğlu', 'Gavuroğlu', 'Kötüroğlu', 'Topaloğlu', 'Ali Topallı', 'Zencir', 'IRZIK', 'mehmet_topal']) {
+    for (const name of ['Mehmet Topal', 'Topal', 'Ayşe Kıroğlu', 'Gavuroğlu', 'Kötüroğlu', 'Topaloğlu', 'Ali Topallı', 'Zencir', 'IRZIK', 'mehmet_topal', '𝐌𝐞𝐡𝐦𝐞𝐭 𝐓𝐨𝐩𝐚𝐥']) {
       expect(containsBannedName(name), name).toBe(false);
     }
   });
 
   it('still refuses everything else in a name, and the slur itself in other shapes', () => {
-    for (const name of ['seni öldürürüm', 'Topal ibne', 'topallar', 'kiro herif', 'zenci', 'ırz düşmanı', 'ananı']) {
+    for (const name of ['seni öldürürüm', 'Topal ibne', 'topallar', 'kiro herif', 'zenci', 'ırz düşmanı', 'ananı', '𝐩𝐢𝐜 𝐤𝐮𝐫𝐮𝐬𝐮', '𝐢𝐛𝐧𝐞']) {
       expect(containsBannedName(name), name).toBe(true);
     }
   });

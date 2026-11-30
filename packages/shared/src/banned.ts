@@ -8,8 +8,10 @@
  *            slurs against protected groups (ethnicity, religion, sexual orientation, disability).
  *
  * Every pattern is written against NORMALIZED text (see `normalizeForBanned`):
- *   1. invisible characters removed (zero-width, soft hyphen, variation selectors...),
- *      and Cyrillic/Greek lookalike letters folded to Latin ("аnаn" with Cyrillic а),
+ *   1. invisible characters removed (zero-width, soft hyphen, every variation selector, tag
+ *      characters...), styled, full-width and circled letters and digits folded to ASCII
+ *      ("𝐢𝐛𝐧𝐞", "ｉｂｎｅ", "ⓘⓑⓝⓔ"), and Cyrillic/Greek lookalike letters folded to Latin
+ *      ("аnаn" with Cyrillic а),
  *   2. lowercased with Turkish rules (I→ı, İ→i) and light leet-speak folded,
  *   3. two ambiguous Turkish stems marked (see below),
  *   4. Turkish letters folded to ASCII (ı→i, ş→s, ğ→g, ü→u, ö→o, ç→c), diacritics stripped,
@@ -57,6 +59,25 @@ const CONFUSABLE_REGEX = new RegExp(`[${Object.keys(CONFUSABLE_FOLD).join('')}]`
 /** ZWJ and emoji variation selectors — glue for emoji, noise for word matching. */
 const EMOJI_GLUE_REGEX = new RegExp('[\\u200D\\uFE00-\\uFE0F]', 'g');
 
+/**
+ * Tag characters and variation selectors 17-256 (U+E0000-E01EF), the musical and
+ * shorthand format controls: invisible, noise for matching. Dropped only here, not by
+ * `stripInvisible`: the tags are part of a subdivision flag (🏴 + tags is Scotland's).
+ */
+const ASTRAL_FORMAT_REGEX = /\uDB40[\uDC00-\uDDEF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]/g;
+
+/** One non-ASCII character; an astral one as its surrogate pair. */
+const NON_ASCII_CHAR_REGEX = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\x00-\x7F]/g;
+
+/**
+ * Styled, full-width and circled letters and digits (𝐢𝐛𝐧𝐞, ｉｂｎｅ, ⓘⓑⓝⓔ) to their ASCII
+ * twin. Only one-character results, so "…" stays one symbol ("ana…nı" is still squeezed).
+ */
+function foldCompatChar(ch: string): string {
+  const folded = ch.normalize('NFKC');
+  return /^[A-Za-z0-9@$]$/.test(folded) ? folded : ch;
+}
+
 const TURKISH_LOWER_LETTER = 'a-zçğıiöşüâîû';
 
 /** `sık` / `şık` (dotless ı) followed by back-vowel harmony or the end of the word → innocent. */
@@ -70,6 +91,8 @@ export function normalizeForBanned(text: string): string {
   return text
     .replace(INVISIBLE_CHARS_REGEX, '')
     .replace(EMOJI_GLUE_REGEX, '')
+    .replace(ASTRAL_FORMAT_REGEX, '')
+    .replace(NON_ASCII_CHAR_REGEX, foldCompatChar)
     .replace(CONFUSABLE_REGEX, (ch) => CONFUSABLE_FOLD[ch] ?? ch)
     .replace(/İ/g, 'i') // Turkish casing first: toLowerCase() would turn İ into "i̇" and I into "i"
     .replace(/I/g, 'ı')

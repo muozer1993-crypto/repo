@@ -38,7 +38,8 @@ describe('POST /auth/register', () => {
   it('refuses a threat or a family insult as a display name, and stores nothing', async () => {
     harness = await makeApp();
 
-    for (const displayName of ['seni öldürürüm', 'ananı s*keyim', 'İBNE']) {
+    // also in "fancy text" letters, or with a variation selector hidden inside a word
+    for (const displayName of ['seni öldürürüm', 'ananı s*keyim', 'İBNE', '𝐢𝐛𝐧𝐞', 'ｐｉç ｋｕｒｕｓｕ', 'ana\u{E0100}nı sikeyim']) {
       const response = await register(harness, 'trol', displayName);
       expect(response.statusCode, displayName).toBe(400);
       expect(response.json().error).toEqual({ code: 'banned_content', message: BANNED_TEXT_MESSAGES.displayName });

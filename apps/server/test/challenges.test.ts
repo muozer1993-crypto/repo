@@ -1897,6 +1897,22 @@ describe('POST /challenges/:id/taunt', () => {
     expect(ok.json<{ taunt: { body: string } }>().taunt.body).toBe('babana selam söyle Veli, 11.530 adım fark');
   });
 
+  it('refuses a laf in "fancy text" letters or with an invisible character hidden inside a word', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await finishedChallenge(harness);
+
+    for (const customBody of ['𝓪𝓷𝓪𝓷𝓲 𝓼𝓲𝓴𝓮𝔂𝓲𝓶', 'ana\u{E0100}nı sikeyim']) {
+      const refused = await authed(harness.app, ali.token)({
+        method: 'POST',
+        url: `/challenges/${challengeId}/taunt`,
+        payload: { toUserId: veli.me.id, customBody },
+      });
+      expect(refused.statusCode, customBody).toBe(400);
+      expect(refused.json().error.code).toBe('banned_content');
+    }
+    expect(harness.db.prepare('SELECT COUNT(*) AS n FROM taunts').get()).toEqual({ n: 0 });
+  });
+
   it('takes a laf to a friend whose surname shares a stem with a slur, and still checks the rest', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, veli, challengeId } = await finishedChallenge(harness);

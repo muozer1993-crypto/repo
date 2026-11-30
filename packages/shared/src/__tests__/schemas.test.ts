@@ -158,6 +158,15 @@ describe('UpdateMeBody', () => {
     expect(UpdateMeBodySchema.safeParse({ avatarEmoji: heavy.repeat(3) }).success).toBe(true);
     expect(UpdateMeBodySchema.safeParse({ avatarEmoji: heavy.repeat(4) }).success).toBe(false);
   });
+
+  it('keeps the tag characters of a subdivision flag in an avatar and a name', () => {
+    // invisible on their own, but they make 🏴 Scotland's flag; only the banned-word filter drops them
+    const scotland = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}';
+    expect(UpdateMeBodySchema.parse({ avatarEmoji: scotland, displayName: `Ali ${scotland}` })).toEqual({
+      avatarEmoji: scotland,
+      displayName: `Ali ${scotland}`,
+    });
+  });
 });
 
 describe('PushTokenBody / StepsSyncBody', () => {
