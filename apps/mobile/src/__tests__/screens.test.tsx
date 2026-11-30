@@ -4062,6 +4062,81 @@ describe('an itiraz on the feed', () => {
     expect(chips(tree, 'Sil')).toHaveLength(1);
   });
 
+  // Screen time scores the average of the days, and an empty day counts the
+  // penalty: "Skorundan düşer" promised the opposite of what a delete does.
+  it('tells a screen-time player a deleted day counts the penalty, and whether it can be typed again', async () => {
+    searchParams.id = 'c-1';
+    const detail = challengeDetail();
+    const today = todayKey('Europe/Istanbul');
+    const mine = (id: string, dayKey: string) => ({
+      id,
+      userId: 'me-1',
+      displayName: 'Mustafa',
+      dayKey,
+      value: 300,
+      source: 'manual' as const,
+      status: 'ok' as const,
+      createdAt: new Date(Date.now() - 3_600_000).toISOString(),
+      proofUrl: null,
+    });
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: {
+        ...detail.challenge,
+        typeKey: 'ekran_suresi_beyani',
+        metricType: 'manual_lower_is_better' as const,
+        direction: 'lower' as const,
+        unit: 'dk',
+      },
+      participants: [detail.me!, { ...detail.me!, user: ALI, score: 900, rank: 2 }],
+      // yesterday's can be typed again; four days back is past what the server takes
+      feed: [mine('e-1', addDays(today, -1)), mine('e-2', addDays(today, -4))],
+    }));
+    api.deleteEntry = jest.fn(async () => ({ ok: true, standings: [] }));
+    const { Alert } = require('react-native') as typeof import('react-native');
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      buttons?.[1]?.onPress?.();
+    });
+    try {
+      const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+      const tree = renderScreen(<ChallengeScreen />);
+      await settle();
+
+      await act(async () => {
+        chips(tree, 'Sil')[0]!.props.onPress();
+      });
+      await settle();
+      expect(alert.mock.calls[0]![1]).toBe('Dün · 300 dk silinecek. O gün boş kalır, yeniden girmezsen 1.440 dk sayılır.');
+      expect(api.deleteEntry).toHaveBeenCalledWith('c-1', 'e-1');
+      expect(rendered(tree)).toContain('O günü yeniden girmezsen 1.440 dk sayılır.');
+      expect(rendered(tree)).not.toContain('skorundan düştü');
+
+      await act(async () => {
+        chips(tree, 'Sil')[1]!.props.onPress();
+      });
+      await settle();
+      expect(alert.mock.calls[1]![1]).toMatch(/· 300 dk silinecek\. O güne artık giriş yapamazsın, 1\.440 dk sayılır\.$/);
+      expect(api.deleteEntry).toHaveBeenCalledWith('c-1', 'e-2');
+    } finally {
+      alert.mockRestore();
+    }
+
+    // a sum still loses the number, as it said
+    api.challenge = jest.fn(async () => withThreeRows('accepted', 'accepted'));
+    const sumAlert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+      const sum = renderScreen(<ChallengeScreen />);
+      await settle();
+      act(() => {
+        chips(sum, 'Sil')[0]!.props.onPress();
+      });
+      expect(sumAlert.mock.calls[0]![1]).toMatch(/22\.222 adım silinecek\. Skorundan düşer\.$/);
+    } finally {
+      sumAlert.mockRestore();
+    }
+  });
+
   /** A detail whose feed stops at two rows with older ones on the server, Ali's and mine taking turns. */
   function withOlderEntries() {
     const detail = challengeDetail();

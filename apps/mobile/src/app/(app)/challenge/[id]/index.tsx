@@ -2062,16 +2062,39 @@ function Feed({
 
   const remove = async (item: FeedItem) => {
     const label = type ? scoreLabel(type, item.value) : formatNumber(item.value);
+    // An average of the days: a day left empty counts the penalty, so deleting
+    // a typed screen-time day makes the score worse, not smaller. It can be
+    // typed again only as far back as the server takes a typed number, and not
+    // past the end.
+    const penalty =
+      type?.metricType === 'manual_lower_is_better' ? scoreLabel(type, type.missingDayPenalty ?? type.maxPerDay) : null;
+    const retypable =
+      diffDayKeys(item.dayKey, today) <= LIMITS.MANUAL_BACKFILL_DAYS && now < Date.parse(detail.challenge.endsAt);
     const ok = await confirmTr(
       'Girişi sil',
-      `${formatDayKeyFriendly(item.dayKey, today, yesterday)} · ${label} silinecek. Skorundan düşer.`,
+      `${formatDayKeyFriendly(item.dayKey, today, yesterday)} · ${label} silinecek. ${
+        penalty === null
+          ? 'Skorundan düşer.'
+          : retypable
+            ? `O gün boş kalır, yeniden girmezsen ${penalty} sayılır.`
+            : `O güne artık giriş yapamazsın, ${penalty} sayılır.`
+      }`,
       'Sil'
     );
     if (!ok) return;
     setRemovingId(item.id);
     try {
       await removeEntry.mutateAsync(item.id);
-      toast({ title: 'Silindi', body: 'Giriş skorundan düştü.', kind: 'info' });
+      toast({
+        title: 'Silindi',
+        body:
+          penalty === null
+            ? 'Giriş skorundan düştü.'
+            : retypable
+              ? `O günü yeniden girmezsen ${penalty} sayılır.`
+              : `O gün ${penalty} sayılır.`,
+        kind: 'info',
+      });
     } catch (err) {
       toast({ title: 'Silinemedi', body: errorText(err, 'Giriş silinemedi.'), kind: 'danger' });
     } finally {
