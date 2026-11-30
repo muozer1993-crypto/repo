@@ -311,6 +311,16 @@ describe('the formatter cache', () => {
     expect(built(() => spellings.forEach((tz) => expect(dayKeyInTz(at, tz)).toBe('2026-01-05')))).toBe(0);
   });
 
+  it('still refuses a zone Intl refuses once a look-alike of it is kept', () => {
+    // "America/New_York" with a Kelvin sign (U+212A) for its last letter:
+    // toLowerCase() makes that a "k", so a lowercased key met New York's
+    // formatter and read the zone as New York.
+    const kelvin = 'America/New_YorK';
+    expect(isValidTimeZone(kelvin)).toBe(false);
+    expect(dayKeyInTz(at, NY)).toBe('2026-01-05');
+    expect(() => dayKeyInTz(at, kelvin)).toThrow(RangeError);
+  });
+
   it('keeps the 256 zones used last and builds an older one again', () => {
     const others = Intl.supportedValuesOf('timeZone').filter((tz) => tz !== IST).slice(0, 256);
     expect(others).toHaveLength(256);

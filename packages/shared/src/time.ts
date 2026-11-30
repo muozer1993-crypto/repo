@@ -22,18 +22,22 @@ interface LocalParts {
 
 /**
  * One formatter per zone: each holds ICU memory outside the JS heap (about
- * 30 KB). Keyed by the lowercased name, since a zone name matches in any letter
- * case: keyed as written, every new spelling ("eUrOpE/iStAnBuL", of which a long
- * name has billions) built and kept one more, and `PATCH /me` stores whatever
- * spelling it is sent. Offset zones still have thousands of spellings ("+05:30",
- * "+0530", "+05"), so past `FORMATTER_CACHE_MAX` the least recently used one
- * goes: a Map iterates in insertion order, and a hit moves to the end.
+ * 30 KB). Keyed by the name with its ASCII letters lowercased, since a zone name
+ * matches in any letter case: keyed as written, every new spelling
+ * ("eUrOpE/iStAnBuL", of which a long name has billions) built and kept one
+ * more, and `PATCH /me` stores whatever spelling it is sent. Not
+ * `toLowerCase()`: it makes a Kelvin sign (U+212A) a "k", so a "New_York"
+ * written with one, which Intl refuses, would read as New York once that
+ * formatter was here, while the server's `readableZone` sends it to Istanbul.
+ * Offset zones still have thousands of spellings ("+05:30", "+0530", "+05"),
+ * so past `FORMATTER_CACHE_MAX` the least recently used one goes: a Map
+ * iterates in insertion order, and a hit moves to the end.
  */
 const FORMATTER_CACHE_MAX = 256;
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getFormatter(tz: string): Intl.DateTimeFormat {
-  const key = tz.toLowerCase();
+  const key = tz.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   let fmt = formatterCache.get(key);
   if (fmt) {
     formatterCache.delete(key);
