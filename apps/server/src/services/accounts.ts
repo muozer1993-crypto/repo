@@ -232,9 +232,11 @@ export function softDeleteUser(
  * `userId`'s when given) that nothing needs them for any more: all of them but
  * the ones in a çelınc the account stayed in while it is decided, i.e. one
  * still `pending`/`active` with the account `accepted` in it (softDeleteUser
- * moves every other open participation to `left`). Runs inside the caller's
- * transaction and returns how many entries it cleared and the photo addresses
- * it took off, for `removeUnusedPhotos` once that commits.
+ * moves every other open participation to `left`). `dropDeviceHistory` writes
+ * that rule again in its own query, account by account: a change to one is a
+ * change to both. Runs inside the caller's transaction and returns how many
+ * entries it cleared and the photo addresses it took off, for
+ * `removeUnusedPhotos` once that commits.
  */
 function takeTraces(db: Database, userId?: string): { cleared: number; photos: Set<string> } {
   const traces = db

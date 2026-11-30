@@ -1699,13 +1699,14 @@ her `/uploads/<ad>` yolunu alır, aynı yol başkasının girişinde de olabilir
 Sonucu henüz çıkmamış bir çelınctaki (bitişten sonraki saat, süren itiraz) girişlere o an
 dokunulmaz, çünkü kullanıcı o çelıncta kalır ve bir itirazın cevabı o fotoğraf olabilir. Onları
 zamanlayıcı alır: her turda `clearDeletedTraces` silinmiş hesapların, artık bekleyen bir çelıncta
-olmayan girişlerindeki notu ve fotoğrafı aynı kuralla siler. Kural tek yerde (`takeTraces`), hem
-"Hesabı sil" hem bu tur onu kullanır. Bu, güncellemeden önce silinmiş hesapların kalanlarını da
+olmayan girişlerindeki notu ve fotoğrafı aynı kuralla siler; "Hesabı sil" de bu tur da bunun için
+`takeTraces`'i kullanır. Bu, güncellemeden önce silinmiş hesapların kalanlarını da
 ilk turda temizler; o zamanki "Hesabı sil" onlara hiç dokunmuyordu. Telefonun gönderdiği günlük
-adım ve ekran süresi satırları (`steps_daily`, `screen_time_daily`) da aynı kuralla gider
-(`dropDeviceHistory`). Çelınc olsun olmasın her senkronu tutan bu satırlar hesabın gün gün
-kaydıdır ve silinmiş bir hesabınkine, sonucu bekleyen bir çelınctan (bitişten sonraki saat,
-bitişteki rozetler) başka bakan yoktur. Silinmiş hesabın token'ı
+adım ve ekran süresi satırları (`steps_daily`, `screen_time_daily`) da aynı kuralla, ikisinin de
+çağırdığı `dropDeviceHistory` ile gider. Çelınc olsun olmasın her senkronu tutan bu satırlar hesabın
+gün gün kaydıdır ve silinmiş bir hesabınkine, sonucu bekleyen bir çelınctan (bitişten sonraki saat,
+bitişteki rozetler) başka bakan yoktur. Kural böylece iki sorguda ayrı ayrı yazılı: `takeTraces`'te
+giriş giriş, `dropDeviceHistory`'de hesap hesap; biri değişirse öbürü de değişmeli. Silinmiş hesabın token'ı
 ayrı bir 401 mesajı alır ("Bu hesap kapatıldı…"): ona "tekrar giriş yap" demek boşa umut olurdu. Telefonlarda
 önbelleğe girmiş bir kopya (fotoğraflar bir yıl önbellekte durur) sunucudan silinemez.
 
