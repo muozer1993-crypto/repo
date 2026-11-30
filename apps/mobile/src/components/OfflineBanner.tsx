@@ -33,24 +33,38 @@ export function OfflineFrame({ children }: { children: ReactNode }) {
   const signedIn = useAuth((state) => !!state.token);
   const insets = useSafeAreaInsets();
   const shown = signedIn && checked && !online;
-  const moved = signedIn && longOffline && serverUrlIsEditable();
+  const editable = serverUrlIsEditable();
+  const moved = signedIn && longOffline && editable;
   // kept while hidden, so the strip coming back has its height from the first frame
   const [stripHeight, setStripHeight] = useState(0);
+  // A build with its address baked in has none to fix: Ayarlar shows no
+  // Sunucu card there, so "Adresi düzelt →" would lead nowhere.
+  const text = moved
+    ? 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →'
+    : editable
+      ? 'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →'
+      : 'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir.';
+  const label = moved
+    ? 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz'
+    : editable
+      ? 'Sunucuya ulaşılamıyor, adresi düzenle'
+      : 'Sunucuya ulaşılamıyor, girdiklerin kaydedildi';
 
   return (
     <>
       {shown ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={moved ? 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz' : 'Sunucuya ulaşılamıyor, adresi düzenle'}
+          accessibilityLabel={label}
           onPress={() => router.push('/settings')}
           onLayout={(event) => setStripHeight(event.nativeEvent.layout.height)}
           style={[styles.wrap, { paddingTop: insets.top + STRIP_PADDING }]}>
           <View style={styles.dot} />
-          <Text variant="micro" color={Colors.white} numberOfLines={1} style={styles.text}>
-            {moved
-              ? 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →'
-              : 'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →'}
+          {/* Wraps instead of cutting: on one line no phone ever showed the
+              "Adresi düzelt →" that says what a tap does, and at a larger
+              font the moved text lost its own. */}
+          <Text variant="micro" color={Colors.white} style={styles.text}>
+            {text}
           </Text>
         </Pressable>
       ) : null}

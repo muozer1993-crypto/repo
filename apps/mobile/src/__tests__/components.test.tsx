@@ -810,6 +810,7 @@ describe('the offline strip', () => {
   afterEach(() => {
     Object.assign(mockConnection, { online: true, checked: true, longOffline: false });
     mockAuth.token = 'token';
+    delete process.env.EXPO_PUBLIC_KOYDUM_API_URL;
   });
 
   /** what a screen under the strip would read, and how often it mounted */
@@ -853,6 +854,51 @@ describe('the offline strip', () => {
     const [strip] = stripOf(tree);
     expect(StyleSheet.flatten(strip!.props.style).paddingTop).toBe(46);
     expect(seen.insets).toMatchObject({ top: 0, bottom: 20 });
+    act(() => tree.unmount());
+  });
+
+  /** the strip's own words, as its one text node holds them */
+  const wordsOf = (tree: ReactTestRenderer) => {
+    const [strip] = stripOf(tree);
+    const [words] = strip!.findAll((node) => typeof node.type === 'string' && typeof node.props.children === 'string');
+    return words!;
+  };
+
+  // on one line no phone ever got as far as "Adresi düzelt →", the part that
+  // says what a tap does, and at a larger font the moved text lost its own
+  it('wraps its words instead of cutting the end off', () => {
+    mockConnection.online = false;
+    const tree = render();
+    expect(wordsOf(tree).props.children).toBe(
+      'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →'
+    );
+    expect(wordsOf(tree).props.numberOfLines).toBeUndefined();
+
+    mockConnection.longOffline = true;
+    act(() =>
+      tree.update(
+        <SafeAreaProvider initialMetrics={SAFE_AREA}>
+          <OfflineFrame>
+            <Probe />
+          </OfflineFrame>
+        </SafeAreaProvider>
+      )
+    );
+    expect(wordsOf(tree).props.children).toBe('Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →');
+    expect(wordsOf(tree).props.numberOfLines).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
+  // shown whole, "Adresi düzelt →" would send a build with its address baked
+  // in to an Ayarlar that has no Sunucu card
+  it('offers no address to fix on a build that has its own', () => {
+    process.env.EXPO_PUBLIC_KOYDUM_API_URL = 'https://koydum.example.com';
+    mockConnection.online = false;
+    mockConnection.longOffline = true;
+    const tree = render();
+    expect(wordsOf(tree).props.children).toBe('Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir.');
+    const [strip] = stripOf(tree);
+    expect(strip!.props.accessibilityLabel).toBe('Sunucuya ulaşılamıyor, girdiklerin kaydedildi');
     act(() => tree.unmount());
   });
 
