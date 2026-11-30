@@ -34,7 +34,7 @@ import {
 } from '@/services/focus';
 import { useChallengeTimezone } from '@/hooks/useTimezone';
 import { USE_NATIVE_DRIVER, useAnimatedValue } from '@/utils/animation';
-import { useLevel } from '@/store/auth';
+import { useAuth, useLevel } from '@/store/auth';
 import { Colors, Radius, Spacing } from '@/theme';
 import { safeDayKey, safeTodayKey } from '@/utils/datetime';
 import { errorText } from '@/utils/errors';
@@ -91,7 +91,15 @@ export default function FocusScreen() {
     let alive = true;
     void loadSession(Date.now()).then((stored) => {
       if (!alive) return;
-      if (stored && stored.challengeId === id) setSession(stored);
+      // A session another account left here (the phone changed hands, both
+      // play this çelınc) is not this one's: restored, a finished one went up
+      // again as this account's minutes and a burnt one offered to save them.
+      // The account is read here, not as a dependency: running this again
+      // mid-session would turn the live session into a burnt one.
+      const owner = useAuth.getState().me?.id;
+      if (stored && stored.challengeId === id && (!stored.ownerId || stored.ownerId === owner)) {
+        setSession(stored);
+      }
       setRestored(true);
     });
     return () => {
@@ -245,7 +253,7 @@ export default function FocusScreen() {
     setSavedMinutes(null);
     setQueuedMinutes(null);
     setSaveError(null);
-    setSession(createSession(id, target, uuidV4(), stamp));
+    setSession(createSession(id, target, uuidV4(), stamp, useAuth.getState().me?.id));
     if (Platform.OS !== 'web') {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     }

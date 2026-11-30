@@ -20,8 +20,10 @@ export const RENEW_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
  * Removes what a session keeps on the phone: the token and its renewal stamp,
  * the stored profile, the server id it vouched for, the push token it
  * registered, the inbox cursor (otherwise the next account's first poll
- * replays this one's history as local notifications), and the check-in
- * çelıncs kept for a start with no connection (services/savedDetails). The
+ * replays this one's history as local notifications), the check-in çelıncs
+ * kept for a start with no connection (services/savedDetails), and the focus
+ * session (a finished one left on its 🎉 screen was posted again, as the next
+ * account's minutes, when that account opened the same çelınc's timer). The
  * store's logout, account deletion included, and the headless task after a
  * 401 all end a session with it. The offline queue is not part of it: it
  * waits for the next sign-in (services/offlineQueue).
@@ -34,6 +36,7 @@ export async function forgetStoredSession(): Promise<void> {
     removeItem(StorageKeys.serverId),
     removeItem(StorageKeys.pushToken),
     removeItem(StorageKeys.lastInboxId),
+    removeItem(StorageKeys.focusSession),
     forgetSavedChallengeDetails(),
   ]);
 }

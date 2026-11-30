@@ -15,6 +15,7 @@ import type { Me } from '@koydum/shared';
 
 import { ApiClient } from '@/lib/api';
 import { StorageKeys, getItem, getJson, removeItem, setItem, setJson } from '@/lib/storage';
+import { createSession, saveSession, tick } from '@/services/focus';
 import { flushPendingPushClear } from '@/services/pushClear';
 import { useAuth } from '@/store/auth';
 import { clockSkewMs, noteServerTime } from '@/utils/serverClock';
@@ -40,6 +41,18 @@ describe('logout', () => {
     await useAuth.getState().logout();
 
     expect(await getItem(StorageKeys.savedDetails)).toBeNull();
+  });
+
+  it('takes a focus session left on the phone with it', async () => {
+    // 45 minutes, posted, left on the 🎉 screen with back instead of "Bitir":
+    // the next account to open the same çelınc's timer posted them again as its own
+    const now = Date.now();
+    await saveSession(tick(createSession('c-1', 45, 'session-1', now - 45 * 60_000, ME.id), now));
+    useAuth.setState({ token: 'tok', me: ME });
+
+    await useAuth.getState().logout();
+
+    expect(await getItem(StorageKeys.focusSession)).toBeNull();
   });
 
   it("asks the server to clear only this phone's push token", async () => {

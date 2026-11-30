@@ -32,6 +32,13 @@ export interface FocusSession {
   /** set when the app went to the background, used for the grace window */
   leftAt: number | null;
   status: FocusStatus;
+  /**
+   * The account that started it. Another account signed in on this phone is
+   * never shown it, nor posts it as its own minutes (the server keys a replay
+   * on the account too). One stored before this field existed goes with
+   * whoever is signed in, as a parked entry does.
+   */
+  ownerId?: string;
 }
 
 export interface FocusSnapshot {
@@ -46,7 +53,8 @@ export function createSession(
   challengeId: string,
   targetMinutes: number,
   sessionId: string,
-  now: number
+  now: number,
+  ownerId?: string
 ): FocusSession {
   return {
     sessionId,
@@ -57,6 +65,7 @@ export function createSession(
     segmentStartedAt: now,
     leftAt: null,
     status: 'running',
+    ...(ownerId ? { ownerId } : {}),
   };
 }
 

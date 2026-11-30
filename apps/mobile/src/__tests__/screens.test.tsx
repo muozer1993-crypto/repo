@@ -7208,6 +7208,71 @@ describe('a focus session the server did not answer for', () => {
   });
 });
 
+describe('a focus session another account left on the phone', () => {
+  // Ali played the same çelınc on this phone and signed out; a tick still on
+  // its way as his logout ran wrote his session back
+  const ALI = 'u-ali';
+  const { abandon, createSession, saveSession, tick } = require('@/services/focus') as typeof import('@/services/focus');
+  const { StorageKeys, getJson } = require('@/lib/storage') as typeof import('@/lib/storage');
+
+  async function openFocus(): Promise<ReactTestRenderer> {
+    searchParams.id = 'c-1';
+    const detail = challengeDetail();
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: { ...detail.challenge, typeKey: 'odak_seansi', metricType: 'focus_minutes' as const, unit: 'dk' },
+    }));
+    api.addEntry = jest.fn(async (_id: string, body: { value: number }) => ({
+      entry: { id: 'f-1', value: body.value, source: 'focus', status: 'ok' },
+      standings: [],
+    }));
+    const FocusScreen = require('@/app/(app)/focus/[id]').default;
+    const tree = renderScreen(<FocusScreen />);
+    await settle();
+    return tree;
+  }
+
+  afterEach(async () => {
+    await act(async () => {
+      await saveSession(null);
+    });
+  });
+
+  it("does not post a finished one as this account's minutes", async () => {
+    const now = Date.now();
+    await saveSession(tick(createSession('c-1', 45, 'session-of-ali', now - 46 * 60_000, ALI), now - 60_000));
+    const tree = await openFocus();
+
+    // the server keys a replay on the account too: for this one it was a new 45
+    expect(api.addEntry).not.toHaveBeenCalled();
+    expect(rendered(tree)).toContain('Odak Seansı');
+    expect(rendered(tree)).not.toContain('skoruna eklendi');
+  });
+
+  it('offers no "kaydet" for a burnt one', async () => {
+    const now = Date.now();
+    await saveSession(abandon(createSession('c-1', 45, 'session-of-ali', now - 13 * 60_000, ALI), now - 60_000));
+    const tree = await openFocus();
+
+    expect(rendered(tree)).not.toContain('Seans yandı');
+    expect(tree.root.findAll((node) => node.props.title === '12dk kaydet')).toHaveLength(0);
+    expect(rendered(tree)).toContain('Odak Seansı');
+  });
+
+  it("brings back this account's own, and starts the next one under it", async () => {
+    const now = Date.now();
+    await saveSession(tick(createSession('c-1', 45, 'session-1', now - 46 * 60_000, ME.id), now - 60_000));
+    const tree = await openFocus();
+    expect(api.addEntry).toHaveBeenCalledWith('c-1', expect.objectContaining({ value: 45, sessionId: 'session-1' }));
+    expect(rendered(tree)).toContain('45dk skoruna eklendi.');
+
+    press(tree, 'Bir tur daha');
+    press(tree, 'Başlat');
+    await settle();
+    expect(await getJson(StorageKeys.focusSession)).toMatchObject({ status: 'running', ownerId: ME.id });
+  });
+});
+
 describe('effort that would not count', () => {
   /** A focus çelınc that ends `msLeft` from now. */
   function focusEndingIn(msLeft: number) {
