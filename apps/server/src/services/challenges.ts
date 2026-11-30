@@ -211,9 +211,19 @@ const SCORED_PER_DAY: readonly MetricType[] = ['daily_boolean', 'checkin_deadlin
 
 const DAY_MS = 86_400_000;
 
+/**
+ * Zones `isValidTimeZone` already passed. It builds an Intl formatter per
+ * call, and the home list asked it again for every player of every card. Only
+ * zones Intl takes are kept, as shared's formatters are: the ones stored on rows.
+ */
+const readableZones = new Set<string>();
+
 /** the zone `challengeWindow` falls back to for one it cannot read */
 function readableZone(tz: string): string {
-  return isValidTimeZone(tz) ? tz : DEFAULT_TIMEZONE;
+  if (readableZones.has(tz)) return tz;
+  if (!isValidTimeZone(tz)) return DEFAULT_TIMEZONE;
+  readableZones.add(tz);
+  return tz;
 }
 
 /**
@@ -409,7 +419,8 @@ export function scoringBar(db: Database, challenge: ChallengeRow): ScoringBar | 
     return { creatorTz, creatorDays, days: creatorDays };
   }
   const creatorDays = checkinPlayableDays(challenge, type, creatorTz).length;
-  return { creatorTz, creatorDays, days: Math.min(creatorDays, fewestCheckinDays(db, challenge, type)) };
+  const fewest = fewestCheckinDays(db, challenge, type, new Map([[creatorTz, creatorDays]]));
+  return { creatorTz, creatorDays, days: Math.min(creatorDays, fewest) };
 }
 
 /**
@@ -426,15 +437,23 @@ export function scoringBar(db: Database, challenge: ChallengeRow): ScoringBar | 
  * missed one. A friend with no deadline at all (a one-day erken_yat that ends
  * at 15:59 in New York) does not: on a count of 0 nobody could play, so he
  * keeps his none and the others keep theirs.
+ *
+ * `byZone` holds the counts already worked out, by zone (the creator's, from
+ * `scoringBar`): a count depends on nothing else, and most of a group shares
+ * a zone.
  */
-function fewestCheckinDays(db: Database, challenge: ChallengeRow, type: ChallengeType): number {
+function fewestCheckinDays(db: Database, challenge: ChallengeRow, type: ChallengeType, byZone: Map<string, number>): number {
   // rows from before `joined_at` was always set count as having joined
   const joined = participantRows(db, challenge.id).filter((p) => p.status === 'accepted' || p.joined_at !== null);
   const users = userMap(db, joined.map((p) => p.user_id));
   let fewest = Number.POSITIVE_INFINITY;
   for (const participant of joined) {
     const tz = participantTimezone(participant, users.get(participant.user_id));
-    const days = checkinPlayableDays(challenge, type, tz).length;
+    let days = byZone.get(tz);
+    if (days === undefined) {
+      days = checkinPlayableDays(challenge, type, tz).length;
+      byZone.set(tz, days);
+    }
     // nobody can play on a count of 0: such a friend simply has no day
     if (days > 0) fewest = Math.min(fewest, days);
   }
@@ -604,12 +623,13 @@ function rankAccepted(
   users: Map<string, UserRow>,
   entriesByUser: Map<string, ScoreInput['entries']>,
   now: Date,
+  knownBar?: ScoringBar | null,
 ): { ranking: RankingResult; days: Map<string, number> } {
   const perUserWindow = type.metricType === 'manual_lower_is_better';
   const trims = SCORED_PER_DAY.includes(type.metricType);
   const days = new Map<string, number>();
   const playable = perUserWindow ? playableFrom(db, challenge) : 0;
-  const bar = trims ? scoringBar(db, challenge) : null;
+  const bar = trims ? (knownBar !== undefined ? knownBar : scoringBar(db, challenge)) : null;
 
   const inputs: ScoreInput[] = accepted.map((participant) => {
     const tz = participantTimezone(participant, users.get(participant.user_id));
@@ -699,8 +719,17 @@ function lastPhoneSyncs(db: Database, challenge: ChallengeRow, type: ChallengeTy
  * challenge is not scored again at all: the home list asks for every çelınc
  * its reader ever played once a minute, and re-scored each one to throw the
  * scores away. One finished before `final_days` (migration 021) is.
+ *
+ * `bar` is the çelınc's `ScoringBar` when the caller already worked it out for
+ * this read (`buildSummary`, whose reader's days need it too); left out, it is
+ * worked out here. Null is a bar too: no trim.
  */
-export function computeStandings(db: Database, challenge: ChallengeRow, now: Date = new Date()): ParticipantView[] {
+export function computeStandings(
+  db: Database,
+  challenge: ChallengeRow,
+  now: Date = new Date(),
+  bar?: ScoringBar | null,
+): ParticipantView[] {
   const type = typeForChallenge(challenge);
   const participants = participantRows(db, challenge.id);
   const users = userMap(db, participants.map((p) => p.user_id));
@@ -735,7 +764,7 @@ export function computeStandings(db: Database, challenge: ChallengeRow, now: Dat
     }
   }
 
-  const scored = stored ? null : rankAccepted(db, challenge, type, accepted, users, byUser, now);
+  const scored = stored ? null : rankAccepted(db, challenge, type, accepted, users, byUser, now, bar);
   const days = scored?.days ?? new Map(accepted.map((p) => [p.user_id, Number(p.final_days)]));
   const byUserResult = new Map(scored?.ranking.results.map((r) => [r.userId, r]));
   const syncs = lastPhoneSyncs(db, challenge, type, accepted.map((p) => p.user_id));

@@ -25,7 +25,7 @@ import type {
 import { countOf, type ChallengeRow, type Database, type DisputeRow, type EntryRow, type ParticipantRow, type TauntRow, type UserRow } from '../db/index.js';
 import { badRequest, forbidden, notFound } from '../errors.js';
 import { asVulgarityLevel, toChallenge, toDispute, toEntry, toFeedItem, toTaunt } from '../serialize.js';
-import { computeStandings, disputesOpenUntil, getChallengeRow, participantTimezone, scoringWindow } from './challenges.js';
+import { computeStandings, disputesOpenUntil, getChallengeRow, participantTimezone, scoringBar, scoringWindow } from './challenges.js';
 import { disputeDeadlines, disputeThreshold, disputedEntries } from './entries.js';
 import { isBlockedBetween } from './friends.js';
 import { canonicalInstant } from './notifications.js';
@@ -103,6 +103,28 @@ export function unreadTauntCount(db: Database, userId: string, challengeId: stri
   } catch {
     // SQLite build without JSON1: the badge is cosmetic, never fail the request.
     return 0;
+  }
+}
+
+/**
+ * `unreadTauntCount` for every çelınc at once, for a reader's whole list: one
+ * scan of their unread rows instead of one per card.
+ */
+export function unreadTauntCounts(db: Database, userId: string): Map<string, number> {
+  try {
+    const rows = db
+      .prepare(
+        `SELECT json_extract(data, '$.challengeId') AS challenge_id, COUNT(*) AS n FROM notifications
+          WHERE user_id = ? AND type = 'taunt' AND read_at IS NULL
+          GROUP BY challenge_id`,
+      )
+      .all(userId) as { challenge_id: unknown; n: number }[];
+    const counts = new Map<string, number>();
+    for (const row of rows) if (typeof row.challenge_id === 'string') counts.set(row.challenge_id, Number(row.n));
+    return counts;
+  } catch {
+    // no JSON1, as above: every card shows none
+    return new Map();
   }
 }
 
@@ -368,8 +390,20 @@ export function pokeTargetList(
   return targets;
 }
 
-export function buildSummary(db: Database, challenge: ChallengeRow, userId: string, now: Date = new Date()): ChallengeSummary {
-  const participants: ParticipantView[] = computeStandings(db, challenge, now);
+/**
+ * `unreadTaunts` is this card's count when the caller read a whole list's at
+ * once (`unreadTauntCounts`); left out, it is read here.
+ */
+export function buildSummary(
+  db: Database,
+  challenge: ChallengeRow,
+  userId: string,
+  now: Date = new Date(),
+  unreadTaunts?: number,
+): ChallengeSummary {
+  // the standings and this reader's days read the same bar: worked out once
+  const bar = scoringBar(db, challenge);
+  const participants: ParticipantView[] = computeStandings(db, challenge, now, bar);
   const membership = getParticipant(db, challenge.id, userId);
   // The zone entry validation reads this reader's days in. Their profile's
   // follows the phone (login after travel, "Cihazdan güncelle"), and an app
@@ -377,14 +411,14 @@ export function buildSummary(db: Database, challenge: ChallengeRow, userId: stri
   const myTimezone = membership ? participantTimezone(membership, getUserRow(db, userId)) : null;
   // and which of those days count: the app's own count of them gives a friend
   // in another zone the extra day `scoringWindow` refuses
-  const myWindow = myTimezone ? scoringWindow(db, challenge, myTimezone) : [];
+  const myWindow = myTimezone ? scoringWindow(db, challenge, myTimezone, bar) : [];
   const first = myWindow[0];
   const last = myWindow[myWindow.length - 1];
   return {
     challenge: toChallenge(challenge),
     participants,
     me: participants.find((p) => p.user.id === userId) ?? null,
-    unreadTaunts: unreadTauntCount(db, userId, challenge.id),
+    unreadTaunts: unreadTaunts ?? unreadTauntCount(db, userId, challenge.id),
     myTimezone,
     myDays: first !== undefined && last !== undefined ? { first, last } : null,
   };

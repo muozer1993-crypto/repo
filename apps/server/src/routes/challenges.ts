@@ -48,6 +48,7 @@ import {
   requireChallengeRow,
   requireMembership,
   requireUserRow,
+  unreadTauntCounts,
   zoneShortCopy,
 } from '../services/challengeViews.js';
 import {
@@ -401,7 +402,8 @@ export default async function challengeRoutes(app: FastifyInstance): Promise<voi
       )
       .all(...(params as never[])) as ChallengeRow[];
 
-    return rows.map((row) => buildSummary(db, row, me.id, app.now()));
+    const unread = unreadTauntCounts(db, me.id);
+    return rows.map((row) => buildSummary(db, row, me.id, app.now(), unread.get(row.id) ?? 0));
   });
 
   // -------------------------------------------------------------------------

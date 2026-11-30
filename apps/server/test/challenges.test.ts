@@ -10,13 +10,16 @@ import {
   computeStandings,
   getChallengeRow,
   invitableFor,
+  participantTimezone,
   runSchedulerOnce,
+  scoringBar,
+  scoringWindow,
   sendNudges,
   sendReminders,
 } from '../src/services/challenges.js';
-import { pokeTargetList } from '../src/services/challengeViews.js';
+import { getParticipant, getUserRow, pokeTargetList, unreadTauntCount } from '../src/services/challengeViews.js';
 import { disputedEntries } from '../src/services/entries.js';
-import { listByType } from '../src/services/notifications.js';
+import { listByType, notify } from '../src/services/notifications.js';
 import { authed, befriend, makeApp, registerUser, type RegisteredUser, type TestApp } from './helpers.js';
 
 let harness: TestApp | null = null;
@@ -3975,15 +3978,15 @@ describe('GET /leaderboard', () => {
 // ---------------------------------------------------------------------------
 
 describe('what one read works out', () => {
-  /** How many times a statement whose SQL matches `pattern` is read with `.all()` while `fn` runs. */
-  async function reads(h: TestApp, pattern: RegExp, fn: () => unknown): Promise<number> {
-    type All = (this: { source: string }, ...args: unknown[]) => unknown;
-    const proto = Object.getPrototypeOf(h.db.prepare('SELECT 1')) as { all: All };
-    const all = proto.all;
+  /** How many times a statement whose SQL matches `pattern` is read with `.all()` (or `.get()`) while `fn` runs. */
+  async function reads(h: TestApp, pattern: RegExp, fn: () => unknown, method: 'all' | 'get' = 'all'): Promise<number> {
+    type Read = (this: { source: string }, ...args: unknown[]) => unknown;
+    const proto = Object.getPrototypeOf(h.db.prepare('SELECT 1')) as { all: Read; get: Read };
+    const read = proto[method];
     let count = 0;
-    const spy = vi.spyOn(proto, 'all').mockImplementation(function (this: { source: string }, ...args: unknown[]) {
+    const spy = vi.spyOn(proto, method).mockImplementation(function (this: { source: string }, ...args: unknown[]) {
       if (pattern.test(this.source)) count += 1;
-      return all.apply(this, args);
+      return read.apply(this, args);
     });
     try {
       await fn();
@@ -3999,9 +4002,47 @@ describe('what one read works out', () => {
   const ENTRIES = /^SELECT \* FROM entries WHERE challenge_id = \?$/;
   /** the newest entry per player, which a finished çelınc's stored standings read instead */
   const NEWEST = /MAX\(created_at\) AS at FROM entries/;
+  /** one çelınc's unread taunts, counted for it alone (`unreadTauntCount`, read with `.get()`) */
+  const UNREAD_OF_ONE = /json_extract\(data, '\$\.challengeId'\) = \?/;
 
   function get(h: TestApp, user: RegisteredUser, url: string) {
     return authed(h.app, user.token)({ method: 'GET', url });
+  }
+
+  /**
+   * What the list card, the detail and the results tell `reader` about one
+   * çelınc, against each part worked out on its own, as every read did before
+   * a card shared that work: the standings with their own bar, the reader's
+   * days with theirs, the unread taunts counted for this çelınc alone.
+   */
+  async function expectAsAlone(h: TestApp, reader: RegisteredUser, challengeId: string): Promise<void> {
+    const row = getChallengeRow(h.db, challengeId)!;
+    const participants = computeStandings(h.db, row, h.now());
+    const membership = getParticipant(h.db, challengeId, reader.me.id)!;
+    const myTimezone = participantTimezone(membership, getUserRow(h.db, reader.me.id));
+    const days = scoringWindow(h.db, row, myTimezone);
+    const alone = JSON.parse(
+      JSON.stringify({
+        participants,
+        me: participants.find((p) => p.user.id === reader.me.id) ?? null,
+        unreadTaunts: unreadTauntCount(h.db, reader.me.id, challengeId),
+        myTimezone,
+        myDays: days.length > 0 ? { first: days[0], last: days[days.length - 1] } : null,
+      }),
+    ) as Pick<ChallengeSummary, 'participants' | 'me' | 'unreadTaunts' | 'myTimezone' | 'myDays'>;
+    const parts = (summary: ChallengeSummary) => ({
+      participants: summary.participants,
+      me: summary.me,
+      unreadTaunts: summary.unreadTaunts,
+      myTimezone: summary.myTimezone,
+      myDays: summary.myDays,
+    });
+    // the list leaves out a çelınc its reader left or said no to
+    const listed = membership.status === 'accepted' || membership.status === 'invited';
+    const card = (await get(h, reader, '/challenges')).json<ChallengeSummary[]>().find((s) => s.challenge.id === challengeId);
+    expect(card ? parts(card) : null).toEqual(listed ? alone : null);
+    expect(parts((await get(h, reader, `/challenges/${challengeId}`)).json<ChallengeDetail>())).toEqual(alone);
+    expect((await get(h, reader, `/challenges/${challengeId}/results`)).json<ChallengeResults>().standings).toEqual(alone.participants);
   }
 
   /** Everything every reader is answered about one çelınc, byte for byte. */
@@ -4122,6 +4163,15 @@ describe('what one read works out', () => {
     expect((await detail(sam)).myDays).toEqual({ first: '2026-11-11', last: '2026-11-16' });
     expect((await detail(mert)).myDays).toEqual({ first: '2026-11-10', last: '2026-11-15' });
     expect((await detail(can)).myDays).toEqual({ first: '2026-11-10', last: '2026-11-15' });
+    // A list card and the detail work that bar out once too, for the standings
+    // and for their reader's days, and tell every reader (Can, who left, too)
+    // what working each part out on its own tells them
+    expect(scoringBar(h.db, running)).toEqual({ creatorTz: 'Europe/Istanbul', creatorDays: 7, days: 6 });
+    expect(await reads(h, PLAYERS, () => get(h, ali, '/challenges'))).toBe(2);
+    // (plus the itirazlar on Mert's rows: `disputedEntries`)
+    expect(await reads(h, PLAYERS, () => get(h, ali, `/challenges/${challengeId}`))).toBe(3);
+    const readers = [ali, leyla, sam, can, mert];
+    for (const reader of readers) await expectAsAlone(h, reader, challengeId);
 
     await tapUntil('2026-11-17T00:00:00.000Z');
     h.setNow('2026-11-16T22:00:00.000Z');
@@ -4143,13 +4193,14 @@ describe('what one read works out', () => {
     // Finished, it is read from what was stored, not scored again on every poll,
     // and answers byte for byte what scoring it answers (a row finished before
     // `final_days` still is)
-    const readers = [ali, leyla, sam, can, mert];
     const answered = await everything(h, readers, challengeId);
     expect(await reads(h, ENTRIES, () => get(h, ali, '/challenges'))).toBe(0);
     expect(await reads(h, ENTRIES, () => get(h, ali, `/challenges/${challengeId}`))).toBe(0);
+    for (const reader of readers) await expectAsAlone(h, reader, challengeId);
     h.db.prepare('UPDATE challenge_participants SET final_days = NULL WHERE challenge_id = ?').run(challengeId);
     expect(await reads(h, ENTRIES, () => get(h, ali, '/challenges'))).toBe(1);
     expect(await everything(h, readers, challengeId)).toEqual(answered);
+    for (const reader of readers) await expectAsAlone(h, reader, challengeId);
     const restore = h.db.prepare('UPDATE challenge_participants SET final_days = ? WHERE challenge_id = ? AND user_id = ?');
     for (const row of stored) restore.run(row.final_days, challengeId, row.user_id);
 
@@ -4224,6 +4275,95 @@ describe('what one read works out', () => {
     // the same as scoring it again answers
     h.db.prepare('UPDATE challenge_participants SET final_days = NULL WHERE challenge_id = ?').run(challengeId);
     expect((await results()).body).toBe(answered);
+  });
+
+  it("counts a list's unread taunts in one read, as each çelınc counts its own", async () => {
+    harness = await makeApp({ now: NOW });
+    const h = harness;
+    const ali = await registerUser(h.app, 'ali', { displayName: 'Ali' });
+    const veli = await registerUser(h.app, 'veli', { displayName: 'Veli' });
+    const cem = await registerUser(h.app, 'cem', { displayName: 'Cem' });
+    befriend(h.app, ali.me.id, veli.me.id);
+    befriend(h.app, veli.me.id, cem.me.id);
+    const open = async (creator: RegisteredUser, friend: RegisteredUser, title: string) => {
+      const created = await createChallenge(h, creator, { title, participantIds: [friend.me.id] });
+      expect(created.statusCode).toBe(201);
+      const id = created.json<Challenge>().id;
+      expect((await authed(h.app, friend.token)({ method: 'POST', url: `/challenges/${id}/accept` })).statusCode).toBe(200);
+      return id;
+    };
+    const taunted = await open(ali, veli, 'Pazar yürüyüşü');
+    const quiet = await open(ali, veli, 'Hafta içi yürüyüş');
+    const elsewhere = await open(veli, cem, 'Cem ile yürüyüş');
+    const tell = (user: RegisteredUser, challengeId: string, type: 'taunt' | 'poke' = 'taunt') =>
+      notify(h.db, { userId: user.me.id, type, title: 'KOYDUM MU?', body: 'Yedin', data: { challengeId }, createdAt: iso(h) });
+    // Ali: two unread taunts on one çelınc, one he read, a poke, and one on a
+    // çelınc he is not in; Veli: one of his own
+    tell(ali, taunted);
+    tell(ali, taunted);
+    const read = tell(ali, taunted);
+    h.db.prepare('UPDATE notifications SET read_at = ? WHERE id = ?').run(iso(h), read.id);
+    tell(ali, taunted, 'poke');
+    tell(ali, elsewhere);
+    tell(veli, taunted);
+
+    const unread = async (user: RegisteredUser) =>
+      Object.fromEntries((await get(h, user, '/challenges')).json<ChallengeSummary[]>().map((s) => [s.challenge.id, s.unreadTaunts]));
+    expect(await unread(ali)).toEqual({ [taunted]: 2, [quiet]: 0 });
+    expect(await unread(veli)).toEqual({ [taunted]: 1, [quiet]: 0, [elsewhere]: 0 });
+    for (const id of [taunted, quiet]) await expectAsAlone(h, ali, id);
+    for (const id of [taunted, quiet, elsewhere]) await expectAsAlone(h, veli, id);
+    // the list reads them once for all its cards; the detail still for its own
+    expect(await reads(h, UNREAD_OF_ONE, () => get(h, ali, '/challenges'), 'get')).toBe(0);
+    expect(await reads(h, UNREAD_OF_ONE, () => get(h, ali, `/challenges/${taunted}`), 'get')).toBe(1);
+  });
+
+  it('checks a zone once, and works its check-in days out once however many players share it', async () => {
+    harness = await makeApp({ now: '2026-11-10T09:50:00.000Z' });
+    const h = harness;
+    const ali = await registerUser(h.app, 'ali', { displayName: 'Ali' });
+    const leyla = await registerUser(h.app, 'leyla', { displayName: 'Leyla', timezone: 'Europe/London' });
+    const can = await registerUser(h.app, 'can', { displayName: 'Can' });
+    const cem = await registerUser(h.app, 'cem', { displayName: 'Cem' });
+    for (const friend of [leyla, can, cem]) befriend(h.app, ali.me.id, friend.me.id);
+    const accept = (user: RegisteredUser, id: string) => authed(h.app, user.token)({ method: 'POST', url: `/challenges/${id}/accept` });
+    const created = await createChallenge(h, ali, {
+      typeKey: 'erken_yat',
+      deadlineTime: '23:00',
+      participantIds: [leyla.me.id, can.me.id, cem.me.id],
+      endsAt: '2026-11-16T20:59:59.999Z',
+    });
+    const challengeId = created.json<Challenge>().id;
+    expect((await accept(leyla, challengeId)).statusCode).toBe(200);
+    const steps = (await createChallenge(h, ali, { participantIds: [leyla.me.id] })).json<Challenge>().id;
+    expect((await accept(leyla, steps)).statusCode).toBe(200);
+
+    // a list read builds no Intl formatter to check zones it already checked
+    await get(h, ali, '/challenges');
+    const formatters = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      expect((await get(h, ali, '/challenges')).statusCode).toBe(200);
+      expect(formatters).not.toHaveBeenCalled();
+    } finally {
+      formatters.mockRestore();
+    }
+
+    // and the bar works each zone's check-in days out once: two more players
+    // in Istanbul, the creator's zone, add no zone arithmetic to it
+    const zoneWork = (): number => {
+      const parts = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+      try {
+        expect(scoringBar(h.db, getChallengeRow(h.db, challengeId)!)).toEqual({ creatorTz: 'Europe/Istanbul', creatorDays: 7, days: 7 });
+        return parts.mock.calls.length;
+      } finally {
+        parts.mockRestore();
+      }
+    };
+    const before = zoneWork();
+    expect(before).toBeGreaterThan(0);
+    for (const friend of [can, cem]) expect((await accept(friend, challengeId)).statusCode).toBe(200);
+    expect(zoneWork()).toBe(before);
+    for (const reader of [ali, leyla, can, cem]) await expectAsAlone(h, reader, challengeId);
   });
 });
 
