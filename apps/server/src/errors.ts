@@ -106,6 +106,13 @@ const FASTIFY_MESSAGES: Record<string, { status: number; code: string; message: 
 const MULTIPART_STREAM_MESSAGE = /multipart data|Premature close|Unexpected end of form/i;
 
 /**
+ * busboy cannot start on the request's Content-Type: no boundary in it (a client
+ * that sets `multipart/form-data` by hand), or one longer than its search allows.
+ * The same header would fail again, so it is not "the connection dropped".
+ */
+const MULTIPART_HEADER_MESSAGE = /Boundary not found|needle cannot/i;
+
+/**
  * How many zod issues a 400 lists. The app only shows the message, and the first
  * few issues are all a person reading the reply needs; every bad item of a list
  * is an issue of its own, and a 64 KB body of them came back as megabytes of JSON.
@@ -152,6 +159,25 @@ export function errorHandler(error: Error, request: FastifyRequest, reply: Fasti
   }
 
   if (typeof error.message === 'string' && MULTIPART_STREAM_MESSAGE.test(error.message)) {
+    void reply.code(400).send({
+      error: { code: 'invalid_multipart', message: 'Dosya yüklenemedi, bağlantı koptu. Tekrar dene.' },
+    } satisfies ErrorBody);
+    return;
+  }
+
+  if (typeof error.message === 'string' && MULTIPART_HEADER_MESSAGE.test(error.message)) {
+    void reply.code(400).send({
+      error: { code: 'invalid_multipart', message: 'Dosya yüklemek için multipart form gerekli.' },
+    } satisfies ErrorBody);
+    return;
+  }
+
+  // The client hung up before its body was in: node destroys the request with an
+  // ECONNRESET "aborted" (abortIncoming), which @fastify/multipart hands on while
+  // POST /uploads still waits for the photo's part. Nobody is left to read the
+  // answer and nothing broke here. Keyed on the request itself, so a reset of
+  // anything else the server talks to stays a 500.
+  if (fastifyCode === 'ECONNRESET' && !request.raw.complete) {
     void reply.code(400).send({
       error: { code: 'invalid_multipart', message: 'Dosya yüklenemedi, bağlantı koptu. Tekrar dene.' },
     } satisfies ErrorBody);

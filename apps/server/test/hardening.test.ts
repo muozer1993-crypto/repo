@@ -7,6 +7,7 @@
  * a cross-timezone penalty for a day the API refuses, and so on.
  */
 import fs from 'node:fs';
+import net, { type AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -33,7 +34,18 @@ import { notify } from '../src/services/notifications.js';
 import { computeUserStats } from '../src/services/stats.js';
 import { resetPassword } from '../src/services/admin.js';
 import { AttemptLimiter, clientKey } from '../src/services/throttle.js';
-import { DEFAULT_PASSWORD, authed, befriend, makeApp, registerUser, type RegisteredUser, type TestApp } from './helpers.js';
+import {
+  DEFAULT_PASSWORD,
+  JPEG_1X1,
+  TEST_SECRET,
+  authed,
+  befriend,
+  makeApp,
+  multipart,
+  registerUser,
+  type RegisteredUser,
+  type TestApp,
+} from './helpers.js';
 
 let harness: TestApp | null = null;
 
@@ -811,6 +823,97 @@ describe('POST /uploads', () => {
     expect(response.statusCode).toBeGreaterThanOrEqual(400);
     expect(response.statusCode).toBeLessThan(500);
     expect((response.json() as { error: { code: string } }).error.code).not.toBe('internal');
+  });
+
+  /** An app whose log lines the test reads, as the owner's window would show them. */
+  async function loggedApp() {
+    const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'koydum-test-'));
+    const lines: string[] = [];
+    const built = await buildApp({
+      config: {
+        dataDir: ':memory:',
+        dbPath: ':memory:',
+        uploadDir,
+        jwtSecret: TEST_SECRET,
+        logLevel: 'info',
+        publicUrl: 'http://test.local',
+        uploadMinFreeBytes: 0,
+      },
+      logStream: { write: (line) => lines.push(line) },
+    });
+    return {
+      app: built.app,
+      /** The warnings and errors logged so far. */
+      complaints: () =>
+        lines.map((line) => JSON.parse(line) as { level: number; msg: string }).filter((entry) => entry.level >= 40),
+      close: async () => {
+        await built.app.close();
+        fs.rmSync(uploadDir, { recursive: true, force: true });
+      },
+    };
+  }
+
+  it('answers 400 for a multipart Content-Type busboy cannot start on, without an error line', async () => {
+    const logged = await loggedApp();
+    try {
+      await logged.app.ready();
+      const ali = await registerUser(logged.app, 'ali');
+      const { payload } = multipart({ filename: 'kanit.jpg', contentType: 'image/jpeg', content: JPEG_1X1 });
+      // set by hand with no boundary, and a boundary longer than busboy's search takes
+      for (const contentType of ['multipart/form-data', `multipart/form-data; boundary=${'x'.repeat(300)}`]) {
+        const response = await authed(logged.app, ali.token)({
+          method: 'POST',
+          url: '/uploads',
+          headers: { 'content-type': contentType },
+          payload,
+        });
+        expect(response.statusCode).toBe(400);
+        expect(response.json()).toEqual({
+          error: { code: 'invalid_multipart', message: 'Dosya yüklemek için multipart form gerekli.' },
+        });
+      }
+      expect(logged.complaints()).toEqual([]);
+    } finally {
+      await logged.close();
+    }
+  });
+
+  it('logs no server error for a sender who hangs up before the photo part', async () => {
+    const logged = await loggedApp();
+    let inHandler = (): void => undefined;
+    const reached = new Promise<void>((resolve) => {
+      inHandler = resolve;
+    });
+    let sent = (_status: number): void => undefined;
+    const answered = new Promise<number>((resolve) => {
+      sent = resolve;
+    });
+    logged.app.addHook('preHandler', async (request) => {
+      if (request.url === '/uploads') inHandler();
+    });
+    logged.app.addHook('onSend', async (request, reply) => {
+      if (request.url === '/uploads') sent(reply.statusCode);
+    });
+    try {
+      await logged.app.listen({ host: '127.0.0.1', port: 0 });
+      const ali = await registerUser(logged.app, 'ali');
+      const { port } = logged.app.server.address() as AddressInfo;
+      const socket = net.connect(port, '127.0.0.1');
+      socket.on('error', () => undefined);
+      socket.write(
+        'POST /uploads HTTP/1.1\r\nHost: 127.0.0.1\r\n' +
+          `Authorization: Bearer ${ali.token}\r\n` +
+          'Content-Type: multipart/form-data; boundary=zzz\r\nContent-Length: 1000\r\n\r\n',
+      );
+      // the route is waiting for the first part when the connection goes
+      await reached;
+      socket.destroy();
+
+      expect(await answered).toBe(400);
+      expect(logged.complaints()).toEqual([]);
+    } finally {
+      await logged.close();
+    }
   });
 });
 
