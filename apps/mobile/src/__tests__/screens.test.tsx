@@ -234,10 +234,12 @@ jest.mock('expo-image-picker', () => {
     ],
   });
   return {
+    UIImagePickerPreferredAssetRepresentationMode: { Automatic: 'automatic', Compatible: 'compatible', Current: 'current' },
     requestCameraPermissionsAsync: async () => ({ granted: true }),
     requestMediaLibraryPermissionsAsync: async () => ({ granted: true }),
     launchCameraAsync: picked,
-    launchImageLibraryAsync: picked,
+    // a jest.fn, so a test can read what the gallery was asked for
+    launchImageLibraryAsync: jest.fn(picked),
   };
 });
 
@@ -2362,6 +2364,33 @@ describe('a proof photo with no connection', () => {
     expect(rendered(tree)).not.toContain('Sıraya alındı');
     expect(api.addEntry).not.toHaveBeenCalled();
     expect(await readQueue()).toEqual([]);
+  });
+});
+
+describe('a proof photo from the gallery', () => {
+  it('asks iOS for a JPEG, not the HEIC original POST /uploads refuses', async () => {
+    const picker = require('expo-image-picker') as { launchImageLibraryAsync: jest.Mock };
+    picker.launchImageLibraryAsync.mockClear();
+    searchParams.id = 'c-1';
+    const detail = challengeDetail();
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: { ...detail.challenge, typeKey: 'kosu_km', metricType: 'manual_count' as const, unit: 'km', title: 'Koşu haftası' },
+    }));
+    api.uploadPhoto = jest.fn(async () => ({ url: '/uploads/p1.jpg' }));
+    const EntryScreen = require('@/app/(app)/challenge/[id]/entry').default;
+    const tree = renderScreen(<EntryScreen />);
+    await settle();
+
+    await act(async () => {
+      await findWith(tree, 'title', 'Galeri', 'onPress').props.onPress();
+    });
+    await settle();
+
+    expect(picker.launchImageLibraryAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ mediaTypes: ['images'], quality: 0.6, preferredAssetRepresentationMode: 'compatible' })
+    );
+    expect(api.uploadPhoto).toHaveBeenCalledWith(mockPickedPhoto.uri, 'kanit-1.jpeg');
   });
 });
 

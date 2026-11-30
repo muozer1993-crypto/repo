@@ -88,7 +88,15 @@ export function useProofPhoto(options: { keepOffline?: boolean } = {}) {
       const result =
         from === 'camera'
           ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.6 })
-          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.6 });
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              quality: 0.6,
+              // expo-image-picker's iOS default is `.current`: a HEIC photo that is not
+              // a Live Photo then comes back as the raw .heic file, quality 0.6 or not,
+              // and POST /uploads refuses HEIC. Compatible makes iOS hand over a JPEG.
+              // Android and web ignore it; the camera already writes JPEG.
+              preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+            });
       if (result.canceled) return null;
       asset = result.assets[0];
       if (!asset) return null;

@@ -1176,7 +1176,9 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             right then if the connection is back, else from the offline queue (`proofLocalUri`). The feed's
                             "Kanıt ekle" stays online-only. Both turn away a photo whose `fileSize` is over `LIMITS.UPLOAD_MAX_BYTES`
                             before uploading it ("Fotoğraf çok büyük"), except on Android, where expo-image-picker reports the
-                            original's size from before its own quality 0.6 pass (there the server's 413 says it). A failed refetch keeps the form and what was typed, with a
+                            original's size from before its own quality 0.6 pass (there the server's 413 says it). The gallery asks iOS
+                            for the compatible representation (JPEG): its default passes a HEIC photo that is not a Live Photo through
+                            unconverted, which /uploads refuses. A failed refetch keeps the form and what was typed, with a
                             "son bilinen hali" line; "Giriş yapılamıyor" is only for a çelınc never loaded or a 404
 (app)/focus/[id].tsx        full-screen timer (pick 15/25/45/60 min), big countdown, "elini telefondan çek" copy, leaving app → abandoned state with copy focus_abandoned; completion posts entry;
                             while the timer runs, Android back (and any other pop: usePreventRemove) opens the same "Seansı bitirelim mi?" sheet as "Vazgeç" instead of leaving;
