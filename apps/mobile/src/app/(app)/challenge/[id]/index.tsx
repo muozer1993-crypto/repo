@@ -5,6 +5,7 @@ import type {
   DeviceMetric,
   Dispute,
   DisputeStatus,
+  Entry,
   EntrySource,
   FeedItem,
   ParticipantView,
@@ -1076,10 +1077,7 @@ function StepsAction({ id, detail, type, today, yesterday, dayKeys }: ActionProp
     void (async () => {
       try {
         const next = await getStepAvailability();
-        if (!alive) return;
-        setAvailability(next);
-        const value = next.available ? await getTodaySteps() : null;
-        if (alive) setDeviceSteps(value);
+        if (alive) setAvailability(next);
       } catch {
         if (alive) setAvailability({ available: false, reason: 'error' });
       }
@@ -1097,6 +1095,26 @@ function StepsAction({ id, detail, type, today, yesterday, dayKeys }: ActionProp
   }, []);
 
   const recorded = detail.myEntries.find((entry) => entry.dayKey === today);
+  const readable = availability?.available === true;
+  const serverSteps = recorded?.value;
+  // The phone is read again whenever the server's number for today moves (this
+  // card's sync, the one every foreground runs, a background run the poll picks
+  // up) and when the day turns: a reading kept from the mount put "Telefon 4.000
+  // diyor, sunucuda 4.300 yazıyor" under a sync that had just sent the 4.300.
+  useEffect(() => {
+    if (!readable) return;
+    let alive = true;
+    getTodaySteps()
+      .then((value) => {
+        if (alive) setDeviceSteps(value);
+      })
+      .catch(() => {
+        // the last reading stays
+      });
+    return () => {
+      alive = false;
+    };
+  }, [readable, serverSteps, today]);
   const approximate = availability?.available === true && availability.approximate;
   const unavailable = availability !== null && !availability.available;
   const bothSyncAndTyped = !unavailable && approximate;
@@ -1152,7 +1170,7 @@ function StepsAction({ id, detail, type, today, yesterday, dayKeys }: ActionProp
         </Text>
       </View>
 
-      {recorded && deviceSteps !== null && deviceSteps !== recorded.value ? (
+      {recorded && deviceSteps !== null && syncWouldMove(recorded, deviceSteps) ? (
         <Text variant="tiny" faint>
           Telefon {formatNumber(deviceSteps)} diyor, sunucuda {formatNumber(recorded.value)} yazıyor. Senkronla.
         </Text>
@@ -1214,6 +1232,19 @@ function StepsAction({ id, detail, type, today, yesterday, dayKeys }: ActionProp
       ) : null}
     </View>
   );
+}
+
+/**
+ * Whether a sync would change today's step row, so the card may ask for one:
+ * the server raises a step day with the phone's count and never lowers it,
+ * leaves a typed number friends are disputing to the itiraz, and puts the
+ * phone's count in place of a typed one they threw out (services/deviceSync).
+ */
+function syncWouldMove(recorded: Entry, phoneSteps: number): boolean {
+  const typed = !PHONE_SOURCES.has(recorded.source);
+  if (recorded.status === 'rejected') return typed && phoneSteps > 0;
+  if (recorded.status === 'disputed' && typed) return false;
+  return phoneSteps > recorded.value;
 }
 
 /** "bugün" / "dün" / "1 Ekim günü": the day the phone started counting, mid-sentence. */

@@ -1684,6 +1684,112 @@ describe('step days the phone never counted', () => {
   });
 });
 
+/**
+ * The steps card read the phone once, on mount: after its own "Senkronla", or
+ * the sync every foreground runs, it said "Telefon 4.000 diyor, sunucuda 4.300
+ * yazıyor. Senkronla." under the count it had just sent, and no sync cleared it.
+ */
+describe('the phone\'s step count beside the server\'s', () => {
+  const steps = () =>
+    require('@/services/steps') as Record<'getStepAvailability' | 'getTodaySteps' | 'getDailySteps', jest.Mock>;
+  /** what the phone counts today and what the server holds for it, moved by each test */
+  const counts = { phone: 0, server: 0 };
+  let source: Entry['source'] = 'pedometer';
+
+  beforeEach(() => {
+    source = 'pedometer';
+    const today = todayKey('Europe/Istanbul');
+    steps().getStepAvailability.mockResolvedValue({ available: true, source: 'pedometer', approximate: false });
+    steps().getTodaySteps.mockImplementation(async () => counts.phone);
+    steps().getDailySteps.mockImplementation(async () => [{ dayKey: today, steps: counts.phone, source: 'pedometer' }]);
+    // the server keeps the larger count of a step day
+    api.syncSteps = jest.fn(async () => {
+      counts.server = Math.max(counts.server, counts.phone);
+      return { updated: 1 };
+    });
+    api.challenge = jest.fn(async () => {
+      const row: Entry = {
+        id: 'e-1', challengeId: 'c-1', userId: 'me-1', dayKey: today, value: counts.server, source,
+        note: null, proofUrl: null, status: 'ok', createdAt: new Date().toISOString(),
+      };
+      return { ...challengeDetail(), myEntries: [row] };
+    });
+  });
+
+  afterEach(() => {
+    steps().getStepAvailability.mockResolvedValue({ available: false, reason: 'web' });
+    steps().getTodaySteps.mockResolvedValue(0);
+    steps().getDailySteps.mockResolvedValue([]);
+  });
+
+  /** The screen's text with the spaces between its pieces of text folded. */
+  const flat = (tree: ReactTestRenderer) => rendered(tree).replace(/\s+/g, ' ');
+
+  async function open(): Promise<ReactTestRenderer> {
+    searchParams.id = 'c-1';
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+    return tree;
+  }
+
+  it('reads the phone again after "Senkronla" sent its count', async () => {
+    counts.phone = 4000;
+    counts.server = 4000;
+    const tree = await open();
+    expect(flat(tree)).not.toContain('diyor');
+
+    // walked on with the screen open
+    counts.phone = 4300;
+    await act(async () => {
+      await findWith(tree, 'title', 'Senkronla', 'onPress').props.onPress();
+    });
+    await settle();
+
+    expect(api.syncSteps).toHaveBeenCalled();
+    expect(flat(tree)).toContain('SENİN SIRAN 4.300 adım');
+    expect(flat(tree)).not.toContain('diyor');
+  });
+
+  it('reads it again when a sync from elsewhere moves the server\'s number', async () => {
+    counts.phone = 4000;
+    counts.server = 4000;
+    const tree = await open();
+
+    // back to the front: the app's own sync sent what was walked meanwhile
+    counts.phone = 6500;
+    counts.server = 6500;
+    await act(async () => {
+      await clientOf(tree).invalidateQueries({ queryKey: ['challenge'] });
+    });
+    await settle();
+
+    expect(flat(tree)).toContain('SENİN SIRAN 6.500 adım');
+    expect(flat(tree)).not.toContain('diyor');
+  });
+
+  it('asks for a sync only while the phone is ahead, the one thing a sync changes', async () => {
+    counts.phone = 4300;
+    counts.server = 4000;
+    const tree = await open();
+    expect(flat(tree)).toContain('Telefon 4.300 diyor, sunucuda 4.000 yazıyor. Senkronla.');
+
+    await act(async () => {
+      await findWith(tree, 'title', 'Senkronla', 'onPress').props.onPress();
+    });
+    await settle();
+    expect(flat(tree)).not.toContain('diyor');
+
+    // a typed 8.000 the phone's 3.000 never lowers
+    counts.phone = 3000;
+    counts.server = 8000;
+    source = 'manual';
+    const typed = await open();
+    expect(flat(typed)).toContain('SENİN SIRAN 8.000 adım');
+    expect(flat(typed)).not.toContain('diyor');
+  });
+});
+
 describe('a friend in another zone than the creator', () => {
   const { formatDayKey } = require('@/utils/format') as typeof import('@/utils/format');
   const DAY = 86_400_000;
