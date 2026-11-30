@@ -49,6 +49,16 @@ const JPEG_SOS = 0xda;
 const JPEG_DROPPED = new Set([0xe1, 0xed, 0xfe]);
 
 /**
+ * The most segments a JPEG may have up to its first scan, and the most chunks a
+ * WebP may have; past it the file is refused. A phone's JPEG has a few dozen
+ * there, and even 5 MB of 64 KB APP segments is about 80. Each one is a step of
+ * the walk and a piece kept: 5 MB of 2-byte markers held the event loop every
+ * friend shares for half a second, and a refused photo costs no hour
+ * (routes/uploads.ts), so nothing stopped the next one.
+ */
+export const MAX_SEGMENTS = 1024;
+
+/**
  * Segments up to the first scan are copied one by one, the dropped ones left out;
  * APP0, the ICC profile in APP2, Adobe's APP14 and every table stay. From SOS on
  * the file is copied as it is: the scan data is the picture, and nothing in it
@@ -58,8 +68,10 @@ function stripJpeg(buf: Buffer): Buffer | null {
   if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== JPEG_SOI) return null;
   const kept: Buffer[] = [buf.subarray(0, 2)];
   let at = 2;
+  let segments = 0;
   while (at < buf.length) {
     if (buf[at] !== 0xff) return null;
+    if (++segments > MAX_SEGMENTS) return null;
     // a marker may be preceded by any number of 0xFF fill bytes; they go along with it
     let code = at + 1;
     while (code < buf.length && buf[code] === 0xff) code += 1;
@@ -126,8 +138,10 @@ function stripWebp(buf: Buffer): Buffer | null {
   if (riffEnd < 12 || riffEnd > buf.length) return null;
   const kept: Buffer[] = [];
   let at = 12;
+  let chunks = 0;
   while (at < riffEnd) {
     if (at + 8 > riffEnd) return null;
+    if (++chunks > MAX_SEGMENTS) return null;
     const fourcc = buf.toString('latin1', at, at + 4);
     const size = buf.readUInt32LE(at + 4);
     const end = at + 8 + size + (size % 2);

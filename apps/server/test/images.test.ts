@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { scrubUploadDir, sniffImage, stripMetadata } from '../src/services/images.js';
+import { MAX_SEGMENTS, scrubUploadDir, sniffImage, stripMetadata } from '../src/services/images.js';
 import { GPS_MARKER, JPEG_1X1, JPEG_WITH_GPS } from './helpers.js';
 
 /** A real 1×1 PNG: signature, IHDR, IDAT, IEND. */
@@ -136,6 +136,16 @@ describe('stripMetadata: JPEG', () => {
     // cut inside the fill bytes
     expect(stripMetadata(Buffer.from('ffd8ffffff', 'hex'), 'jpg')).toBeNull();
   });
+
+  it('refuses a JPEG with more segments before its first scan than any photo has', () => {
+    const repeated = (count: number, bytes: number[]): Buffer => Buffer.alloc(count * bytes.length).fill(Buffer.from(bytes));
+    // standalone RST markers, and empty APP0 segments, in front of a real picture
+    expect(stripMetadata(jpegWith(repeated(MAX_SEGMENTS, [0xff, 0xd0])), 'jpg')).toBeNull();
+    expect(stripMetadata(jpegWith(repeated(MAX_SEGMENTS, [0xff, 0xe0, 0x00, 0x02])), 'jpg')).toBeNull();
+    // a thousand pieces of ICC profile still go through
+    const icc = Array.from({ length: 1000 }, () => segment(0xe2, 'ICC_PROFILE\0\x01\x01profil'));
+    expect(stripMetadata(jpegWith(...icc), 'jpg')).toEqual(jpegWith(...icc));
+  });
 });
 
 describe('stripMetadata: PNG', () => {
@@ -199,6 +209,18 @@ describe('stripMetadata: WebP', () => {
     const overlong = Buffer.from(WEBP_SIMPLE);
     overlong.writeUInt32LE(0x1000, 16);
     expect(stripMetadata(overlong, 'webp')).toBeNull();
+  });
+
+  it('refuses a WebP with more chunks than any photo has', () => {
+    /** WEBP_SIMPLE with `count` empty chunks after the picture, the RIFF size counting them. */
+    const withChunks = (count: number): Buffer => {
+      const body = Buffer.concat([WEBP_SIMPLE.subarray(8), Buffer.alloc(count * 8).fill(Buffer.from('JUNK\0\0\0\0', 'latin1'))]);
+      const size = Buffer.alloc(4);
+      size.writeUInt32LE(body.length);
+      return Buffer.concat([Buffer.from('RIFF', 'latin1'), size, body]);
+    };
+    expect(stripMetadata(withChunks(MAX_SEGMENTS), 'webp')).toBeNull();
+    expect(stripMetadata(withChunks(1000), 'webp')).toEqual(withChunks(1000));
   });
 });
 

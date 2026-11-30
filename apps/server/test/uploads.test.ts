@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LIMITS } from '@koydum/shared';
 import { buildApp } from '../src/app.js';
 import { UPLOADS_PER_USER } from '../src/routes/uploads.js';
 import { retryAfterText } from '../src/services/throttle.js';
@@ -187,6 +188,22 @@ describe('POST /uploads under a burst', () => {
       expect(refused.statusCode).toBe(400);
     }
     expect((await upload(harness, ali.token, '192.0.2.5')).statusCode).toBe(201);
+  });
+});
+
+describe('POST /uploads with a crafted file', () => {
+  it('turns away megabytes of markers in front of a picture and stores nothing', async () => {
+    harness = await makeApp({ now: NOW });
+    const ali = await registerUser(harness.app, 'ali');
+    // 2-byte RST markers up to the size limit, then a real picture's tables and scan
+    const flood = Buffer.alloc(LIMITS.UPLOAD_MAX_BYTES - 1024).fill(Buffer.from([0xff, 0xd0]));
+    const content = Buffer.concat([JPEG_1X1.subarray(0, 2), flood, JPEG_1X1.subarray(2)]);
+    const crafted = multipart({ filename: 'kanit.jpg', contentType: 'image/jpeg', content });
+
+    const response = await authed(harness.app, ali.token)({ method: 'POST', url: '/uploads', ...crafted });
+    expect(response.statusCode).toBe(400);
+    expect(error(response)).toEqual({ code: 'invalid_file_type', message: 'Bu fotoğraf bozuk görünüyor, başka bir tane seç.' });
+    expect(stored(harness)).toEqual([]);
   });
 });
 
