@@ -1090,6 +1090,10 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             running (before `endsAt`) with fewer than two accepted → "Rakip bekleniyor / 1/2 kişi" hero
                             (the clock runs; nobody in by the end → cancelled) with a small end countdown, no
                             "öndesin" verdict and no "laf sok",
+                            past `endsAt` with fewer than two accepted (still `active` through the server's hour) →
+                            "Süre bitti / İptal olacak" ("Tek başına yarış olmaz: kazanan çıkmaz, çelınc birazdan
+                            kendiliğinden iptal olur."), not the settling copy's winner and itirazlar, and the standings
+                            drop the invites nobody can answer any more,
                             `pending` past `startsAt` with fewer than two accepted → "Kabul bekleniyor / 1/2 kişi" hero: it
                             starts with the second yes and the end does not move; a steps çelınc says the phones' days
                             already go in (all of them count), any other "Başlayana kadar giriş yapılamaz." (typing is

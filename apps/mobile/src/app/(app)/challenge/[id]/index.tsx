@@ -374,6 +374,14 @@ export default function ChallengeDetailScreen() {
    */
   const waitingForRival = challenge.status === 'active' && !settling && accepted.length < 2;
   /**
+   * Past the end with nobody else in it there is no race to settle: nobody can
+   * say yes any more (`acceptClosesAt` is never past the end), and the server
+   * cancels a çelınc with fewer than two accepted once its hour is up, which
+   * waits for the phones without looking at the head count. No winner, no
+   * itiraz: only the cancel is to come.
+   */
+  const endedAlone = settling && accepted.length < 2;
+  /**
    * Whether a yes can still go through: the server's own closing instant
    * (`acceptClosesAt`, sent with the çelınc) against the last fetch. Past it
    * "Varım" and "Katıl" could only fail, so an invitee, or somebody who said no,
@@ -484,6 +492,14 @@ export default function ChallengeDetailScreen() {
                 }}
               />
             </>
+          ) : endedAlone ? (
+            <>
+              <Text variant="label">Süre bitti</Text>
+              <Text variant="big">İptal olacak</Text>
+              <Text variant="tiny" faint>
+                Tek başına yarış olmaz: kazanan çıkmaz, çelınc birazdan kendiliğinden iptal olur.
+              </Text>
+            </>
           ) : settling ? (
             <>
               <Text variant="label">Süre bitti</Text>
@@ -558,7 +574,8 @@ export default function ChallengeDetailScreen() {
           type={type}
           meId={meId}
           finished={challenge.status === 'finished'}
-          closed={challenge.status === 'cancelled'}
+          // an invite nobody can answer any more, on a çelınc only waiting to be cancelled
+          closed={challenge.status === 'cancelled' || endedAlone}
           onPressUser={(userId) => router.push({ pathname: '/user/[id]', params: { id: userId } })}
           freshness={challenge.status === 'active' && !settling ? { now: clock, level } : undefined}
           zone={tz}

@@ -1373,7 +1373,10 @@ describe('a çelınc called off', () => {
 describe('a step çelınc past its end, still active on the server', () => {
   it('says the last steps are coming in, offers no entry, and sends this phone\'s count', async () => {
     searchParams.id = 'c-1';
+    // a race: alone in it, there is no winner to wait for
     const detail = challengeDetail();
+    const ali = { ...detail.me, user: { ...detail.me.user, id: 'u-2', username: 'ali', displayName: 'Ali' }, score: 4201, rank: 2 };
+    detail.participants = [detail.me, ali];
     detail.challenge.endsAt = new Date(Date.now() - 5 * 60_000).toISOString();
     api.challenge = jest.fn(async () => detail);
     const steps = require('@/services/steps') as { getDailySteps: jest.Mock };
@@ -1468,12 +1471,14 @@ describe('a step çelınc past its end, still active on the server', () => {
 });
 
 describe('a typed çelınc past its end, still active on the server', () => {
-  /** A page count that ended five minutes ago; `close` is the server's `disputesCloseAt`. */
+  /** A page count Mustafa and Ali raced in that ended five minutes ago; `close` is the server's `disputesCloseAt`. */
   function endedPages(close: (endsAt: number) => string | undefined) {
     const detail = challengeDetail();
+    const ali = { ...detail.me, user: { ...detail.me.user, id: 'u-2', username: 'ali', displayName: 'Ali' }, score: 120, rank: 2 };
     const endsAt = Date.now() - 5 * 60_000;
     return {
       ...detail,
+      participants: [detail.me, ali],
       challenge: {
         ...detail.challenge,
         typeKey: 'kitap_sayfa',
@@ -1513,6 +1518,88 @@ describe('a typed çelınc past its end, still active on the server', () => {
       expect(text).toContain('Son hesap yapılıyor, bir dakikaya kalmaz.');
       expect(text).not.toContain('Son saatte yapılan');
     }
+  });
+});
+
+/**
+ * Nobody can say yes past the end, and the server cancels a çelınc with fewer
+ * than two accepted once its hour is up; that hour waits for the phones (or a
+ * number typed late) whatever the head count. The screen promised a winner and
+ * itirazlar meanwhile.
+ */
+describe('a çelınc nobody else joined, past its end', () => {
+  const VELI = { id: 'u-2', username: 'veli', displayName: 'Veli', avatarEmoji: '🦊', createdAt: '2026-09-01T00:00:00.000Z' };
+  const past = () => new Date(Date.now() - 5 * 60_000).toISOString();
+
+  it('says it will be called off, to the creator and to the invitee who never answered', async () => {
+    searchParams.id = 'c-1';
+    const detail = challengeDetail();
+    const veli = { ...detail.me, user: VELI, status: 'invited' as const, score: 0, days: 0, rank: 0, lastEntryAt: null };
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: { ...detail.challenge, endsAt: past() },
+      participants: [detail.me, veli],
+    }));
+    const steps = require('@/services/steps') as { getDailySteps: jest.Mock };
+    steps.getDailySteps.mockClear();
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+
+    const text = rendered(tree);
+    expect(text).toContain('SÜRE BİTTİ');
+    expect(text).toContain('İptal olacak');
+    expect(text).toContain('Tek başına yarış olmaz: kazanan çıkmaz, çelınc birazdan kendiliğinden iptal olur.');
+    expect(text).not.toContain('Sonuç birazdan');
+    expect(text).not.toContain('Kazanan bir saat içinde');
+    expect(text).not.toContain('gelen sayılara itiraz');
+    // an invite nobody can answer any more is not "bekliyor"
+    expect(text).not.toContain('bekliyor');
+    // the one sync still goes: it feeds every step çelınc of the phone
+    expect(steps.getDailySteps).toHaveBeenCalled();
+
+    // Veli's view of it: past the end he cannot say yes either
+    const creator = { ...detail.me, user: VELI };
+    const invitee = { ...detail.me, status: 'invited' as const, score: 0, days: 0, rank: 0, lastEntryAt: null };
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: { ...detail.challenge, creatorId: VELI.id, endsAt: past() },
+      participants: [creator, invitee],
+      me: invitee,
+    }));
+    const asInvitee = renderScreen(<ChallengeScreen />);
+    await settle();
+    const seen = rendered(asInvitee);
+    expect(seen).toContain('İptal olacak');
+    expect(seen).toContain('Bu çelınca katılım kapandı.');
+    expect(seen).not.toContain('Kazanan bir saat içinde');
+    expect(seen).not.toContain('bekliyor');
+  });
+
+  it('says the same of a typed one held for a number typed in its last hour', async () => {
+    searchParams.id = 'c-1';
+    const detail = challengeDetail();
+    const endsAt = past();
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: {
+        ...detail.challenge,
+        typeKey: 'kitap_sayfa',
+        metricType: 'manual_count' as const,
+        unit: 'sayfa',
+        title: 'Sayfa Avcısı',
+        endsAt,
+      },
+      disputesCloseAt: new Date(Date.parse(endsAt) + LIMITS.DEVICE_SETTLE_MS).toISOString(),
+    }));
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+
+    const text = rendered(tree);
+    expect(text).toContain('İptal olacak');
+    expect(text).not.toContain('kankalar bakıp itiraz');
+    expect(text).not.toContain('kazanan belli olur');
   });
 });
 
