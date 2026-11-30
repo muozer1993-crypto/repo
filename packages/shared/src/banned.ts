@@ -21,9 +21,9 @@
  *
  * Two Turkish-specific folds keep innocent words apart from insults that only differ by
  * a dotted/dotless i or by ç:
- *   - `sık-` (sıkıntı, sıkıldı, sıkıştı, sıkı, sıkma, sıkça...) becomes `syk` when it is
- *     spelled with a dotless ı AND continues with back-vowel harmony, so it no longer
- *     collides with the `sik-` verb stem after folding. "sıkeyim"/"sıktım" keep the
+ *   - `sık-` (sıkıntı, sıkıldı, sıkıştı, sıkı, sıkma, sıkça...) and `şık` (stylish) become
+ *     `syk` when spelled with a dotless ı AND continuing with back-vowel harmony, so they no
+ *     longer collide with the `sik-` verb stem after folding. "sıkeyim"/"sıktım" keep the
  *     `sik` reading (front-vowel or consonant+front-vowel continuation), and plain ASCII
  *     "sikinti" stays ambiguous — nothing can tell it apart.
  *   - `piç` (spelled with ç) becomes `pich`, so a bare ASCII "pic" (English "pic") passes
@@ -59,8 +59,8 @@ const EMOJI_GLUE_REGEX = new RegExp('[\\u200D\\uFE00-\\uFE0F]', 'g');
 
 const TURKISH_LOWER_LETTER = 'a-zçğıiöşüâîû';
 
-/** `sık` (dotless ı) followed by back-vowel harmony or the end of the word → innocent. */
-const INNOCENT_SIK_REGEX = new RegExp(`sık(?=[mçl]?(?:[ıa]|(?![${TURKISH_LOWER_LETTER}])))`, 'g');
+/** `sık` / `şık` (dotless ı) followed by back-vowel harmony or the end of the word → innocent. */
+const INNOCENT_SIK_REGEX = new RegExp(`[sş]ık(?=[mçl]?(?:[ıa]|(?![${TURKISH_LOWER_LETTER}])))`, 'g');
 
 /** `piç` / `pıç` spelled with ç at the end of a word → `pich`. */
 const PIC_REGEX = new RegExp(`p[iı]ç(?![${TURKISH_LOWER_LETTER}])`, 'g');
@@ -92,7 +92,19 @@ export function normalizeForBanned(text: string): string {
 const FAMILY_SUFFIX = '(?:i|in|ini|inin|a|e|la|le|dan|den|da|de|im|iz|izi|izin|iza|ize|lar|lari|larin|larini|lara)?';
 
 // Verb stems used to "complete" ambiguous family words (karın, ailen, soyun ...).
-const SEX_VERB = '(?:sik|sok(?:ay|ar)|becer)';
+// Not "şikayet" (complaint): "babanı şikayet ettim".
+const SEX_VERB = '(?:sik(?!ayet)|sok(?:ay|ar)|becer)';
+
+// Relatives that are innocent alone ("babana selam söyle", "işin anasını ağlattık") and an
+// insult right before a sex verb; third-person forms count, a laf names the loser.
+const RELATIVE_OBJECT =
+  '(?:karin|karini|karina|karisini|ailen|aileni|aileniz|ailenizi|ailesini|sulalesini|soyun|soyunu|sopunu|ecdadin|ecdadini|olun|olunu|olulerin|olulerini|olmusun|olmusunu' +
+  '|dedeni|dedesini|nineni|ninesini|kizini|kizin|oglunu|oglun|babani|babasini|ablani|ablasini|kardesini|teyzeni|teyzesini|halani|halasini' +
+  '|yengeni|yengesini|anneanneni|anneannesini|babaanneni|babaannesini|ebeni|ebesini|anasini|annesini|bacisini)';
+// The same relatives in the genitive, before "am": "karının amına koyayım", "babanın amı".
+const RELATIVE_OWNER =
+  '(?:karinin|karisinin|ailenin|kizinin|dedenin|ninenin|babanin|babasinin|ablanin|ablasinin|kardesinin|teyzenin|teyzesinin|halanin|halasinin' +
+  '|yengenin|yengesinin|anneannenin|babaannenin|ebenin|ebesinin|anasinin|annesinin|bacisinin)';
 
 const ETHNIC_GROUP = '(?:kurt|kurd|ermeni|rum|yahudi|arap|arab|yunan|suriyeli|afgan|cingene|roman|alevi|sunni|zenci|laz|cerkez)';
 
@@ -113,13 +125,14 @@ const AIMED_AT_SOMEONE = /\b(?:seni|sizi|senin|sizin|onu|onlari|kaybedeni|kazana
 export const BANNED_PATTERNS: RegExp[] = [
   // --- family insults ------------------------------------------------------
   // "anane" (tradition) is excluded: the dative of "anan" is "anana" by vowel harmony.
-  new RegExp(`\\b(?!anane\\b)(?:anan|annen|ananiz|anneniz|anacigin|anacigini)${FAMILY_SUFFIX}\\b`),
+  new RegExp(`\\b(?!anane\\b)(?:anan|annen|ananiz|anneniz|anacigin|anacigini|annecigin|annecigini)${FAMILY_SUFFIX}\\b`),
   new RegExp(`\\b(?:bacin|baciniz|kizkardesin|kizkardesiniz)${FAMILY_SUFFIX}\\b`),
   /\bkiz\W*kardesin\w*/,
   /\bavra[dt](?:ini|ina|inin|in|i|imi)?\b/,
   /\bana\W+avra[dt]\w*/,
   new RegExp(`\\b(?:sulalen|sulaleniz)${FAMILY_SUFFIX}\\b`),
-  new RegExp(`\\b(?:karin|karini|karina|ailen|aileni|aileniz|ailenizi|soyun|soyunu|sopunu|ecdadin|ecdadini|olun|olunu|olulerin|olulerini|olmusun|olmusunu|dedeni|nineni|kizini|kizin|oglunu|oglun)\\W+${SEX_VERB}\\w*`),
+  new RegExp(`\\b${RELATIVE_OBJECT}\\W+${SEX_VERB}\\w*`),
+  new RegExp(`\\b${RELATIVE_OWNER}\\W+am(?:i|ina|ini|inda)\\b`),
   /\boros[bp]u\W*(?:cocu|evlad|dol)\w*/,
   /\borsp?u\W*(?:cocu|evlad)\w*/,
   // Bare ASCII "pic" is not enough (English "pic"); "piç" itself normalizes to "pich".

@@ -1875,6 +1875,28 @@ describe('POST /challenges/:id/taunt', () => {
     expect(taunt.level).toBe(2);
   });
 
+  it("refuses a curse on any relative, the loser's own included, and takes a relative in plain banter", async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await finishedChallenge(harness);
+    const send = (customBody: string) =>
+      authed(harness!.app, ali.token)({
+        method: 'POST',
+        url: `/challenges/${challengeId}/taunt`,
+        payload: { toUserId: veli.me.id, customBody },
+      });
+
+    for (const customBody of ['babanı sikeyim', "{loser}'in anasını sikeyim", 'karının amına koyayım']) {
+      const refused = await send(customBody);
+      expect(refused.statusCode, customBody).toBe(400);
+      expect(refused.json().error.code).toBe('banned_content');
+    }
+    expect(harness.db.prepare('SELECT COUNT(*) AS n FROM taunts').get()).toEqual({ n: 0 });
+
+    const ok = await send('babana selam söyle {loser}, {diff} adım fark');
+    expect(ok.statusCode).toBe(201);
+    expect(ok.json<{ taunt: { body: string } }>().taunt.body).toBe('babana selam söyle Veli, 11.530 adım fark');
+  });
+
   it('takes a laf to a friend whose surname shares a stem with a slur, and still checks the rest', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, veli, challengeId } = await finishedChallenge(harness);
@@ -1914,6 +1936,7 @@ describe('POST /challenges/:id/taunt', () => {
     // each name passes as a name, each laf passes on its own; together they do not
     const cases: [string, string][] = [
       ['Karını', '{winner} sikerim'],
+      ['Babanı', '{winner} sikerim'],
       ['Kafanı', '{winner} kırarım'],
       ['Boğazını', '{winner} sıkarım'],
       ['Canını', '{winner} alırım {loser}'],

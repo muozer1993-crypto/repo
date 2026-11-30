@@ -97,6 +97,32 @@ describe('containsBanned', () => {
       expect(containsBanned(text), text).toBe(true);
     }
   });
+
+  it('blocks a sex verb or "am" after any relative, also in the third person a laf uses for the loser', () => {
+    for (const text of [
+      'babanı sikeyim', 'BABANI SİKEYİM', 'b4b4nı s1keyim', 'ablanı sikeyim', 'kardeşini sikeyim', 'teyzeni sikeyim', 'halanı sikeyim',
+      'yengeni sikeyim', 'anneanneni sikeyim', 'babaanneni sikeyim', 'ebeni sikeyim', 'babanı sokayım', 'ablanı becereyim',
+      'anneciğini sikeyim', 'anneciğini', 'anneciğine', 'anasını sikeyim', "Veli'nin anasını sikeyim", "Veli'in anasını sikeyim",
+      'karısını sikeyim', 'bacısını sikeyim', 'annesini sikeyim', 'babasını siktim', 'kardeşini sıkeyim',
+      'karının amına koyayım', 'babanın amı', 'anasının amına koyayım', 'ablanın amını', 'kardeşinin amına',
+    ]) {
+      expect(containsBanned(text), text).toBe(true);
+    }
+  });
+
+  it('lets the same relatives through in everyday talk, şikayet and şık included', () => {
+    for (const text of [
+      'babana selam söyle', 'babanı selamla', 'baban nasıl', 'kardeşin nerede', 'halan geldi', 'teyzenin evi', 'anneciğim',
+      'işin anasını ağlattık', 'anasını satayım', 'işin anasını belleyen', 'annesini aradı', 'kardeşinin düğünü', 'Ebeni sobeledim',
+      'Babanın amcası bile koyardı', 'babanın amacı', 'ablanın amacı ne', 'babanın amiri', 'ailen amin desin',
+      'yengeni sokağa çıkar', 'babanın sokağı', 'babanı sokakta gördüm', 'halanı sıkıştırma', 'babanı sıkıştırdım',
+      'ablanın sıkıntısı var', 'babasının sıkıntısı', 'şikayet', 'şikâyetçi', 'babanı şikayet ettim', 'karını şikayet ettim',
+      'aileni şikayet edeceğim', 'ablanı şikâyet ederim', 'şık', 'çok şık', 'kızın şık olmuş', 'ablan şık olmuş',
+      'oğlun şık giyinmiş', 'kızını şık giydirmişsin', 'babanın şık arabası', 'kaşık', 'Aşık Veysel', 'Canan Işık',
+    ]) {
+      expect(containsBanned(text), text).toBe(false);
+    }
+  });
 });
 
 describe('findBanned', () => {
@@ -192,6 +218,12 @@ describe('containsBannedTitle', () => {
 
   it('spares a real surname as it does in a name', () => {
     for (const title of ['Topal vs Kıroğlu', "Mehmet Topal'ın çelıncı"]) {
+      expect(containsBannedTitle(title), title).toBe(false);
+    }
+  });
+
+  it('takes a relative named without a curse', () => {
+    for (const title of ['Kaybeden anneannesini arar', 'Babaannenin evine kadar yürü', 'Kazanan babasına kahve ısmarlatır']) {
       expect(containsBannedTitle(title), title).toBe(false);
     }
   });
