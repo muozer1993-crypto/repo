@@ -11,11 +11,12 @@
  * sending such files, so the server strips them.
  *
  * It walks the container by hand, with no image library: the pixels are never
- * decoded or re-encoded, only the metadata blocks around them are left out. When
- * a JPEG or WebP does not read the way its format says, the answer is null and
- * the upload is refused; a photo stored half-understood could be a broken one, or
- * one that still says where somebody lives. (A PNG cut short goes as it came: past
- * the cut there is no chunk left to drop.)
+ * decoded or re-encoded, only the metadata blocks around them, and whatever
+ * follows the picture, are left out. When a JPEG (up to its first scan) or a WebP
+ * does not read the way its format says, the answer is null and the upload is
+ * refused; a photo stored half-understood could be a broken one, or one that
+ * still says where somebody lives. (A PNG cut short goes as it came: past the cut
+ * there is no chunk left to drop.)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,6 +46,7 @@ export function stripMetadata(buf: Buffer, kind: ImageKind): Buffer | null {
 const JPEG_SOI = 0xd8;
 const JPEG_EOI = 0xd9;
 const JPEG_SOS = 0xda;
+const JPEG_APP2 = 0xe2;
 /** APP1 (Exif, where the GPS is, and XMP), APP13 (Photoshop's IPTC) and COM. */
 const JPEG_DROPPED = new Set([0xe1, 0xed, 0xfe]);
 
@@ -54,31 +56,46 @@ const JPEG_DROPPED = new Set([0xe1, 0xed, 0xfe]);
  * there, and even 5 MB of 64 KB APP segments is about 80. Each one is a step of
  * the walk and a piece kept: 5 MB of 2-byte markers held the event loop every
  * friend shares for half a second, and a refused photo costs no hour
- * (routes/uploads.ts), so nothing stopped the next one.
+ * (routes/uploads.ts), so nothing stopped the next one. A JPEG's walk stops
+ * there after its first scan too, and the rest goes as it came.
  */
 export const MAX_SEGMENTS = 1024;
 
 /**
- * Segments up to the first scan are copied one by one, the dropped ones left out;
- * APP0, the ICC profile in APP2, Adobe's APP14 and every table stay. From SOS on
- * the file is copied as it is: the scan data is the picture, and nothing in it
- * is metadata.
+ * Segments are copied one by one, the dropped ones left out: APP0, the ICC
+ * profile in APP2, Adobe's APP14, every table and every scan stay, a scan's
+ * coded data byte for byte, as it is the picture. Between the scans of a
+ * progressive JPEG the same blocks go. The file ends at the main image's EOI:
+ * what a phone puts after it is no part of that picture, and can say more than
+ * the Exif did. An MPF second image carries its own Exif, GPS included (the MPF
+ * index in APP2 points at it and goes too), a motion photo its video with the
+ * sound, Samsung's trailer the capture time to the millisecond.
+ *
+ * Up to the first scan, a file that does not read right is refused. From the
+ * first scan on nothing is: a file cut short, or with a tail that makes no
+ * sense, keeps what is left as it came, as every JPEG did before the walk went
+ * past the first scan, so no photo that went up then is refused now.
  */
 function stripJpeg(buf: Buffer): Buffer | null {
   if (buf.length < 4 || buf[0] !== 0xff || buf[1] !== JPEG_SOI) return null;
   const kept: Buffer[] = [buf.subarray(0, 2)];
   let at = 2;
   let segments = 0;
+  let scanned = false;
+  /** Where the walk cannot go on: no picture before the first scan, the rest as it came after it. */
+  const rest = (): Buffer | null => (scanned ? Buffer.concat([...kept, buf.subarray(at)]) : null);
   while (at < buf.length) {
-    if (buf[at] !== 0xff) return null;
-    if (++segments > MAX_SEGMENTS) return null;
+    if (buf[at] !== 0xff) return rest();
+    if (++segments > MAX_SEGMENTS) return rest();
     // a marker may be preceded by any number of 0xFF fill bytes; they go along with it
     let code = at + 1;
     while (code < buf.length && buf[code] === 0xff) code += 1;
-    if (code >= buf.length) return null;
+    if (code >= buf.length) return rest();
     const marker = buf[code];
-    if (marker === JPEG_SOS) {
-      kept.push(buf.subarray(at));
+    if (marker === JPEG_SOS) scanned = true;
+    // the main image ends here, and so does the file
+    if (marker === JPEG_EOI && scanned) {
+      kept.push(buf.subarray(at, code + 1));
       return Buffer.concat(kept);
     }
     // RST0-7 and TEM stand alone, without a length
@@ -87,22 +104,49 @@ function stripJpeg(buf: Buffer): Buffer | null {
       at = code + 1;
       continue;
     }
-    // an end, a second start or a stuffed byte before any scan: no picture to keep
-    if (marker === JPEG_EOI || marker === JPEG_SOI || marker === 0x00) return null;
-    if (code + 3 > buf.length) return null;
+    // an end before any scan (no picture to keep), a second start or a stuffed byte
+    if (marker === JPEG_EOI || marker === JPEG_SOI || marker === 0x00) return rest();
+    if (code + 3 > buf.length) return rest();
     const end = code + 1 + buf.readUInt16BE(code + 1);
-    if (end < code + 3 || end > buf.length) return null;
-    if (!JPEG_DROPPED.has(marker)) kept.push(buf.subarray(at, end));
+    if (end < code + 3 || end > buf.length) return rest();
+    if (marker === JPEG_SOS) {
+      const coded = scanEnd(buf, end);
+      kept.push(buf.subarray(at, coded));
+      at = coded;
+      continue;
+    }
+    const mpfIndex = marker === JPEG_APP2 && end - code >= 7 && buf.toString('latin1', code + 3, code + 7) === 'MPF\0';
+    if (!JPEG_DROPPED.has(marker) && !mpfIndex) kept.push(buf.subarray(at, end));
     at = end;
   }
-  return null;
+  return rest();
+}
+
+/**
+ * Where the coded data of a scan starting at `from` ends: at the first marker
+ * that is no part of it (its fill bytes included), or at the end of the file.
+ * Inside the data a 0xFF is followed by 0x00 (a stuffed byte), by RST0-7 (a
+ * restart) or by more 0xFF.
+ */
+function scanEnd(buf: Buffer, from: number): number {
+  let at = buf.indexOf(0xff, from);
+  while (at !== -1) {
+    let code = at + 1;
+    while (code < buf.length && buf[code] === 0xff) code += 1;
+    if (code >= buf.length) return at;
+    const next = buf[code];
+    if (next !== 0x00 && (next < 0xd0 || next > 0xd7)) return at;
+    at = buf.indexOf(0xff, code + 1);
+  }
+  return buf.length;
 }
 
 /** eXIf is EXIF itself; the text chunks hold whatever an app wrote, GPS included; tIME is when. */
 const PNG_DROPPED = new Set(['eXIf', 'tEXt', 'zTXt', 'iTXt', 'tIME']);
 
 /**
- * Whole chunks are copied or left out, so every kept chunk keeps its own CRC.
+ * Whole chunks are copied or left out, so every kept chunk keeps its own CRC,
+ * and the file ends at IEND: what an app put after it is no part of the image.
  * A chunk whose length runs past the end goes out with the rest of the file as
  * it came: there is no chunk after it to drop, and the bytes stay the client's.
  */
@@ -116,7 +160,7 @@ function stripPng(buf: Buffer): Buffer | null {
     const type = buf.toString('latin1', at + 4, at + 8);
     if (!PNG_DROPPED.has(type)) kept.push(buf.subarray(at, end));
     at = end;
-    if (type === 'IEND') break;
+    if (type === 'IEND') return Buffer.concat(kept);
   }
   kept.push(buf.subarray(at));
   return Buffer.concat(kept);
@@ -177,9 +221,18 @@ const SCRUBBED = /\.(jpe?g|png|webp)$/i;
 /**
  * A phone's JPEG has every block before its first scan in the first few KB. The
  * pass runs at every start, so a clean JPEG costs this much reading, not the
- * whole photo.
+ * whole photo, once the folder has been read whole (`WHOLE_PASS_DONE`).
  */
 const JPEG_HEAD_BYTES = 64 * 1024;
+
+/**
+ * Left in the uploads folder by a pass that read every JPEG whole and failed on
+ * none. A server from before the strip stopped at the main image's end stored
+ * whatever followed it, a second image's GPS or a video, and a clean head says
+ * nothing about that; a photo stored since ends at its picture. A stricter strip
+ * needs a new name here, so every photo is read whole once more.
+ */
+const WHOLE_PASS_DONE = '.koydum-temizlendi';
 
 async function readHead(file: string, bytes: number): Promise<Buffer> {
   const handle = await fs.promises.open(file, 'r');
@@ -194,12 +247,13 @@ async function readHead(file: string, bytes: number): Promise<Buffer> {
 
 /**
  * One pass over the uploads folder for the photos stored before the server
- * stripped them. Each one is rewritten only when stripping changed it, and only
- * through a temp file renamed over it, so a crash or a full disk leaves either
- * the old file or the clean one, never half of one. The temp name carries the
- * pid: a second server started by mistake in the same folder never writes into
- * this one's temp file. A file that is not an image, or not one the walker
- * understands, is left exactly as it is: nothing here ever deletes a photo.
+ * stripped them, or before it cut what follows a picture. Each one is rewritten
+ * only when stripping changed it, and only through a temp file renamed over it,
+ * so a crash or a full disk leaves either the old file or the clean one, never
+ * half of one. The temp name carries the pid: a second server started by mistake
+ * in the same folder never writes into this one's temp file. A file that is not
+ * an image, or not one the walker understands, is left exactly as it is: nothing
+ * here ever deletes a photo.
  */
 export async function scrubUploadDir(dir: string): Promise<ScrubResult> {
   const result: ScrubResult = { checked: 0, cleaned: 0, failed: 0 };
@@ -212,6 +266,7 @@ export async function scrubUploadDir(dir: string): Promise<ScrubResult> {
     if (code === 'ENOENT' || code === 'ENOTDIR') return result;
     throw err;
   }
+  const readWhole = !names.includes(WHOLE_PASS_DONE);
   for (const name of names) {
     if (!SCRUBBED.test(name)) continue;
     const file = path.join(dir, name);
@@ -222,11 +277,12 @@ export async function scrubUploadDir(dir: string): Promise<ScrubResult> {
       const head = await readHead(file, JPEG_HEAD_BYTES);
       const kind = sniffImage(head);
       if (!kind) continue;
-      // From a JPEG's first scan on the walker copies everything as it is, so a
-      // head that holds that scan and nothing to drop stands for the whole file.
-      // A PNG or WebP may carry its text after the pixels: those are read whole.
+      // Once every photo in the folder ends at its picture, a JPEG head that holds
+      // the first scan and nothing to drop stands for the whole file: the walker
+      // keeps a scan cut short as it came. A PNG or WebP may carry its text after
+      // the pixels: those are read whole.
       const whole = head.length < JPEG_HEAD_BYTES;
-      if (kind === 'jpg' && !whole && stripMetadata(head, kind)?.equals(head)) continue;
+      if (kind === 'jpg' && !whole && !readWhole && stripMetadata(head, kind)?.equals(head)) continue;
       const original = whole ? head : await fs.promises.readFile(file);
       const clean = stripMetadata(original, kind);
       if (!clean || clean.equals(original)) continue;
@@ -238,6 +294,10 @@ export async function scrubUploadDir(dir: string): Promise<ScrubResult> {
       // only ever our own temp file; the photo itself was not touched
       await fs.promises.rm(temp, { force: true }).catch(() => undefined);
     }
+  }
+  // without it the next start reads every JPEG whole again, which costs time and nothing else
+  if (readWhole && result.failed === 0) {
+    await fs.promises.writeFile(path.join(dir, WHOLE_PASS_DONE), '').catch(() => undefined);
   }
   return result;
 }

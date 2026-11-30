@@ -2232,6 +2232,18 @@ describe('POST /uploads', () => {
     expect(served.rawPayload.includes(GPS_MARKER)).toBe(false);
   });
 
+  it('stores a photo only up to the end of its picture', async () => {
+    const h = await boot();
+    const me = await registerUser(h.app, 'mustafa');
+    // what an MPO keeps after its first picture: a second one, with its own GPS
+    const form = multipart({ filename: 'kanit.jpg', contentType: 'image/jpeg', content: Buffer.concat([JPEG_1X1, JPEG_WITH_GPS]) });
+
+    const response = await authed(h.app, me.token)({ method: 'POST', url: '/uploads', ...form });
+    expect(response.statusCode).toBe(201);
+    const served = await h.app.inject({ method: 'GET', url: response.json<{ url: string }>().url });
+    expect(served.rawPayload).toEqual(JPEG_1X1);
+  });
+
   it('drops the text chunks of a PNG and keeps the picture', async () => {
     const h = await boot();
     const me = await registerUser(h.app, 'mustafa');

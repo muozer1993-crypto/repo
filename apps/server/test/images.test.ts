@@ -30,6 +30,36 @@ const WEBP_SIMPLE = Buffer.from(
   'base64',
 );
 
+/**
+ * JPEGs as libjpeg writes them (through Pillow), with nothing to drop: the walk must
+ * give each one back byte for byte. A progressive one, six scans with a Huffman
+ * table before each and a stuffed 0xFF in one; a baseline one with a restart
+ * interval, RST0-RST6 between its blocks and a stuffed 0xFF among them.
+ */
+const JPEG_PROGRESSIVE = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//wgALCAAQABABAREA/8QAFQABAQAAAAAAAAAAAAAAAAAAAQD/2gAIAQEAAAABhP/EABgQAQADAQAAAAAAAAAAAAAAAAEAAhEi/9oACAEBAAEFAs5ILSro/wD/xAAgEAABBAEEAwAAAAAAAAAAAAABAAIRMRIhIkGBodHh/9oACAEBAAY/AtzYaaB08crFzZIoH0FIENqQI+oQ3FtVfS//xAAeEAADAAIBBQAAAAAAAAAAAAABESEAQVExcYGRof/aAAgBAQABPyEQnFEfYyDWLpXa9yBvOXCxQF6W3zpiwxMMByinzzn/2gAIAQEAAAAQ3//EABoQAQEBAQEBAQAAAAAAAAAAAAERIQAxQVH/2gAIAQEAAT8QYj3QCCGzKnuV87UnbBoLgosFFvuQDgJTj9gVLaDj8N4NhSufkYzDUyiFnf/Z',
+  'base64',
+);
+const JPEG_RESTARTS = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//wAALCAAQACABAREA/8QAFwAAAwEAAAAAAAAAAAAAAAAAAAECA//EACQQAAICAgIBAwUAAAAAAAAAAAECAxEEEhMhACIxQRQjYXGh/90ABAAB/9oACAEBAAA/AFKIuY40hi+kNImgaOMyahxcaqXcD0EliKvqrF//0CZcgoY2i4jKoMcDiyVIJFQL10w6Z2I6F+f/0SeDKWeJZcaU5HKQoWNZpIgAtMI+o4yQACDd7WLq/P/SzikGRnxyFWk4V3mmjCZHGBbVu+qBPV7KOqPt7ef/06ghTHxRLHeMiUIniiOPEz9sbN8jdE+n51FD58//1FloUAx5Y448KYpxgwOqFlAuowORl/ZA2I/F/wD/1YaNeAQsdpY0X7ciqXB1YjWBOlbsU7dC6Iqj5//WoAZjvBxSHLSUUUAmaMXqwCVxo3Q2F/2j5//Z',
+  'base64',
+);
+
+/**
+ * An MPO as Pillow writes one: a picture with the MPF index in its APP2, and after
+ * its EOI a second picture whose own Exif says where it was taken and with what
+ * (GPS, "samsung", "SM-S918B-SECOND"). `JPEG_MPO_FIRST` is the first picture saved
+ * on its own, without the index.
+ */
+const JPEG_MPO = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/4gBoTVBGAElJKgAIAAAAAwAAsAcABAAAADAxMDABsAQAAQAAAAIAAAACsAcAIAAAADIAAAAAAAAAAAADACwBAAAAAAAAAAAAAAAAAACcAQAAEAEAAAAAAAAgICAgICAgICAgICAgICAg/9sAQwANCQoLCggNCwoLDg4NDxMgFRMSEhMnHB4XIC4pMTAuKS0sMzpKPjM2RjcsLUBXQUZMTlJTUjI+WmFaUGBKUVJP/8AACwgACAAIAQERAP/EABQAAQAAAAAAAAAAAAAAAAAAAAL/xAAdEAACAgIDAQAAAAAAAAAAAAABAgMREhMABCIy/9oACAEBAAA/ADIUVXSTqrqCZpBnpWQ3SkRD06kqCMiKN/IF8//Z/9j/4AAQSkZJRgABAQAAAQABAAD/4QDYRXhpZgAATU0AKgAAAAgABAEPAAIAAAAIAAAAPgEQAAIAAAAQAAAARgEyAAIAAAAUAAAAVoglAAQAAAABAAAAagAAAABzYW1zdW5nAFNNLVM5MThCLVNFQ09ORAAyMDI2OjExOjI4IDE4OjMwOjEyAAAEAAEAAgAAAAJOAAAAAAIABQAAAAMAAACgAAMAAgAAAAJFAAAAAAQABQAAAAMAAAC4AAAAAAAAACkAAAABAAAAAAAAAAEAAALiAAAAGQAAABwAAAABAAAAOgAAAAEAAAQgAAAAGf/bAEMADQkKCwoIDQsKCw4ODQ8TIBUTEhITJxweFyAuKTEwLiktLDM6Sj4zNkY3LC1AV0FGTE5SU1IyPlphWlBgSlFST//AAAsIAAgACAEBEQD/xAAUAAEAAAAAAAAAAAAAAAAAAAAC/8QAHRAAAgICAwEAAAAAAAAAAAAAAQIDERITAAQiMv/aAAgBAQAAPwAyFFV0k6q6gmaQZ6VkN0pEQ9OpKgjIijfyBfP/2Q==',
+  'base64',
+);
+const JPEG_MPO_FIRST = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//wAALCAAIAAgBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAv/EAB0QAAICAgMBAAAAAAAAAAAAAAECAxESEwAEIjL/2gAIAQEAAD8AMhRVdJOquoJmkGelZDdKREPTqSoIyIo38gXz/9k=',
+  'base64',
+);
+
 /** A JPEG marker segment: FF, the marker, the length (which counts itself), the payload. */
 function segment(marker: number, payload: Buffer | string): Buffer {
   const data = typeof payload === 'string' ? Buffer.from(payload, 'latin1') : payload;
@@ -42,6 +72,59 @@ function segment(marker: number, payload: Buffer | string): Buffer {
 function jpegWith(...segments: Buffer[]): Buffer {
   return Buffer.concat([JPEG_1X1.subarray(0, 2), ...segments, JPEG_1X1.subarray(2)]);
 }
+
+/** An MP4 box: its size (which counts itself), its type, what it holds. */
+function mp4Box(type: string, ...content: Buffer[]): Buffer {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), ...content]);
+  const size = Buffer.alloc(4);
+  size.writeUInt32BE(body.length + 4);
+  return Buffer.concat([size, body]);
+}
+
+/** The video a motion photo carries after its picture, the place it was shot in its `©xyz`. */
+const MOTION_VIDEO = Buffer.concat([
+  mp4Box('ftyp', Buffer.from('mp42\0\0\0\0isommp42', 'latin1')),
+  mp4Box('moov', mp4Box('udta', mp4Box('\xa9xyz', Buffer.from('\0\x12\x15\xc7+41.0082+028.9784/', 'latin1')))),
+  mp4Box('mdat', Buffer.alloc(256, 0x17)),
+]);
+
+/**
+ * The trailer Samsung's camera puts after the picture: tagged blocks (here the
+ * capture time to the millisecond and the mobile country code), their SEFH index,
+ * its length and "SEFT".
+ */
+const SAMSUNG_TRAILER = ((): Buffer => {
+  const blocks = (
+    [
+      [0x0a01, 'Image_UTC_Data', '1732816212345'],
+      [0x0aa1, 'MCC_Data', '286'],
+    ] as const
+  ).map(([code, name, value]) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt16LE(code, 2);
+    head.writeUInt32LE(name.length, 4);
+    return { code, bytes: Buffer.concat([head, Buffer.from(name + value, 'latin1')]) };
+  });
+  const index = Buffer.alloc(12 + 12 * blocks.length);
+  index.write('SEFH', 0, 'latin1');
+  index.writeUInt32LE(107, 4);
+  index.writeUInt32LE(blocks.length, 8);
+  // each entry: the block's code, how far before the index it starts, its length
+  let back = blocks.reduce((sum, block) => sum + block.bytes.length, 0);
+  blocks.forEach((block, i) => {
+    index.writeUInt16LE(block.code, 14 + 12 * i);
+    index.writeUInt32LE(back, 16 + 12 * i);
+    index.writeUInt32LE(block.bytes.length, 20 + 12 * i);
+    back -= block.bytes.length;
+  });
+  const end = Buffer.alloc(8);
+  end.writeUInt32LE(index.length);
+  end.write('SEFT', 4, 'latin1');
+  return Buffer.concat([...blocks.map((block) => block.bytes), index, end]);
+})();
+
+/** Where `JPEG_PROGRESSIVE`'s second scan starts: the Huffman table after the first scan's coded data. */
+const SECOND_SCAN = JPEG_PROGRESSIVE.indexOf(Buffer.from([0xff, 0xc4]), JPEG_PROGRESSIVE.indexOf(Buffer.from([0xff, 0xda])));
 
 /** A PNG chunk with a real CRC. */
 function pngChunk(type: string, data: Buffer | string): Buffer {
@@ -118,10 +201,56 @@ describe('stripMetadata: JPEG', () => {
     expect(clean).toEqual(jpegWith(icc, filled));
   });
 
-  it('copies everything from the first scan on as it came, even bytes that look like a marker', () => {
-    const trailer = Buffer.concat([Buffer.from([0xff, 0xe1, 0x00, 0x10]), Buffer.from('Exif\0\0sonrasi', 'latin1')]);
-    const clean = stripMetadata(Buffer.concat([JPEG_WITH_GPS, trailer]), 'jpg')!;
-    expect(clean).toEqual(Buffer.concat([JPEG_1X1, trailer]));
+  it('ends the file at the main picture: a second image, a video or a camera trailer after it goes', () => {
+    // the MPF index and the second picture, with its own GPS
+    const mpo = stripMetadata(JPEG_MPO, 'jpg')!;
+    expect(mpo).toEqual(JPEG_MPO_FIRST);
+    expect(mpo.includes('SM-S918B-SECOND')).toBe(false);
+    // a motion photo: the XMP that says so, then the video with where it was shot
+    const xmp = segment(0xe1, 'http://ns.adobe.com/xap/1.0/\0<x:xmpmeta GCamera:MotionPhoto="1"/>');
+    expect(stripMetadata(Buffer.concat([jpegWith(xmp), MOTION_VIDEO]), 'jpg')).toEqual(JPEG_1X1);
+    // Samsung's trailer behind a camera shot with GPS
+    expect(stripMetadata(Buffer.concat([JPEG_WITH_GPS, SAMSUNG_TRAILER]), 'jpg')).toEqual(JPEG_1X1);
+    // a second JPEG with GPS right behind the first
+    expect(stripMetadata(Buffer.concat([JPEG_1X1, JPEG_WITH_GPS]), 'jpg')).toEqual(JPEG_1X1);
+  });
+
+  it('drops the MPF index and keeps the ICC profile beside it', () => {
+    const icc = segment(0xe2, 'ICC_PROFILE\0\x01\x01profil');
+    const mpf = segment(0xe2, 'MPF\0II*\0\x08\0\0\0\0\0');
+    expect(stripMetadata(jpegWith(mpf, icc), 'jpg')).toEqual(jpegWith(icc));
+  });
+
+  it('keeps every scan byte for byte: progressive ones, restarts, stuffed and fill bytes', () => {
+    expect(stripMetadata(JPEG_PROGRESSIVE, 'jpg')).toEqual(JPEG_PROGRESSIVE);
+    expect(stripMetadata(JPEG_RESTARTS, 'jpg')).toEqual(JPEG_RESTARTS);
+    expect(stripMetadata(Buffer.concat([JPEG_PROGRESSIVE, MOTION_VIDEO]), 'jpg')).toEqual(JPEG_PROGRESSIVE);
+    expect(stripMetadata(Buffer.concat([JPEG_RESTARTS, SAMSUNG_TRAILER]), 'jpg')).toEqual(JPEG_RESTARTS);
+
+    // between two scans the same blocks go as before the first one
+    const between = Buffer.concat([
+      JPEG_PROGRESSIVE.subarray(0, SECOND_SCAN),
+      segment(0xfe, `kanit ${GPS_MARKER}`),
+      segment(0xe1, `Exif\0\0${GPS_MARKER}`),
+      JPEG_PROGRESSIVE.subarray(SECOND_SCAN),
+    ]);
+    expect(stripMetadata(between, 'jpg')).toEqual(JPEG_PROGRESSIVE);
+
+    // coded data with a stuffed 0xFF, restarts, fill bytes before them, and fill before the EOI
+    const scan = Buffer.concat([JPEG_1X1.subarray(0, -10), Buffer.from('12ff0034ffd056ffffd178ffff009affd7bcffffd9', 'hex')]);
+    expect(stripMetadata(Buffer.concat([scan, SAMSUNG_TRAILER]), 'jpg')).toEqual(scan);
+  });
+
+  it('keeps what a file cut short or odd after its first scan has, as it came', () => {
+    // cut inside the coded data, and with no EOI
+    expect(stripMetadata(JPEG_RESTARTS.subarray(0, 300), 'jpg')).toEqual(JPEG_RESTARTS.subarray(0, 300));
+    expect(stripMetadata(JPEG_WITH_GPS.subarray(0, -2), 'jpg')).toEqual(JPEG_1X1.subarray(0, -2));
+    // a table running past the end after the first scan, and a byte where a marker should be
+    const overlong = Buffer.concat([JPEG_PROGRESSIVE.subarray(0, SECOND_SCAN), Buffer.from('ffc4ffff', 'hex'), Buffer.from('bozuk')]);
+    expect(stripMetadata(overlong, 'jpg')).toEqual(overlong);
+    const tableEnd = SECOND_SCAN + 2 + JPEG_PROGRESSIVE.readUInt16BE(SECOND_SCAN + 2);
+    const stray = Buffer.concat([JPEG_PROGRESSIVE.subarray(0, tableEnd), Buffer.from('bozuk'), JPEG_PROGRESSIVE.subarray(tableEnd)]);
+    expect(stripMetadata(stray, 'jpg')).toEqual(stray);
   });
 
   it('refuses a file that does not read like a JPEG up to its first scan', () => {
@@ -172,6 +301,12 @@ describe('stripMetadata: PNG', () => {
     expect(stripMetadata(truncated, 'png')).toEqual(truncated);
     const cutInIdat = PNG_1X1.subarray(0, 45);
     expect(stripMetadata(cutInIdat, 'png')).toEqual(cutInIdat);
+  });
+
+  it('ends the file at IEND', () => {
+    const exifAfter = pngChunk('eXIf', Buffer.concat([Buffer.from('4d4d002a00000008', 'hex'), Buffer.from(GPS_MARKER, 'latin1')]));
+    expect(stripMetadata(Buffer.concat([PNG_1X1, exifAfter]), 'png')).toEqual(PNG_1X1);
+    expect(stripMetadata(Buffer.concat([PNG_1X1, MOTION_VIDEO]), 'png')).toEqual(PNG_1X1);
   });
 });
 
@@ -246,7 +381,8 @@ describe('scrubUploadDir', () => {
     expect(await scrubUploadDir(uploads)).toEqual({ checked: 2, cleaned: 1, failed: 0 });
     expect(read('konumlu.jpg')).toEqual(JPEG_1X1);
     expect(read('temiz.png')).toEqual(PNG_1X1);
-    expect(fs.readdirSync(uploads).sort()).toEqual(['konumlu.jpg', 'temiz.png']);
+    // and the mark of a pass that read every JPEG whole
+    expect(fs.readdirSync(uploads).sort()).toEqual(['.koydum-temizlendi', 'konumlu.jpg', 'temiz.png']);
 
     // the next start finds nothing to do
     expect(await scrubUploadDir(uploads)).toEqual({ checked: 2, cleaned: 0, failed: 0 });
@@ -261,7 +397,7 @@ describe('scrubUploadDir', () => {
     expect(read('not.txt')).toEqual(JPEG_WITH_GPS);
   });
 
-  it('reads past the head of a big photo only when the head cannot settle it', async () => {
+  it('reads every big JPEG whole once, then past the head only when the head cannot settle it', async () => {
     // a scan bigger than the head the pass reads first
     const scan = Buffer.alloc(200 * 1024, 0x5a);
     const bigClean = Buffer.concat([JPEG_1X1.subarray(0, -2), scan, JPEG_1X1.subarray(-2)]);
@@ -272,11 +408,31 @@ describe('scrubUploadDir', () => {
     const uploads = folder({ 'buyuk-temiz.jpg': bigClean, 'buyuk-konumlu.jpg': bigWithGps, 'gec.jpg': lateGps });
 
     const readFile = vi.spyOn(fs.promises, 'readFile');
+    const readWhole = (): string[] => readFile.mock.calls.map(([file]) => path.basename(String(file))).sort();
     expect(await scrubUploadDir(uploads)).toEqual({ checked: 3, cleaned: 2, failed: 0 });
-    expect(readFile.mock.calls.map(([file]) => path.basename(String(file))).sort()).toEqual(['buyuk-konumlu.jpg', 'gec.jpg']);
+    expect(readWhole()).toEqual(['buyuk-konumlu.jpg', 'buyuk-temiz.jpg', 'gec.jpg']);
     expect(read('buyuk-temiz.jpg')).toEqual(bigClean);
     expect(read('buyuk-konumlu.jpg')).toEqual(Buffer.concat([JPEG_1X1.subarray(0, -2), scan, JPEG_1X1.subarray(-2)]));
     expect(read('gec.jpg')).toEqual(jpegWith(icc));
+
+    // every photo now ends at its picture: a clean head stands for the rest
+    readFile.mockClear();
+    expect(await scrubUploadDir(uploads)).toEqual({ checked: 3, cleaned: 0, failed: 0 });
+    expect(readWhole()).toEqual(['gec.jpg']);
+  });
+
+  it('cuts what a big photo carries after its picture, though its head is clean', async () => {
+    const scan = Buffer.alloc(200 * 1024, 0x5a);
+    const picture = Buffer.concat([JPEG_1X1.subarray(0, -2), scan, JPEG_1X1.subarray(-2)]);
+    // stored by a server that copied everything from the first scan on
+    const uploads = folder({
+      'hareketli.jpg': Buffer.concat([picture, MOTION_VIDEO]),
+      'mpo.jpg': Buffer.concat([picture, JPEG_WITH_GPS]),
+      'samsung.jpg': Buffer.concat([picture, SAMSUNG_TRAILER]),
+    });
+    expect(await scrubUploadDir(uploads)).toEqual({ checked: 3, cleaned: 3, failed: 0 });
+    for (const name of ['hareketli.jpg', 'mpo.jpg', 'samsung.jpg']) expect(read(name)).toEqual(picture);
+    expect(await scrubUploadDir(uploads)).toEqual({ checked: 3, cleaned: 0, failed: 0 });
   });
 
   it('leaves the photo as it was when the rewrite fails, and no temp file behind', async () => {
