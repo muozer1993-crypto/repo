@@ -1097,17 +1097,41 @@ function startsAtNight(challenge: ChallengeRow, timezone: string, now: Date): bo
 }
 
 /**
+ * The çelınclar a request starts on its way (`activateDueChallenges`): the one
+ * it answers about, or every one on its reader's list (accepted or invited).
+ */
+export type ActivationScope = { challengeId: string } | { userId: string };
+
+/**
  * Step 1a — `pending` challenges whose start time has passed and that have at least
  * two accepted participants become `active` and notify everyone who accepted, except
  * where it is night for them: on a check-in çelınc before 07:00 when their phone's
  * reminder speaks first (`startsQuietly`), on any other before 07:00 or from 22:00
  * (`startsAtNight`). The çelınc starts for them all the same.
+ *
+ * Only such a çelınc is read. One still waiting for a second yes stays `pending`
+ * until its end, and each was loaded with its players on every pass and every
+ * read: 20,000 of them, from one account and the friend it made itself, cost
+ * every friend's list, çelınc screen and entry 0.4 s. A request passes `scope`
+ * and starts only what it answers about; the scheduler's pass starts the rest.
  */
-export function activateDueChallenges(db: Database, now: Date = new Date()): number {
+export function activateDueChallenges(db: Database, now: Date = new Date(), scope?: ActivationScope): number {
   const iso = nowIso(now);
-  const due = db
-    .prepare("SELECT * FROM challenges WHERE status = 'pending' AND starts_at <= ?")
-    .all(iso) as ChallengeRow[];
+  const canStart = `c.status = 'pending' AND c.starts_at <= ?
+       AND (SELECT COUNT(*) FROM challenge_participants a WHERE a.challenge_id = c.id AND a.status = 'accepted') >= 2`;
+  const due = (
+    scope === undefined
+      ? db.prepare(`SELECT c.* FROM challenges c WHERE ${canStart}`).all(iso)
+      : 'challengeId' in scope
+        ? db.prepare(`SELECT c.* FROM challenges c WHERE c.id = ? AND ${canStart}`).all(scope.challengeId, iso)
+        : // CROSS JOIN keeps SQLite on the reader's own rows: a plain JOIN walked every pending çelınc
+          db
+            .prepare(
+              `SELECT c.* FROM challenge_participants p CROSS JOIN challenges c ON c.id = p.challenge_id
+                WHERE p.user_id = ? AND p.status IN ('accepted', 'invited') AND ${canStart}`,
+            )
+            .all(scope.userId, iso)
+  ) as ChallengeRow[];
 
   let activated = 0;
   for (const challenge of due) {

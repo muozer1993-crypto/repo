@@ -62,6 +62,7 @@ import {
   startedCopy,
   stillOpen,
   typeForChallenge,
+  type ActivationScope,
 } from '../services/challenges.js';
 import { backfillFromPhone } from '../services/deviceSync.js';
 import { isDiskFull, warnDiskFull } from '../services/disk.js';
@@ -362,14 +363,15 @@ function markInviteAnswered(db: Database, userId: string, challengeId: string, a
 export default async function challengeRoutes(app: FastifyInstance): Promise<void> {
   const { db } = app;
 
-  // The start a read makes on the way. On a full disk it cannot be written, and
-  // its 507 took the list and the çelınc screen from every friend while any
-  // çelınc anywhere was due to start; the read goes on with it still pending
-  // (the app shows a due start as running) and the scheduler starts it once
-  // there is room. A write route that activates first still answers 507.
-  const activateOnRead = (): void => {
+  // The start a read makes on the way, of the çelınclar it answers about. On a
+  // full disk it cannot be written, and its 507 took the list and the çelınc
+  // screen from every friend while any çelınc anywhere was due to start; the
+  // read goes on with it still pending (the app shows a due start as running)
+  // and the scheduler starts it once there is room. A write route that
+  // activates first still answers 507.
+  const activateOnRead = (scope: ActivationScope): void => {
     try {
-      activateDueChallenges(db, app.now());
+      activateDueChallenges(db, app.now(), scope);
     } catch (err) {
       if (!isDiskFull(err)) throw err;
       warnDiskFull(app, app.now().getTime());
@@ -382,8 +384,8 @@ export default async function challengeRoutes(app: FastifyInstance): Promise<voi
   app.get('/challenges', { preHandler: app.authenticate }, async (request): Promise<ChallengeSummary[]> => {
     const me = request.user;
     const query = parseQuery(ChallengeListQuerySchema, request.query ?? {});
-    // started by rule is started on every read too (see GET /challenges/:id)
-    activateOnRead();
+    // the reader's çelınclar that started by rule are started on the read too (see GET /challenges/:id)
+    activateOnRead({ userId: me.id });
 
     const filters: string[] = [];
     const params: unknown[] = [me.id];
@@ -566,8 +568,8 @@ export default async function challengeRoutes(app: FastifyInstance): Promise<voi
     // gets to it on its next beat, up to 30 s on. The screen refetches the moment
     // its countdown runs out, and a "pending" read then had the app say the
     // server could not be reached, to a phone that had just reached it. As in the
-    // entry and cancel routes: an indexed lookup that almost always finds nothing.
-    activateOnRead();
+    // entry and cancel routes, only this çelınc is looked up.
+    activateOnRead({ challengeId: id });
     const challenge = requireChallengeRow(db, id);
     requireMembership(db, challenge, me.id);
     return buildDetail(db, challenge, me.id, app.now(), app.schedulerBootAt.at);
@@ -896,7 +898,7 @@ export default async function challengeRoutes(app: FastifyInstance): Promise<voi
     // A çelınc past its start with two yeses has started by rule, even before the
     // scheduler's next pass (or while the owner's PC slept through it): activate
     // it first, as the entry route does, so "pending" here is never stale.
-    activateDueChallenges(db, now);
+    activateDueChallenges(db, now, { challengeId: id });
     const challenge = requireChallengeRow(db, id);
     const membership = requireMembership(db, challenge, me.id);
 

@@ -895,6 +895,54 @@ describe('accept / decline / leave / cancel', () => {
     expect(list.json<{ challenge: Challenge }[]>().find((row) => row.challenge.id === id)?.challenge.status).toBe('active');
   });
 
+  it('starts only the çelınclar a read or an entry is about, and leaves the rest to the scheduler', async () => {
+    harness = await makeApp({ now: NOW });
+    const h = harness;
+    const ali = await registerUser(h.app, 'ali', { displayName: 'Ali' });
+    const veli = await registerUser(h.app, 'veli', { displayName: 'Veli' });
+    const cem = await registerUser(h.app, 'cem', { displayName: 'Cem' });
+    const dilek = await registerUser(h.app, 'dilek', { displayName: 'Dilek' });
+    const eda = await registerUser(h.app, 'eda', { displayName: 'Eda' });
+    befriend(h.app, ali.me.id, veli.me.id);
+    befriend(h.app, ali.me.id, eda.me.id);
+    befriend(h.app, cem.me.id, dilek.me.id);
+    const open = async (creator: RegisteredUser, options: CreateOptions, yes: RegisteredUser[]) => {
+      const id = (await createChallenge(h, creator, options)).json<Challenge>().id;
+      for (const user of yes) {
+        expect((await authed(h.app, user.token)({ method: 'POST', url: `/challenges/${id}/accept` })).statusCode).toBe(200);
+      }
+      return id;
+    };
+    const later = { startsAt: iso(h, 2 * 60 * 60 * 1000), endsAt: iso(h, 48 * 60 * 60 * 1000) };
+    // Ali and Veli's çelınc starts in two hours, Eda still to answer; Cem and
+    // Dilek play one already
+    const theirs = await open(ali, { participantIds: [veli.me.id, eda.me.id], ...later }, [veli]);
+    const running = await open(cem, { participantIds: [dilek.me.id] }, [dilek]);
+    const status = (id: string) => getChallengeRow(h.db, id)?.status;
+    // past its start, no scheduler pass yet
+    h.advance(3 * 60 * 60 * 1000);
+
+    // Cem's list, his çelınc screen and his entry leave it to the scheduler
+    const asCem = authed(h.app, cem.token);
+    expect((await asCem({ method: 'GET', url: '/challenges' })).statusCode).toBe(200);
+    expect((await asCem({ method: 'GET', url: `/challenges/${running}` })).statusCode).toBe(200);
+    const entry = await postEntry(h, cem, running, { dayKey: today(h), value: 4000, source: 'pedometer', clientTime: iso(h) });
+    expect(entry.statusCode).toBe(201);
+    expect(status(theirs)).toBe('pending');
+    // Eda's list starts it: she is invited to it
+    const list = await authed(h.app, eda.token)({ method: 'GET', url: '/challenges' });
+    expect(list.json<ChallengeSummary[]>().find((row) => row.challenge.id === theirs)?.challenge.status).toBe('active');
+
+    // one nobody reads is started by the scheduler's pass
+    const soon = { startsAt: iso(h, 5 * 60 * 1000), endsAt: iso(h, 48 * 60 * 60 * 1000) };
+    const unseen = await open(ali, { title: 'Akşam yürüyüşü', participantIds: [veli.me.id], ...soon }, [veli]);
+    h.advance(6 * 60 * 1000);
+    expect((await asCem({ method: 'GET', url: '/challenges' })).statusCode).toBe(200);
+    expect(status(unseen)).toBe('pending');
+    expect(runSchedulerOnce(h.db, h.now()).activated).toBe(1);
+    expect(status(unseen)).toBe('active');
+  });
+
   it('refuses to cancel a started challenge', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, challengeId } = await twoPlayerChallenge(harness);

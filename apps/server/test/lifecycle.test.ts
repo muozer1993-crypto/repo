@@ -333,6 +333,45 @@ describe('challenge lifecycle', () => {
     expect(listByType(db, veli.me.id, 'challenge_cancelled')).toHaveLength(1);
   });
 
+  it('never reads a çelınc still waiting for its second yes, and starts only what a request asks for', async () => {
+    harness = await makeApp({ now: '2026-01-05T09:00:00.000Z' });
+    const { app, db } = harness;
+    const ali = await registerUser(app, 'ali');
+    const veli = await registerUser(app, 'veli');
+    const cem = await registerUser(app, 'cem');
+    const dilek = await registerUser(app, 'dilek');
+    const due = { startsAt: '2026-01-05T08:00:00.000Z', endsAt: '2026-01-07T20:59:59.999Z' };
+    // past their start, each with only Ali's yes: they stay pending until their end
+    const waiting = Array.from({ length: 30 }, (_, i) =>
+      seedChallenge(app, { creatorId: ali.me.id, accepted: [ali.me.id], invited: [veli.me.id], title: `Bekleyen ${i}`, ...due }),
+    );
+    const theirs = seedChallenge(app, { creatorId: cem.me.id, accepted: [cem.me.id, dilek.me.id], ...due });
+    const mine = seedChallenge(app, { creatorId: ali.me.id, accepted: [ali.me.id, veli.me.id], ...due });
+    const invitedTo = seedChallenge(app, { creatorId: cem.me.id, accepted: [cem.me.id, dilek.me.id], invited: [ali.me.id], ...due });
+    const declined = seedChallenge(app, { creatorId: cem.me.id, accepted: [cem.me.id, dilek.me.id], invited: [ali.me.id], ...due });
+    db.prepare("UPDATE challenge_participants SET status = 'declined' WHERE challenge_id = ? AND user_id = ?").run(declined, ali.me.id);
+    const status = (id: string) => getChallengeRow(db, id)?.status;
+
+    // the çelınc screen, an entry or a cancel: that çelınc alone
+    expect(activateDueChallenges(db, app.now(), { challengeId: theirs })).toBe(1);
+    expect([theirs, mine, invitedTo, declined].map(status)).toEqual(['active', 'pending', 'pending', 'pending']);
+    expect(activateDueChallenges(db, app.now(), { challengeId: waiting[0]! })).toBe(0);
+    // Ali's list: what is on it, an invite too, not one he said no to
+    expect(activateDueChallenges(db, app.now(), { userId: ali.me.id })).toBe(2);
+    expect([mine, invitedTo, declined].map(status)).toEqual(['active', 'active', 'pending']);
+    // the scheduler's pass: every one that can start, and only those are read
+    const prepared = vi.spyOn(db, 'prepare');
+    try {
+      expect(activateDueChallenges(db, app.now())).toBe(1);
+      const playerReads = prepared.mock.calls.filter(([sql]) => /status = 'accepted' ORDER BY joined_at/.test(sql));
+      expect(playerReads).toHaveLength(1);
+    } finally {
+      prepared.mockRestore();
+    }
+    expect(status(declined)).toBe('active');
+    expect(new Set(waiting.map(status))).toEqual(new Set(['pending']));
+  });
+
   describe('"başladı" does not wake a kanka for whom it is night', () => {
     /**
      * Ali (Istanbul) opens an Adım Yarışı the evening before, starting at

@@ -159,9 +159,13 @@ Sunucu istemcinin gönderdiği saate, tek bir istisna dışında, güvenmez:
   istekle zamanlayıcıdan hangisi ikinci gelirse boşluk bulmaz, süren bir turun üstüne ikincisi de
   başlamaz. Uykudan önceki tur henüz sürüyorsa uyanışın vuruşu tur başlatmaz;
   "Yarın 04:00" çelıncına gelen "Geldim" yine "aktif değil" almasın diye giriş rotası da başlama
-  vakti gelmiş çelıncları başlatır (`activateDueChallenges`). İptal, liste ve detay okuması da aynısını
-  yapar: ekran geri sayımı bittiği anda detayı yeniden ister, vuruş 30 saniye sonra gelebilir; o
-  arada dönen `pending` uygulamaya "sunucuya ulaşamadım" dedirtiyordu.
+  vakti gelmişse girişin çelıncını başlatır (`activateDueChallenges`). İptal ve detay okuması kendi
+  çelıncı için, liste okuması da okuyanın listesindekiler için aynısını yapar: ekran geri sayımı
+  bittiği anda detayı yeniden ister, vuruş 30 saniye sonra gelebilir; o arada dönen `pending`
+  uygulamaya "sunucuya ulaşamadım" dedirtiyordu. Bir istek başka çelınclara bakmaz, onları vuruş
+  başlatır. İkinci "evet"i gelmeyen çelınc bitişine kadar `pending` kalır; eskiden her okuma bunların
+  hepsini baştan okuyordu ve tek bir hesabın açtığı 20.000 çelınc herkesin listesini, çelınc
+  ekranını ve girişini 0,4 saniye yavaşlatıyordu. Vuruş da artık yalnızca başlayabilecek olanları okur.
 * Açılıştan ya da uyanıştan (`bootAt`) sonraki ilk 20 dakika (`WAKE_GRACE_MS`) zamanlayıcı günlük
   hatırlatmayı, gün ortası dürtmeyi ve haftalık özeti göndermez (penceresi bu 20 dakikada ya da ondan
   sonraki 5 dakikada kapanan özet hemen gider: Pazar akşamınki gece yarısı, Pazartesi telafisi öğlen
@@ -1059,7 +1063,7 @@ Aynı sabahın bir başka hali: başlangıç saati geçmiş, iki kişi kabul etm
 detay hâlâ `pending`, çünkü sunucu onu bir sonraki turunda başlatacaktı ve o sırada uyuyordu. Çelınc
 ekranı bunu "kabul bekleniyor" saymaz: bitişe kalan süreyi ve "Başlamış olmalı" satırını gösterir,
 girişi de çalışan çelınctaki gibi alır; açtığı giriş formu ve odak sayacı da aynı kuralla
-(`runningUnseen`) "aktif değil" demez. Sunucu giriş gelince önce vadesi gelen çelıncları başlattığı
+(`runningUnseen`) "aktif değil" demez. Sunucu giriş gelince önce o çelıncı başlattığı
 için (`activateDueChallenges`) giriş reddedilmez. O satır sunucuyu ya da bağlantıyı yalnızca son
 okuma başarısızsa ya da ekran telefondaki kopyadaysa suçlar ("sunucuya ulaşınca…"); sunucudan taze
 gelen bir `pending` (telefonun saati birkaç saniye ileri) "birazdan burada da görünür" der.
