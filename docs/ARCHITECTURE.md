@@ -157,7 +157,7 @@ Sunucu istemcinin gönderdiği saate, tek bir istisna dışında, güvenmez:
   çalıştırır (`app.ts`'teki `onRequest` kancası `catchUp`'ı çağırır): kesinti yazılır, `bootAt`
   taşınır, tur döner, istek ondan sonra cevaplanır. Vuruşlar arasında bu tek bir çıkarmadır;
   istekle zamanlayıcıdan hangisi ikinci gelirse boşluk bulmaz, süren bir turun üstüne ikincisi de
-  başlamaz. Uykudan önceki tur bir push gönderiminde asılı kaldıysa uyanışın vuruşu tur başlatmaz;
+  başlamaz. Uykudan önceki tur henüz sürüyorsa uyanışın vuruşu tur başlatmaz;
   "Yarın 04:00" çelıncına gelen "Geldim" yine "aktif değil" almasın diye giriş rotası da başlama
   vakti gelmiş çelıncları başlatır (`activateDueChallenges`). İptal, liste ve detay okuması da aynısını
   yapar: ekran geri sayımı bittiği anda detayı yeniden ister, vuruş 30 saniye sonra gelebilir; o
@@ -598,6 +598,15 @@ bir giriş onları zaten geçmiş sayar. Uygulama her açılışta aynı token'�
 ve okunmuşları atlar. Eskiden kuyruğun sonu yoktu: Firebase sonradan açılınca kaydolan her telefona
 aylarca birikmiş geçmiş 30 saniyede 200 satır yağardı, öteki kankaların taze "KOYDUM MU?"su da o
 yığının arkasında beklerdi.
+
+Push gönderimi turun içinde beklenmez: yedeğin ikinci kopyası gibi kendi başına çalışır, aynı anda
+hep bir tane. Eskiden tur gönderimin bitmesini bekliyordu; Expo'dan cevap hiç gelmeyince
+(bilgisayar uyurken kaybolan bir cevap, isteği alıp susan bir antivirüs) ne çelınc biterdi ne itiraz
+sonuçlanırdı, hatırlatma, yedek ve push da sunucu yeniden başlatılana kadar dururdu: node-fetch
+zaman aşımı koymuyor, Node 22 de TLS soketinde ajanın keepAlive ayarını düşürüyor. Artık her soket
+TCP keepalive alır ve 15 saniye tek bayt geçmezse kesilir; 30 saniyede cevap gelmeyen gönderimin
+satırları `timeout` ile geri verilir, gönderim orada biter (kalan parçalar bir sonrakine kalır) ve
+Expo istemcisi yenilenir: yarıda kalan istek SDK'nın altı istek yuvasından birini tutmaya devam ederdi.
 
 Hesapta push token için tek yer var ve o yer token'ı en son gönderen telefonundur. Çıkıştaki
 `DELETE /me/push-token` eskiden orada ne varsa silerdi: yeni telefona geçen kanka eskisini
@@ -1384,8 +1393,8 @@ onunla yeniden başlatır. İnternet yokken cloudflared'in hatasında geçen
 davet bağlantıları da 405 dönüyordu.
 Sunucuyu durdurmak için sinyal değil IPC mesajı gönderir: Windows'ta bir alt sürece sinyal
 göndermek TerminateProcess demektir, ne veritabanı kapanır ne yarım kalan iş biter. Sunucu da
-kapanırken zamanlayıcının o anki turunu bekler (en çok 10 saniye): yarıda kesilen bir push
-gönderimi, başarısız biletlerin hatasını kapanmış veritabanına yazamazdı. Satır gönderilmeden önce
+kapanırken zamanlayıcının o anki turunu ve push gönderimini bekler (en çok 10 saniye): yarıda
+kesilen bir push gönderimi, başarısız biletlerin hatasını kapanmış veritabanına yazamazdı. Satır gönderilmeden önce
 `pushed_at` ile sahiplenilir, gidemezse `push_error` ile geri verilir: disk dolup bu yazı
 yapılamazsa hiçbir şey gönderilmez. Sonradan işaretlendiği günlerde dolu bir disk aynı lafı her
 30 saniyede bir, bir saat boyunca yeniden çaldırıyordu.

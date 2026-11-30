@@ -23,9 +23,9 @@ import { createPushSender, type PushSender } from './push.js';
 export const SCHEDULER_INTERVAL_MS = 30_000;
 
 /**
- * How long stop() waits for a pass that is still running. Long enough for a push
- * flush to hear back from Expo; short enough that a flush hanging on a dead
- * connection cannot hold the shutdown (npm run internet kills at 15 s).
+ * How long stop() waits for a pass or a push flush that is still running. Long
+ * enough for a flush to hear back from Expo; short enough that a flush hanging
+ * on a dead connection cannot hold the shutdown (npm run internet kills at 15 s).
  */
 export const STOP_WAIT_MS = 10_000;
 
@@ -95,6 +95,7 @@ export function startScheduler(
   const push = options.push ?? createPushSender(config);
   const uptimeMs = options.uptimeMs ?? machineUptimeMs;
   let inFlight: Promise<void> | null = null;
+  let flushInFlight: Promise<void> | null = null;
   let copyInFlight: Promise<void> | null = null;
   let copyRetryAt = 0;
   let backupRetryAt = 0;
@@ -160,6 +161,15 @@ export function startScheduler(
     if (lastRun && lastRun.getTime() < bootAt.getTime()) pause(lastRun, bootAt);
   });
 
+  const flushPush = async (): Promise<void> => {
+    try {
+      const result = await push.flush(db, app.now());
+      if (result.sent || result.failed) app.log.info(result, 'push flush');
+    } catch (err) {
+      report(err, () => app.log.error({ err }, 'push flush failed'));
+    }
+  };
+
   const tick = async (): Promise<void> => {
     try {
       const summary = runSchedulerOnce(db, app.now(), {
@@ -192,11 +202,14 @@ export function startScheduler(
       report(err, () => app.log.warn({ err }, 'clearing deleted accounts failed'));
     }
 
-    try {
-      const result = await push.flush(db, app.now());
-      if (result.sent || result.failed) app.log.info(result, 'push flush');
-    } catch (err) {
-      report(err, () => app.log.error({ err }, 'push flush failed'));
+    // The push flush runs on its own too, like the copy below: a send waiting on
+    // Expo must not hold up the next pass's finishes, itirazlar, reminders and
+    // backup. One at a time: a pass that finds one still out leaves its rows to
+    // the next.
+    if (!flushInFlight) {
+      flushInFlight = flushPush().finally(() => {
+        flushInFlight = null;
+      });
     }
 
     // a no-op on every tick but the first of the day
@@ -252,7 +265,7 @@ export function startScheduler(
 
   const run = (): void => {
     // Measured on every beat, including the ones a slow pass makes us skip: a
-    // push flush that holds a pass for minutes is not a sleep.
+    // pass that takes minutes is not a sleep.
     const now = app.now();
     const upNow = uptimeMs();
     const next = nextBootAt(bootAt, lastBeatMs, now);
@@ -303,12 +316,13 @@ export function startScheduler(
     // the pause the next start writes down begins now, not at the last beat:
     // up to 30 s in which this server was still here to hear a tap
     remember(() => keepBeat(app.now()));
-    if (!inFlight && !copyInFlight) return;
+    if (!inFlight && !flushInFlight && !copyInFlight) return;
     let waited: NodeJS.Timeout | undefined;
     const gaveUp = await Promise.race([
       (async () => {
         await inFlight;
-        // read only now: the pass that was running may just have started a copy
+        // read only now: the pass that was running may just have started a flush or a copy
+        await flushInFlight;
         await copyInFlight;
         return false;
       })(),

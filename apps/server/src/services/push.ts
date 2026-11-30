@@ -15,7 +15,15 @@
  * laf on the friend's phone again, about 120 times in its hour. Now a disk that
  * takes no write sends nothing, and one that fails after the send loses at most
  * that row's error.
+ *
+ * Every send is bounded. node-fetch, under the Expo SDK, sets no timeout, and
+ * Node 22 drops the agent's keepAlive on a TLS socket: a reply lost to a sleep
+ * or a modem restart, or a peer that took the request and never answered, was
+ * waited for forever, and with it every scheduler pass after it.
  */
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
 import { Expo, type ExpoPushMessage, type ExpoPushTicket } from 'expo-server-sdk';
 import type { Config } from '../config.js';
 import { nowIso, type Database } from '../db/index.js';
@@ -28,6 +36,62 @@ export interface FlushResult {
 export interface PushSender {
   /** `now` is the scheduler's clock: it decides which rows are too old to push. */
   flush(db: Database, now?: Date): Promise<FlushResult>;
+}
+
+export interface PushSenderOptions {
+  /** `PUSH_IDLE_TIMEOUT_MS`; the tests cut a silent peer within a fraction of a second. */
+  idleTimeoutMs?: number;
+}
+
+/**
+ * How long a connection to Expo may go without a byte either way before it is
+ * cut, which fails its send: a peer that vanished, or one that keeps the
+ * connection up and never answers (a hung upstream, an antivirus inspecting TLS).
+ */
+export const PUSH_IDLE_TIMEOUT_MS = 15_000;
+
+/**
+ * The longest one send may take, however slowly its answer trickles in. Past it
+ * the chunk's rows are given back with `push_error = 'timeout'` and the flush ends.
+ */
+export const PUSH_SEND_TIMEOUT_MS = 30_000;
+
+/** The agent behind the Expo client: TCP keepalive, and a socket cut after `idleTimeoutMs` of silence. */
+function pushAgent(idleTimeoutMs: number): http.Agent {
+  // EXPO_BASE_URL is Expo's own test setting, read by the SDK; an https agent refuses an http: address
+  const agent: http.Agent = /^http:/i.test(process.env.EXPO_BASE_URL ?? '') ? new http.Agent() : new https.Agent();
+  const connect = agent.createConnection.bind(agent);
+  agent.createConnection = (options, callback) => {
+    const socket = connect(options, callback);
+    if (socket instanceof net.Socket) {
+      socket.setKeepAlive(true, 1_000);
+      socket.setTimeout(idleTimeoutMs, () => socket.destroy(new Error('push_timeout')));
+    }
+    return socket;
+  };
+  return agent;
+}
+
+/** What `withDeadline` gives when the promise did not settle in time. */
+const TIMED_OUT = Symbol('timed out');
+
+/**
+ * `promise`'s value, or `TIMED_OUT` once `ms` have passed first. The promise is
+ * left to settle on its own; a late rejection is handled by the race, never fatal.
+ */
+async function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), ms);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** How many pending notifications one flush picks up. */
@@ -75,8 +139,15 @@ function parseData(raw: string): Record<string, unknown> {
   }
 }
 
-export function createPushSender(config: Config): PushSender {
-  const expo = new Expo(config.expoAccessToken ? { accessToken: config.expoAccessToken, useFcmV1: true } : { useFcmV1: true });
+export function createPushSender(config: Config, options: PushSenderOptions = {}): PushSender {
+  const idleTimeoutMs = options.idleTimeoutMs ?? PUSH_IDLE_TIMEOUT_MS;
+  const connect = (): Expo =>
+    new Expo({
+      ...(config.expoAccessToken ? { accessToken: config.expoAccessToken } : {}),
+      useFcmV1: true,
+      httpAgent: pushAgent(idleTimeoutMs),
+    });
+  let expo = connect();
 
   return {
     async flush(db: Database, now: Date = new Date()): Promise<FlushResult> {
@@ -151,9 +222,9 @@ export function createPushSender(config: Config): PushSender {
         const toSend = chunk.filter((_, i) => claimed[i]);
         if (rows.length === 0) continue;
 
-        let tickets: ExpoPushTicket[];
+        let tickets: ExpoPushTicket[] | typeof TIMED_OUT;
         try {
-          tickets = await expo.sendPushNotificationsAsync(toSend);
+          tickets = await withDeadline(expo.sendPushNotificationsAsync(toSend), PUSH_SEND_TIMEOUT_MS);
         } catch (err) {
           const message = err instanceof Error ? err.message.slice(0, 200) : 'push_failed';
           for (const row of rows) {
@@ -161,6 +232,18 @@ export function createPushSender(config: Config): PushSender {
             failed += 1;
           }
           continue;
+        }
+        if (tickets === TIMED_OUT) {
+          // Expo may have rung them or not: not pushed, and never sent again
+          for (const row of rows) {
+            failClaimed(row, 'timeout');
+            failed += 1;
+          }
+          // The request may still hold one of the client's six slots; six such and
+          // every later send would queue behind them, only ever to time out. The
+          // next chunks wait for the next pass rather than for another deadline.
+          expo = connect();
+          return { sent, failed };
         }
 
         for (let i = 0; i < rows.length; i++) {

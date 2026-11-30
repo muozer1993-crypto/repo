@@ -360,8 +360,9 @@ src/services/entries.ts     validateAndUpsertEntry() per metric type (see 2.3)
 src/services/notifications.ts  notify(userId, type, title, body, data) → inbox insert + push queue
 src/services/push.ts        Expo push sender (batch, handles DeviceNotRegistered → clears token; never a row older than 1 h, read, or from before the token)
 src/services/stats.ts       computeUserStats(userId), evaluate & award badges
-src/services/scheduler.ts   setInterval 30s: activate due, finalize ended, cancel underfilled, reminders; the stop
-                            function awaits a pass in flight (≤ 10 s) so a push flush marks its rows first; a beat
+src/services/scheduler.ts   setInterval 30s: activate due, finalize ended, cancel underfilled, reminders; the push
+                            flush runs on its own beside the passes, one at a time (2.4 step 4); the stop function
+                            awaits a pass and a flush in flight (≤ 10 s) so the flush marks its rows first; a beat
                             more than RESUME_GAP_MS (5 min) after the last one moves bootAt to now and, when the
                             machine's uptime (os.uptime: runs through a sleep, never jumps with the clock) moved as
                             much, writes the gap to server_pauses (services/pauses.ts); a gap the uptime did not see
@@ -530,7 +531,7 @@ rather than rejected, so a client that always sets `Content-Type: application/js
 
 Common: user must be `accepted` participant; challenge `active` (the route first starts every `pending` çelınc
 whose start has passed and that has two players, as the scheduler's step 1 would: after a sleep the pass from
-before it can still hang on a push flush, and a parked "Geldim" for a "Yarın 04:00" çelınc must not get
+before it can still be running, and a parked "Geldim" for a "Yarın 04:00" çelınc must not get
 `challenge_not_active`); from `endsAt` on this endpoint takes
 nothing, a device source included (400 `challenge_ended`; a replayed `sessionId` and a day already checked in
 are answered before the state and the end are looked at, after the finish too, since they were written in time): a phone-counted çelınc's last syncs, while it waits for them (2.4), arrive through
@@ -737,7 +738,13 @@ After every write: recompute standings (in memory via shared `rankParticipants`)
 4. Push queue: every unread notification row with `pushed_at IS NULL AND push_error IS NULL`, at most 1 h old
    (`PUSH_MAX_AGE_MS`, against the pass's `now`), for users with a token → Expo push (batched, oldest first, 200 a
    pass); each chunk is claimed (`pushed_at`, one transaction) before Expo hears of it, and a failed send or ticket gives
-   the row back with its `push_error` (`pushed_at` cleared again). A claim that cannot be written (a full disk) ends the
+   the row back with its `push_error` (`pushed_at` cleared again). Every send is bounded: the Expo client's agent gives
+   each socket TCP keepalive and cuts it after 15 s without a byte (`PUSH_IDLE_TIMEOUT_MS`: node-fetch sets no timeout,
+   and Node 22 drops the agent's keepAlive on TLS), and a send unanswered after 30 s (`PUSH_SEND_TIMEOUT_MS`) gives its
+   rows back with `push_error = 'timeout'`, ends the flush (later chunks wait for the next one) and gets a fresh client
+   (the abandoned request would keep one of the SDK's six slots). The flush runs on its own beside the passes, like the
+   backup copy (2.6), one at a time (a pass that finds one still out starts none), so steps 1–3, the backup and the
+   photo sweep never wait on the network. A claim that cannot be written (a full disk) ends the
    pass with nothing sent: marked after the send, a failed mark left the row pending and every pass rang the same laf
    again, about 120 times in its hour. Uses `Expo.isExpoPushToken`. Each pass first marks the waiting rows older
    than the hour `push_error = 'expired'`, whoever they belong to. So a row older than an hour, a read row and a row

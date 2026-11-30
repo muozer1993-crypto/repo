@@ -2176,7 +2176,7 @@ describe('scheduler: the owner\'s PC slept through the night', () => {
     }
   });
 
-  it('starts it for that "Geldim" even while the pass from before the sleep still waits on Expo', async () => {
+  it('starts it for that "Geldim" even while the push flush from before the sleep still waits on Expo', async () => {
     harness = await makeApp({ now: NOW });
     const { veli, challengeId } = await checkinRace(harness, 'erken_kus', '07:00', '2026-01-06T01:00:00.000Z');
     const held = heldPush();
@@ -2260,7 +2260,7 @@ describe('scheduler: the owner\'s PC slept through the night', () => {
       expect(flushes).toBe(1);
 
       // asleep until the next morning; three phones knock at once, and the
-      // pass the first one starts hangs on Expo
+      // push flush of the pass the first one starts hangs on Expo
       holdNext = true;
       at(harness, NOW, 20 * HOUR);
       const woke = iso(harness);
@@ -2270,7 +2270,7 @@ describe('scheduler: the owner\'s PC slept through the night', () => {
       // from the last beat, not from the request that came after it
       expect(pauses(harness)).toEqual([{ started_at: NOW, ended_at: woke }]);
 
-      // the interval's beats find that pass still running and leave it alone
+      // the interval's beats find that flush still out and start no second one
       for (let beats = 1; beats <= 3; beats += 1) {
         at(harness, woke, beats * SCHEDULER_INTERVAL_MS);
         await nextBeat();
@@ -3134,6 +3134,49 @@ describe('scheduler: a full disk', () => {
       expect(said('disk full, nothing can be saved')).toBe(2);
       expect(said('writing down when the server was off failed')).toBe(0);
     } finally {
+      await stop?.();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('scheduler: a push flush that waits on Expo', () => {
+  it('runs the passes on without it, and starts no second flush until it ends', async () => {
+    harness = await makeApp({ now: NOW });
+    const { challengeId } = await pendingChallenge(harness, { startsIn: 5 * MINUTE });
+    let flushes = 0;
+    let release: () => void = () => {};
+    const push: PushSender = {
+      flush: () => {
+        flushes += 1;
+        return new Promise<FlushResult>((resolve) => {
+          release = () => resolve({ sent: 0, failed: 0 });
+        });
+      },
+    };
+    const beat = async (n: number): Promise<void> => {
+      at(harness!, NOW, n * SCHEDULER_INTERVAL_MS);
+      await vi.advanceTimersByTimeAsync(SCHEDULER_INTERVAL_MS);
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    let stop: (() => Promise<void>) | null = null;
+    try {
+      // the start's pass sends, and Expo keeps the connection without a word
+      stop = startScheduler(harness.app, harness.db, harness.config, { push });
+      expect(flushes).toBe(1);
+
+      // six minutes of beats, no phone asking: the passes start the çelınc at its start
+      for (let n = 1; n <= 12; n += 1) await beat(n);
+      expect(challengeRow(harness, challengeId).status).toBe('active');
+      expect(flushes).toBe(1);
+
+      // the first beat after it ends sends again
+      release();
+      await beat(13);
+      expect(flushes).toBe(2);
+    } finally {
+      release();
       await stop?.();
       vi.useRealTimers();
     }

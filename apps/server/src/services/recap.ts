@@ -393,7 +393,7 @@ export function recapCopy(
 /**
  * How long after the wake grace (`closingBy`) a window may still close and its
  * recap go at once: the first pass after the grace comes up to a beat later
- * (30 s), more when a push flush still holds the one before. A window that
+ * (30 s), more when the one before is still running. A window that
  * closed in that gap was never sent at all.
  */
 const RECAP_GRACE_SLACK_MS = 5 * 60_000;

@@ -2,8 +2,9 @@
  * Lifecycle smoke tests for the services the route modules build on:
  * standings, activation, finalization, cancellation, reminders and the push queue.
  */
+import net from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Expo } from 'expo-server-sdk';
+import { Expo, type ExpoPushTicket } from 'expo-server-sdk';
 import type { FastifyInstance } from 'fastify';
 import type { Challenge, ChallengeDetail, Notification } from '@koydum/shared';
 import {
@@ -15,7 +16,7 @@ import {
   runSchedulerOnce,
   sendReminders,
 } from '../src/services/challenges.js';
-import { createPushSender } from '../src/services/push.js';
+import { createPushSender, PUSH_SEND_TIMEOUT_MS } from '../src/services/push.js';
 import { listByType, listInbox } from '../src/services/notifications.js';
 import { computeUserStats, getBadges } from '../src/services/stats.js';
 import { newId, nowIso, type ChallengeRow } from '../src/db/index.js';
@@ -1151,6 +1152,121 @@ describe('push queue', () => {
       expect(db.prepare('SELECT push_token FROM users WHERE id = ?').get(ali.me.id)).toEqual({ push_token: null });
     } finally {
       send.mockRestore();
+    }
+  });
+
+  /** How many queued rows are in each state: pushed or not, and why not. */
+  function queueStates(h: TestApp) {
+    return h.db
+      .prepare(
+        "SELECT pushed_at IS NOT NULL AS pushed, push_error, COUNT(*) AS n FROM notifications WHERE type = 'poke' GROUP BY 1, 2 ORDER BY 3",
+      )
+      .all();
+  }
+
+  it('gives up on a send Expo never answers, and leaves the next chunk to the next pass', async () => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    harness.advance(MINUTE);
+    // two requests: Expo takes a hundred messages at a time
+    for (let i = 0; i < 101; i += 1) queue(harness, ali.me.id);
+    const send = vi
+      .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
+      .mockImplementationOnce(() => new Promise<ExpoPushTicket[]>(() => {}))
+      .mockImplementation(async (messages) => messages.map(() => ({ status: 'ok' as const, id: 'ticket' })));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const sender = createPushSender(config);
+      let settled = false;
+      const flushing = sender.flush(db, app.now()).finally(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(PUSH_SEND_TIMEOUT_MS - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(flushing).resolves.toEqual({ sent: 0, failed: 100 });
+      expect(send).toHaveBeenCalledTimes(1);
+      // the hundred Expo may or may not have rung are not pushed and never go again
+      expect(queueStates(harness)).toEqual([
+        { pushed: 0, push_error: null, n: 1 },
+        { pushed: 0, push_error: 'timeout', n: 100 },
+      ]);
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 1, failed: 0 });
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      send.mockRestore();
+    }
+  });
+
+  it('sends again after sends that never answered, instead of queueing behind them for good', async () => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    // under the SDK's send, so its six request slots are in play
+    type Request = (url: string, options: unknown) => Promise<unknown>;
+    let answering = false;
+    const request = vi
+      .spyOn(Expo.prototype as unknown as { requestAsync: Request }, 'requestAsync')
+      .mockImplementation(() => (answering ? Promise.resolve([{ status: 'ok', id: 'ticket' }]) : new Promise(() => {})));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const sender = createPushSender(config);
+      // six lafs a minute apart, and not one answer
+      for (let i = 0; i < 6; i += 1) {
+        harness.advance(MINUTE);
+        queue(harness, ali.me.id);
+        const flushing = sender.flush(db, app.now());
+        await vi.advanceTimersByTimeAsync(PUSH_SEND_TIMEOUT_MS);
+        await expect(flushing).resolves.toEqual({ sent: 0, failed: 1 });
+      }
+      // Expo answers again, and the seventh goes out
+      answering = true;
+      harness.advance(MINUTE);
+      queue(harness, ali.me.id);
+      const flushing = sender.flush(db, app.now());
+      await vi.advanceTimersByTimeAsync(PUSH_SEND_TIMEOUT_MS);
+      await expect(flushing).resolves.toEqual({ sent: 1, failed: 0 });
+      expect(request).toHaveBeenCalledTimes(7);
+    } finally {
+      vi.useRealTimers();
+      request.mockRestore();
+    }
+  });
+
+  it('cuts a connection that stays silent instead of waiting on it for good', async () => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    harness.advance(MINUTE);
+    const laf = queue(harness, ali.me.id);
+    // takes the connection and never says a word, not even the TLS handshake's
+    const peers: net.Socket[] = [];
+    const silent = net.createServer((socket) => {
+      socket.on('error', () => {});
+      peers.push(socket);
+    });
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    const { port } = silent.address() as net.AddressInfo;
+    // the SDK's own request through the client's own agent, to that peer instead of Expo
+    type Request = (url: string, options: unknown) => Promise<ExpoPushTicket[]>;
+    const send = vi.spyOn(Expo.prototype, 'sendPushNotificationsAsync').mockImplementation(function (this: Expo, messages) {
+      return (this as unknown as { requestAsync: Request }).requestAsync(`https://127.0.0.1:${port}/--/api/v2/push/send`, {
+        httpMethod: 'post',
+        body: messages,
+        shouldCompress: () => false,
+      });
+    });
+    try {
+      const sender = createPushSender(config, { idleTimeoutMs: 100 });
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 1 });
+      expect(pushErrorOf(harness, laf)).toContain('push_timeout');
+      expect(peers).toHaveLength(1);
+    } finally {
+      send.mockRestore();
+      for (const peer of peers) peer.destroy();
+      await new Promise((resolve) => silent.close(resolve));
     }
   });
 

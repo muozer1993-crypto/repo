@@ -149,7 +149,7 @@ export default async function entryRoutes(app: FastifyInstance): Promise<void> {
     const body = parseBody(EntryBodySchema, request.body);
     // A çelınc whose start has passed is started here too, not only by the
     // scheduler: after a night asleep the pass that went out before the lid
-    // came down may still hang on a push flush, the wake's beat then runs none,
+    // came down may still be running, the wake's beat then runs none,
     // and a "Geldim" parked for a "Yarın 04:00" çelınc got "aktif değil". An
     // indexed lookup that finds nothing almost every time.
     activateDueChallenges(db, app.now());
