@@ -1256,7 +1256,11 @@ Check-in uyarısı eskiden her gün tekrarlayan tek bir alarmdı ve çelıncın 
 çelıncın kalan her günü için ayrı, tarihli bir alarm kurulur (en fazla 14 gün ileriye, toplamda en
 fazla 60 bildirim; iPhone en yakın 64'ünü tutup gerisini sessizce atar). Başlangıçtan önce ya da
 bitişten sonra alarm yoktur, gün anahtarları da sunucunun saydığı gibi o çelıncın saat diliminde
-(`myTimezone`, katılırken sabitlenen) sayılır. Sadece kabul edilmiş çelınclara kurulur,
+(`myTimezone`, katılırken sabitlenen) sayılır. İptal ise ancak bir yenilemede görülür: açık uygulama
+`challenge_cancelled`'ı duyunca (ön plandaki push ya da gelen kutusu yoklaması) kalan günleri hemen
+siler, kapalı uygulama ise açılınca ya da arka plan görevi çalışınca. iPhone arka plan görevini pek
+çalıştırmadığı için orada bu çoğu zaman uygulamanın bir sonraki açılışı demek; o zamana kadar iptal
+olan çelıncın uyarısı bir sabah daha çalabilir. Sadece kabul edilmiş çelınclara kurulur,
 cevaplanmamış bir davet çalmaz. "Geldim" sunucuya varınca o günün alarmı silinir; listeyi ondan
 hemen önce okumuş bir yenileme de, uygulama açık kaldıkça, o günü geri kurmaz. Sıraya alınan
 check-in'in alarmı kalır: check-in henüz sayılmadı

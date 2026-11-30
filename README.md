@@ -526,8 +526,11 @@ gir: gün ortası dürtmeyi ("sana fark koymuş"), pazar akşamı haftalık öze
 kurduğu saatli uyarıları (check-in'e yarım saat kala, çelıncın son saati, adım çelıncı bittikten
 iki dakika sonra) ayrı ayrı kapatabilirsin.
 Saatli uyarılar ayarı sadece o telefonda geçerli. Check-in uyarısı sadece katıldığın çelınclarda,
-çelınc sürdüğü günlerde ve o gün daha "Geldim" demediysen çalar; çelınc bitince ya da iptal olunca
-kendiliğinden susar. İleri bir tarihe açtığın çelıncı senden başka kimse kabul etmediyse o daha
+çelınc sürdüğü günlerde ve o gün daha "Geldim" demediysen çalar; çelınc bitince kendiliğinden
+susar. İptal olan bir çelıncın uyarılarını telefon bir sonraki yenilemede siler: uygulama açıksa
+hemen, kapalıysa uygulamayı açınca ya da arka planda kendini yenileyince. iPhone arka planda pek
+yenilemez; iptalden sonraki sabah bir uyarı daha gelebilir, uygulamayı bir kez açman yeter.
+İleri bir tarihe açtığın çelıncı senden başka kimse kabul etmediyse o daha
 başlamamıştır: ne check-in ne de son saat uyarısı çalar. Telefon bu uyarıları ikinci kişi kabul
 ettikten sonraki ilk yenilemede kurar (uygulamayı açınca ya da arka planda kendini yenileyince).
 "KOYDUM MU?" lafları, kankanın elle dürtmesi, davetler ve sonuçlar her zaman gelir. İleri bir

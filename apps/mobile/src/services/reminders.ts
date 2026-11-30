@@ -403,8 +403,12 @@ export async function syncReminders(
  * or 30 minutes before the end on a day the end cuts before its deadline.
  *
  * This used to be one repeating daily alarm, which knew nothing about the
- * çelınc's window: it kept ringing every morning after the end (or a cancel)
- * until the app was next opened. One dated alarm per day cannot outlive it.
+ * çelınc's window: it kept ringing every morning after the end until the app
+ * was next opened. One dated alarm per day cannot outlive the end. A cancel
+ * still needs a refresh to take back the days left: the bridge replans on a
+ * challenge_cancelled it hears (a push while the app is open, the poll) and on
+ * every foreground and background run, so a closed phone, an iPhone above all,
+ * can ring for a cancelled çelınc until one of those.
  */
 function checkinSlots(challenge: ReminderChallenge, now: Date): { dayKey: string; at: Date; cut: boolean }[] {
   const { tz } = challenge;
