@@ -31,7 +31,7 @@ import {
   invalidateFriendships,
 } from '@/hooks/queries';
 import { useTimezone } from '@/hooks/useTimezone';
-import { useAuth, useLevel } from '@/store/auth';
+import { stillSignedInAs, useAuth, useLevel } from '@/store/auth';
 import { applyPendingInvite } from '@/services/invite';
 import { deliverNewInbox } from '@/services/inboxNotifier';
 import { resolveTimezone, safeTodayKey } from '@/utils/datetime';
@@ -120,6 +120,12 @@ export function NotificationBridge() {
     const register = async () => {
       if (busy || cancelled) return;
       busy = true;
+      // The account this run sends the token for. A logout, or another
+      // account's sign-in, can land while /me or the POST is out: the POST
+      // would point the signed-out account's pushes at this phone, and storing
+      // the token would bring back the one logout removed, so the next sign-in
+      // here would skip its own POST and leave the server's slot as it was.
+      const signedInAs = useAuth.getState().me?.id;
       try {
         // asks only if nothing has this run: after a no on the welcome slide,
         // home's card points to the settings page instead of the same dialog
@@ -142,10 +148,12 @@ export function NotificationBridge() {
           pushTokenSent.current = sent;
           return;
         }
+        if (!stillSignedInAs(signedInAs)) return;
         await makeClient().setPushToken({
           token: registration.token,
           platform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web',
         });
+        if (!stillSignedInAs(signedInAs)) return;
         pushTokenSent.current = sent;
         await setItem(StorageKeys.pushToken, registration.token);
       } catch {

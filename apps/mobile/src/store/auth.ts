@@ -258,3 +258,14 @@ export const useAuth = create<AuthState>((set, get) => ({
 export function useLevel(): 1 | 2 | 3 {
   return useAuth((state) => state.me?.vulgarityMax ?? 2);
 }
+
+/**
+ * Whether `userId` is still the account signed in on this phone. Work started
+ * for an account can answer after its logout, or after another account signed
+ * in, and must not act for the session that ended. The id, not the token: the
+ * weekly renewal swaps the token, not the person.
+ */
+export function stillSignedInAs(userId: string | null | undefined): boolean {
+  const { token, me } = useAuth.getState();
+  return Boolean(userId && token && me?.id === userId);
+}

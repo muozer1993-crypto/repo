@@ -36,6 +36,9 @@ const mockRegisterForPush = jest.fn(async (_options?: { askAgain?: boolean }) =>
   reason: null,
 }));
 
+/** Holds the stored-token read until a test lets it answer; null answers at once. */
+let mockSlotRead: Promise<void> | null = null;
+
 jest.mock('@/services/notifications', () => ({
   registerForPush: (options?: { askAgain?: boolean }) => mockRegisterForPush(options),
   installNotificationHandler: () => {},
@@ -43,8 +46,10 @@ jest.mock('@/services/notifications', () => ({
   addReceivedListener: () => ({ remove: () => {} }),
   getInitialRoute: async () => null,
   routeForNotificationData: () => null,
-  pushTokenNeedsSending: (deviceToken: string, hasPushToken: boolean | undefined) =>
-    jest.requireActual('@/services/notifications').pushTokenNeedsSending(deviceToken, hasPushToken),
+  pushTokenNeedsSending: async (deviceToken: string, hasPushToken: boolean | undefined) => {
+    await mockSlotRead;
+    return jest.requireActual('@/services/notifications').pushTokenNeedsSending(deviceToken, hasPushToken);
+  },
 }));
 
 // everything else the bridge starts: none of it is under test here
@@ -127,6 +132,7 @@ const sentWith = () => setPushToken.mock.contexts.map((client) => (client as Api
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockSlotRead = null;
   await AsyncStorage.clear();
   setPushToken = jest.spyOn(ApiClient.prototype, 'setPushToken').mockResolvedValue({ ok: true } as never);
   appStateListeners = [];
@@ -234,6 +240,65 @@ describe('push token registration', () => {
     act(() => appStateListeners.forEach((listener) => listener('active')));
     await settle();
     expect(sentWith()).toEqual(['oturum-1']);
+  });
+
+  it('stores nothing for a session a logout ended while its POST was out, so the next sign-in sends its own', async () => {
+    // a fresh sign-in (the last logout removed the stored token); the account's
+    // slot is held, by another phone of his or by this one before
+    let landPost!: () => void;
+    setPushToken.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          landPost = () => resolve({ ok: true });
+        })
+    );
+    const deletes: string[] = [];
+    jest.spyOn(global, 'fetch').mockImplementation(async (_url, init) => {
+      if (init?.method === 'DELETE') deletes.push(String(init.body));
+      return new Response('{"ok":true,"hasPushToken":true}', { status: 200 });
+    });
+    renderBridge();
+    await settle();
+    expect(sentWith()).toEqual(['oturum-1']);
+
+    // "Çıkış yap" while it is out: no stored token to name, so the server clears nothing
+    await act(async () => {
+      await useAuth.getState().logout();
+    });
+    await settle();
+    expect(deletes).toEqual(['{"token":null}']);
+
+    // it lands after the logout: the token logout removed is not written back
+    await act(async () => landPost());
+    await settle();
+    expect(await AsyncStorage.getItem('koydum.pushToken')).toBeNull();
+
+    // Veli signs in here, his slot held by his own phone: his POST is what
+    // takes this phone's token off Mustafa's account on the server
+    await act(async () => {
+      await useAuth.getState().setSession('oturum-B', { ...ME, id: 'veli' } as Me);
+    });
+    await settle();
+    expect(sentWith()).toEqual(['oturum-1', 'oturum-B']);
+  });
+
+  it('sends nothing for a session a logout ended after its /me read', async () => {
+    let answer!: () => void;
+    mockSlotRead = new Promise((resolve) => {
+      answer = resolve;
+    });
+    jest.spyOn(global, 'fetch').mockImplementation(async () => new Response('{"ok":true}', { status: 200 }));
+    renderBridge();
+    await settle();
+
+    await act(async () => {
+      await useAuth.getState().logout();
+    });
+    await act(async () => answer());
+    await settle();
+
+    // it used to go up with no token at all, and its 401 ran the logout a second time
+    expect(sentWith()).toEqual([]);
   });
 
   it('leaves the token alone when /me could not be read', async () => {
