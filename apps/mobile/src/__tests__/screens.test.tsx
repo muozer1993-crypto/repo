@@ -7955,6 +7955,63 @@ describe('saying no to a çelınc', () => {
     expect(rendered(stalled)).not.toContain('İPTAL ET');
   });
 
+  // Past its start with two yeses it has started, whatever the phone last saw
+  // ("Başlamış olmalı"): the server starts it before it looks at a cancel (400
+  // challenge_started), and whoever leaves walks out of a running race.
+  it('offers no "İptal et" once it must have started, and tells a leaver it goes on without them', async () => {
+    searchParams.id = 'c-1';
+    type Answer = 'accepted' | 'invited';
+    /** Five minutes past its start and still `pending` here, with Ali and Cem; the reader's own unless invited to Ali's. */
+    const started = (mine: Answer, ali: Answer, cem: Answer) => {
+      const detail = challengeDetail();
+      const me = { ...detail.me, status: mine, score: 0, days: 0, rank: 0, lastEntryAt: null };
+      const startsAt = new Date(Date.now() - 5 * 60_000).toISOString();
+      const creatorId = mine === 'accepted' ? 'me-1' : ALI.id;
+      return {
+        ...detail,
+        challenge: { ...detail.challenge, status: 'pending' as const, startsAt, creatorId },
+        participants: [me, { ...me, user: ALI, status: ali }, { ...me, user: CEM, status: cem }],
+        me,
+      };
+    };
+    api.challenge = jest.fn(async () => started('accepted', 'accepted', 'accepted'));
+    api.leaveChallenge = jest.fn(async () => ({}));
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+
+    const text = rendered(tree);
+    expect(text).toContain('Başlamış olmalı');
+    expect(text).not.toContain('İPTAL ET');
+    expect(text).toContain('AYRIL');
+    press(tree, 'Ayrıl');
+    await settle();
+    expect(alert.mock.calls[0]![1]).toBe('Skorun silinmez ama sıralamadan düşersin. Kankalar bunu görecek.');
+    await answerAlert('Ayrıl');
+    expect(api.leaveChallenge).toHaveBeenCalledWith('c-1');
+    expect(rendered(tree)).toContain('Bu çelınc sensiz devam ediyor.');
+    expect(rendered(tree)).not.toContain('sensiz başlayacak');
+
+    // an invitee's yes then counts from now, not "once it starts"
+    api.challenge = jest.fn(async () => started('invited', 'accepted', 'accepted'));
+    api.acceptChallenge = jest.fn(async () => ({}));
+    const invited = renderScreen(<ChallengeScreen />);
+    await settle();
+    press(invited, 'Varım');
+    await settle();
+    expect(api.acceptChallenge).toHaveBeenCalledWith('c-1');
+    expect(rendered(invited)).toContain('Skorun sayılmaya başladı.');
+    expect(rendered(invited)).not.toContain('Çelınc başlayınca');
+
+    // with one yes it waits for a second, and the creator may still call it off
+    api.challenge = jest.fn(async () => started('accepted', 'invited', 'invited'));
+    const waiting = renderScreen(<ChallengeScreen />);
+    await settle();
+    expect(rendered(waiting)).toMatch(/KABUL BEKLENİYOR/);
+    expect(rendered(waiting)).toContain('İstersen aşağıdan şimdi iptal edebilirsin.');
+    expect(rendered(waiting)).toContain('İPTAL ET');
+  });
+
   it('lets a declined invite back in with "Katıl"', async () => {
     searchParams.id = 'c-1';
     api.challenge = jest.fn(async () => aliInvites('declined', true));

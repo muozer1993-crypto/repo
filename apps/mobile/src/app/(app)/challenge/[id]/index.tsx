@@ -607,7 +607,7 @@ export default function ChallengeDetailScreen() {
           level={level}
           endsIt={endsWithoutMe(participants, meId)}
           metric={type?.deviceMetric}
-          pending={challenge.status === 'pending'}
+          pending={challenge.status === 'pending' && !startedUnseen}
         />
       ) : null}
       {/* a "Reddet" is not final while the çelınc still takes players */}
@@ -667,6 +667,7 @@ export default function ChallengeDetailScreen() {
         detail={detail}
         meId={meId}
         settling={settling}
+        startedUnseen={startedUnseen}
         onLeft={back}
       />
 
@@ -2659,6 +2660,7 @@ function FooterActions({
   detail,
   meId,
   settling,
+  startedUnseen,
   onLeft,
 }: {
   id: string;
@@ -2666,6 +2668,12 @@ function FooterActions({
   meId: string | null;
   /** past the end the server only waits, and leaving would void the result */
   settling: boolean;
+  /**
+   * `pending` here but past its start with two yeses ("Başlamış olmalı"): the
+   * server starts it before it looks at a cancel (400 challenge_started), and
+   * a leaver walks out of a running race
+   */
+  startedUnseen: boolean;
   onLeft: () => void;
 }) {
   const action = useChallengeAction(id);
@@ -2678,7 +2686,8 @@ function FooterActions({
     (challenge.status === 'pending' || (challenge.status === 'active' && !settling)) &&
     mine?.status === 'accepted';
   // a creator who walked out was told it starts without them (403 not_participant)
-  const canCancel = challenge.status === 'pending' && challenge.creatorId === meId && mine?.status === 'accepted';
+  const canCancel =
+    challenge.status === 'pending' && !startedUnseen && challenge.creatorId === meId && mine?.status === 'accepted';
   const finished = challenge.status === 'finished';
 
   // leaving a head-to-head leaves nobody to race: the server cancels it on the spot
@@ -2686,7 +2695,7 @@ function FooterActions({
   // Before the start there is no score and no ranking to drop out of: the
   // kankas are told "vazgeçti". What matters then is that the server never lets
   // a leaver back in, while a "Reddet" may be taken back.
-  const notStarted = challenge.status === 'pending';
+  const notStarted = challenge.status === 'pending' && !startedUnseen;
 
   const run = async (kind: 'leave' | 'cancel') => {
     const ok = await confirmTr(
