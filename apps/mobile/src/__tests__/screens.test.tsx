@@ -4885,6 +4885,38 @@ describe('the winner\'s taunt picker', () => {
     expect(text).toContain('EZİCİ FARK');
     expect(text).not.toContain('RÖVANŞ');
   });
+
+  // The server titles a typed laf by the sender's own level (softened only to a
+  // gentler recipient's); the preview took the ready-made lines' picker, so
+  // "Nazik" there showed "bir mesaj bıraktı" over what reached a level-3 Ali
+  // as "SANA SAPLADI".
+  it('previews a typed laf under the title the server gives it, whatever the ready-made lines\' level', async () => {
+    searchParams.id = 'c-1';
+    mockLevel.value = 3;
+    api.results = jest.fn(async () => wonAgainstAli());
+    api.taunt = jest.fn(async () => ({ ok: true }));
+    const TauntScreen = require('@/app/(app)/challenge/[id]/taunt').default;
+    const tree = renderScreen(<TauntScreen />);
+    await settle();
+
+    // a look at the gentle lines, none of them right, then a sentence of their own
+    const [picker] = tree.root.findAll(
+      (node) => Array.isArray(node.props.options) && typeof node.props.onChange === 'function'
+    );
+    act(() => {
+      picker!.props.onChange(1);
+    });
+    typeInto(tree, 'Kendi lafını yaz 🍆', 'İyi yarıştın kanka');
+
+    const [bubble] = tree.root.findAll((node) => node.props.loud === true && typeof node.props.title === 'string');
+    expect(bubble!.props.title).toBe('Mustafa SANA SAPLADI 🍆');
+    expect(bubble!.props.body).toBe('İyi yarıştın kanka');
+
+    await act(async () => {
+      await findWith(tree, 'title', 'GÖNDER 🍆', 'onPress').props.onPress();
+    });
+    expect(api.taunt).toHaveBeenCalledWith('c-1', { toUserId: 'u-2', customBody: 'İyi yarıştın kanka' });
+  });
 });
 
 describe('a loser the winner has a block with', () => {

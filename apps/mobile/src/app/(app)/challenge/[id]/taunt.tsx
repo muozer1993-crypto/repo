@@ -108,7 +108,11 @@ const NOT_WINNER: Record<VulgarityLevel, string> = {
  */
 type Mode = 'win' | 'reply' | 'tie';
 
-/** Same titles the server gives a typed laf: "SANA SAPLADI" is only true from the winner. */
+/**
+ * Same titles the server gives a typed laf: "SANA SAPLADI" is only true from the
+ * winner. The server picks one by the sender's own level, softened to a gentler
+ * recipient's, never by the ready-made lines' picker.
+ */
 const customTitleFor = (mode: Mode, level: VulgarityLevel, name: string): string => {
   if (mode === 'reply') return byLevel(level, `${name} cevap verdi`, `${name} boş durmadı`, `${name} lafı geri soktu 🍆`);
   if (mode === 'tie') return byLevel(level, `${name} bir mesaj bıraktı`, `${name} laf attı`, `${name} laf soktu 🍆`);
@@ -449,7 +453,7 @@ export default function TauntPickerScreen() {
   const banned = customText.length > 0 && containsBanned(customText);
   const preview =
     useCustom
-      ? { title: customTitleFor(mode, tauntLevel, myName), body: customText }
+      ? { title: customTitleFor(mode, level, myName), body: customText }
       : active
         ? renderTaunt(active, vars)
         : null;
