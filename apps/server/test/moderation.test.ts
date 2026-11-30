@@ -38,8 +38,8 @@ describe('POST /auth/register', () => {
   it('refuses a threat or a family insult as a display name, and stores nothing', async () => {
     harness = await makeApp();
 
-    // also in "fancy text" letters, or with a variation selector hidden inside a word
-    for (const displayName of ['seni öldürürüm', 'ananı s*keyim', 'İBNE', '𝐢𝐛𝐧𝐞', 'ｐｉç ｋｕｒｕｓｕ', 'ana\u{E0100}nı sikeyim']) {
+    // also written as one word, in "fancy text" letters, or with a variation selector hidden inside a word
+    for (const displayName of ['seni öldürürüm', 'ananı s*keyim', 'İBNE', 'Seniöldürürüm', '𝐢𝐛𝐧𝐞', 'ｐｉç ｋｕｒｕｓｕ', 'ana\u{E0100}nı sikeyim']) {
       const response = await register(harness, 'trol', displayName);
       expect(response.statusCode, displayName).toBe(400);
       expect(response.json().error).toEqual({ code: 'banned_content', message: BANNED_TEXT_MESSAGES.displayName });
@@ -50,12 +50,15 @@ describe('POST /auth/register', () => {
     expect(userCount(harness)).toBe(0);
   });
 
-  it('refuses the same in a username, whose underscores count as spaces', async () => {
+  it('refuses the same in a username, its words apart (underscores count as spaces) or written together', async () => {
     harness = await makeApp();
 
-    const response = await register(harness, 'seni_oldururum', 'Mustafa');
-    expect(response.statusCode).toBe(400);
-    expect(response.json().error).toEqual({ code: 'banned_content', message: BANNED_TEXT_MESSAGES.username });
+    // a username has no spaces: one typed with them ("Seni Öldürürüm") is stored glued, senioldururum
+    for (const username of ['seni_oldururum', 'senioldururum', 'Seni Öldürürüm', 'ananisikeyim']) {
+      const response = await register(harness, username, 'Mustafa');
+      expect(response.statusCode, username).toBe(400);
+      expect(response.json().error).toEqual({ code: 'banned_content', message: BANNED_TEXT_MESSAGES.username });
+    }
     expect(BANNED_TEXT_MESSAGES.username).toBe(
       'Bu kullanıcı adı olmaz. Aile, tehdit ve nefret içeren sözler yasak. Başka bir tane dene.',
     );
@@ -84,8 +87,12 @@ describe('POST /auth/register', () => {
       expect(response.json<AuthResponse>().me.displayName).toBe(displayName);
     }
 
-    // digits fold like leet-speak (1 → i, 3 → e, 4 → a), so a few of the usual shapes
-    const usernames = ['mustafa_42', 'emre1905', 'koray_35', 'sitki', 'seyma_06', 'ali_34', 'kurt_can', 'sinan4'];
+    // digits fold like leet-speak (1 → i, 3 → e, 4 → a), so a few of the usual shapes,
+    // and names written together with a banned stem inside a word
+    const usernames = [
+      'mustafa_42', 'emre1905', 'koray_35', 'sitki', 'seyma_06', 'ali_34', 'kurt_can', 'sinan4',
+      'kurtcan', 'bozkurt', 'cananisik', 'mehmettopal', 'aysekiroglu', 'fatmazencirci',
+    ];
     for (const username of usernames) {
       expect((await register(harness, username, 'Kanka')).statusCode, username).toBe(201);
     }

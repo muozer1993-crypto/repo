@@ -1662,7 +1662,11 @@ adı ve görünen ad kayıtta, görünen ad `PATCH /me`'de, çelıncın başlı�
 tekrar dene."). Kontrol zod şemasına konmadı: şemanın 400'ü hep "Gönderdiğin bilgiler geçersiz."
 der, uygulama da yalnızca mesajı gösterir. Yalnızca yeni yazılan denetlenir: eski satırlara
 dokunulmaz, `PATCH /me` aynı adı geri gönderene de takılmaz (yoksa eski adlı biri başka bir ayarını
-kaydedemezdi), rövanş da eski başlığı ve cezayı olduğu gibi kopyalar.
+kaydedemezdi), rövanş da eski başlığı ve cezayı olduğu gibi kopyalar. Kullanıcı adında boşluk
+olmaz (`foldUsername` atar); "Seni Öldürürüm" yazan `senioldururum` olarak kaydoluyordu, çünkü
+kalıplar kelime sınırı arıyordu. Artık aileye sövgü ve tehdit bitişik yazılınca da yakalanır
+("ananısikeyim", "senioldururum"); hakaret kökü yine kelimenin içinde aranmaz, `cananisik` ile
+`mehmettopal` geçer.
 
 Adlar için filtrenin bir istisnası var (`containsBannedName`, `assertCleanName`): engellilik ve
 etnik köklü kalıplar kelimenin başına bakar, bu yüzden "Mehmet Topal", "Ayşe Kıroğlu", Zencir,

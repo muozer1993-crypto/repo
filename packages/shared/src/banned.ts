@@ -156,6 +156,8 @@ export const BANNED_PATTERNS: RegExp[] = [
   new RegExp(`\\b(?:sulalen|sulaleniz)${FAMILY_SUFFIX}\\b`),
   new RegExp(`\\b${RELATIVE_OBJECT}\\W+${SEX_VERB}\\w*`),
   new RegExp(`\\b${RELATIVE_OWNER}\\W+am(?:i|ina|ini|inda)\\b`),
+  // The same written as one word ("ananısikeyim"); a username has no spaces at all.
+  new RegExp(`\\b(?:anan|annen|ananiz|anneniz|bacin|baciniz|kizkardesin|avra[dt]|sulalen|karin|ailen|aileniz|soyun|sopun|ecdadin|olulerin|kizin|oglun|dedeni|nineni)(?:i|a|e|ini|ina|izi|iza|ize|u)?${SEX_VERB}\\w*`),
   /\boros[bp]u\W*(?:cocu|evlad|dol)\w*/,
   /\borsp?u\W*(?:cocu|evlad)\w*/,
   // Bare ASCII "pic" is not enough (English "pic"); "piç" itself normalizes to "pich".
@@ -166,6 +168,7 @@ export const BANNED_PATTERNS: RegExp[] = [
 
   // --- threats of violence / sexual violence -------------------------------
   /\boldur(?!ucu)\w*/, // öldürürüm, öldüreceğim, öldürcem, öldürmek
+  /\b(?:seni|sizi|onu|onlari)(?:oldur(?!ucu)|gebert|bicakla)\w*/, // "senioldururum": a username has no spaces
   OLDURUCU,
   /\bgebert\w*/, // gebertirim, gebertecem
   GEBER,

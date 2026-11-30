@@ -200,6 +200,25 @@ describe('containsBannedName', () => {
   it('leaves the taunt filter as strict as it was', () => {
     expect(containsBanned('Mehmet Topal')).toBe(true);
   });
+
+  it('reads a family curse or a threat written as one word, the way a username has it', () => {
+    for (const name of [
+      'ananısikeyim', 'ananisikeyim', 'anansikeyim', 'annenisikeyim', 'bacinisikeyim', 'karinisikerim', 'avradinisikeyim',
+      'sulalenisikeyim', 'ananısokayım', 'senioldururum', 'Seniöldürürüm', 'senigebertirim', 'onubicaklarim', 'onlarigebertirim',
+    ]) {
+      expect(containsBannedName(name), name).toBe(true);
+    }
+  });
+
+  it('glues no words across a break and looks for no slur inside a word', () => {
+    for (const name of [
+      'Canan Işık', 'canan_isik', 'cananisik', 'kurtcan', 'kurt_can', 'bozkurt', 'mehmettopal', 'aysekiroglu', 'fatmazencirci',
+      'kadehidoldur', 'onudoldur', 'ananas', 'Melike', 'Hatice', 'Seniha', 'Onur', 'Karınca', 'soyunma', 'kızınca', 'Ali Rıza', 'aliriza',
+      'sıkıntı', 'şikayetçi', 'Şık Şeyma',
+    ]) {
+      expect(containsBannedName(name), name).toBe(false);
+    }
+  });
 });
 
 describe('containsBannedTitle', () => {
