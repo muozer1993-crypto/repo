@@ -1337,7 +1337,9 @@ of the app (home's greeting, the inbox, the wizard, the recap) keeps `me.timezon
   reminders once more, so a parked check-in that lands takes its poke with it, and so does a pull-to-refresh's flush
   (`useFlushQueue`). Logout clears every one with `clearReminders()`,
   also behind any refresh in flight: that refresh still holds the old token, its list still arrives, and it would
-  otherwise schedule the old account's alarms right after the clear.
+  otherwise schedule the old account's alarms right after the clear. For the same reason a yes, a no, a walk-out, a
+  cancel or a pull's flush that answers once the account that started it is no longer signed in (`stillSignedInAs`)
+  re-plans nothing: its refresh would start after the clear.
 - New rows refresh what is on screen (`invalidateForNotifications` in hooks/queries): inbox + unread always, friends for
   friend_*, and for each `data.challengeId` (and a `rematch` row's `data.rematchOfId`, whose results then link to it) the challenge lists, the detail and the results.
   A `challenge_finished` or `badge` row also moves the leaderboard and reads `me` again (`refreshMe`: the Karne and the

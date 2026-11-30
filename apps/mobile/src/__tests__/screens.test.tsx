@@ -145,6 +145,9 @@ jest.mock('@/store/auth', () => {
     useAuth,
     useLevel: () => mockLevel.value,
     deviceTimezone: () => 'Europe/Istanbul',
+    // as the store's: work started for an account acts only while it is still signed in
+    stillSignedInAs: (userId: string | null | undefined) =>
+      Boolean(userId && state().token && state().me?.id === userId),
   };
 });
 

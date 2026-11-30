@@ -33,7 +33,7 @@ import { refreshReminders } from '@/services/reminders';
 import { dropSavedChallengeDetail, saveChallengeDetail, savedChallengeDetail } from '@/services/savedDetails';
 import { useApi } from '@/hooks/useApi';
 import { useTimezone } from '@/hooks/useTimezone';
-import { useAuth, useLevel } from '@/store/auth';
+import { stillSignedInAs, useAuth, useLevel } from '@/store/auth';
 import { noteServerTime } from '@/utils/serverClock';
 
 /* --------------------------------------------------------------- reads */
@@ -393,20 +393,26 @@ export function useCreateChallenge() {
  * morning opens on (services/savedDetails): said on the home card, nothing
  * else read it, and the screen the reminder opened with the PC asleep had
  * nothing to draw.
+ *
+ * The re-plan is skipped once the account that answered has signed out (or
+ * another one signed in): `api` still holds its token, the server still takes
+ * it, and the alarms logout had just cleared came back for two weeks.
  */
 export function useChallengeAction(id: string) {
   const api = useApi();
   const invalidate = useInvalidator();
   const level = useLevel();
   const tz = useTimezone();
-  return useMutation<unknown, Error, 'accept' | 'decline' | 'leave' | 'cancel'>({
+  return useMutation<unknown, Error, 'accept' | 'decline' | 'leave' | 'cancel', string | undefined>({
+    // the account that answered, for the re-plan below
+    onMutate: () => useAuth.getState().me?.id,
     mutationFn: (action) => {
       if (action === 'accept') return api.acceptChallenge(id);
       if (action === 'decline') return api.declineChallenge(id);
       if (action === 'leave') return api.leaveChallenge(id);
       return api.cancelChallenge(id);
     },
-    onSuccess: (result, action) => {
+    onSuccess: (result, action, answeredAs) => {
       invalidate.challenge(id);
       // an answered invite is read on the server now: the Gelen badge drops it
       invalidate.inbox();
@@ -414,7 +420,7 @@ export function useChallengeAction(id: string) {
       const saved = action === 'accept' && isDetail(result) ? saveChallengeDetail(result) : Promise.resolve();
       saved
         .catch(() => {})
-        .then(() => refreshReminders(api, level, tz))
+        .then(() => (stillSignedInAs(answeredAs) ? refreshReminders(api, level, tz) : undefined))
         .catch(() => {});
     },
   });
@@ -550,17 +556,22 @@ export function useFlushQueue() {
   const invalidate = useInvalidator();
   const level = useLevel();
   const tz = useTimezone();
-  return useMutation<Awaited<ReturnType<typeof flushQueue>>, Error, void>({
+  return useMutation<Awaited<ReturnType<typeof flushQueue>>, Error, void, string | undefined>({
+    // the account whose entries go up, for the re-plan below
+    onMutate: () => useAuth.getState().me?.id,
     mutationFn: () => flushQueue(api),
-    onSuccess: (result) => {
+    onSuccess: (result, _variables, flushedAs) => {
       if (result.sent > 0) {
         void invalidate.challenges();
         // the open çelınc screen too: a pull waits only a few seconds for the
         // flush, and a photo that lands after it has read the screen again
         void qc.invalidateQueries({ queryKey: ['challenge'] });
         // as the bridge's drain does: a parked check-in a pull sent takes today's
-        // poke with it, or "30 dakikan kaldı" rang for a morning already counted
-        void refreshReminders(api, level, tz).catch(() => {});
+        // poke with it, or "30 dakikan kaldı" rang for a morning already counted.
+        // Not once that account has signed out: a photo ahead in the queue can
+        // hold the flush two minutes, and its token still lists the çelınclar,
+        // so the alarms logout had just cleared were set again.
+        if (stillSignedInAs(flushedAs)) void refreshReminders(api, level, tz).catch(() => {});
       }
     },
   });
