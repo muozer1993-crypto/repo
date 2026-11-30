@@ -1172,6 +1172,53 @@ describe('a timezone this runtime does not know', () => {
     expect((await authed(harness.app, veli.token)({ method: 'GET', url: '/me' })).statusCode).toBe(200);
     expect(computeUserStats(harness.db, veli.me.id, harness.now()).stepsToday).toBe(0);
   });
+
+  it('never 500s an entry or a step sync in a çelınc it is pinned on', async () => {
+    harness = await makeApp({ now: NOW });
+    const { veli, challengeId } = await livePair(harness, 'adim_yarisi');
+    harness.db.prepare('UPDATE challenge_participants SET timezone = ? WHERE user_id = ?').run('Mars/Phobos', veli.me.id);
+    const call = authed(harness.app, veli.token);
+
+    // today is read in Istanbul's zone, as the day window already was
+    const typed = await call({
+      method: 'POST',
+      url: `/challenges/${challengeId}/entries`,
+      payload: { dayKey: today(harness), value: 4_000, source: 'manual', clientTime: iso(harness) },
+    });
+    expect(typed.statusCode).toBe(201);
+
+    const synced = await call({
+      method: 'POST',
+      url: '/me/steps',
+      payload: { days: [{ dayKey: today(harness), steps: 8_000, source: 'pedometer' }] },
+    });
+    expect(synced.statusCode).toBe(200);
+    expect(synced.json<{ updated: number }>().updated).toBe(1);
+    expect(entries(harness, challengeId, veli.me.id)).toEqual([
+      { day_key: today(harness), value: 8_000, status: 'ok', session_id: null },
+    ]);
+    // the sync used to roll back whole, the phone's day with it
+    expect(harness.db.prepare('SELECT day_key, steps FROM steps_daily WHERE user_id = ?').all(veli.me.id)).toEqual([
+      { day_key: today(harness), steps: 8_000 },
+    ]);
+  });
+
+  it("judges a check-in in a çelınc it is pinned on by Istanbul's clock", async () => {
+    harness = await makeApp({ now: NOW }); // 12:00 in Istanbul
+    const { veli, challengeId } = await livePair(harness, 'erken_yat', { deadlineTime: '23:00' });
+    harness.db.prepare('UPDATE challenge_participants SET timezone = ? WHERE user_id = ?').run('Mars/Phobos', veli.me.id);
+
+    harness.setNow('2026-01-05T17:00:00.000Z'); // 20:00 in Istanbul, the 23:00 deadline ahead
+    const checkin = await authed(harness.app, veli.token)({
+      method: 'POST',
+      url: `/challenges/${challengeId}/entries`,
+      payload: { dayKey: today(harness), value: 1, source: 'checkin', clientTime: iso(harness) },
+    });
+    expect(checkin.statusCode).toBe(201);
+    const entry = checkin.json<{ entry: Entry }>().entry;
+    expect(entry.value).toBe(1);
+    expect(entry.late).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------

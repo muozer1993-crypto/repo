@@ -227,7 +227,11 @@ const DAY_MS = 86_400_000;
 const READABLE_ZONES_MAX = 256;
 const readableZones = new Set<string>();
 
-/** the zone `challengeWindow` falls back to for one it cannot read */
+/**
+ * The zone `challengeWindow` falls back to for one it cannot read. Entry writes
+ * and the phones' fan-out read "today" in it too: a pinned zone this runtime
+ * lost (an ICU downgrade, a restored row) answered every entry and sync with 500.
+ */
 export function readableZone(tz: string): string {
   const key = tz.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   if (readableZones.delete(key)) {

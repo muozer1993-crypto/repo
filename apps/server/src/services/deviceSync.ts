@@ -54,7 +54,14 @@
 import { challengeTypesForDevice, type DeviceMetric, type EntrySource } from '@koydum/shared';
 import { newId, nowIso, type ChallengeRow, type Database, type EntryRow, type UserRow } from '../db/index.js';
 import { getParticipant, getUserRow } from './challengeViews.js';
-import { dayOverByEnd, participantTimezone, phonesCloseAt, scoringWindow, typeForChallenge } from './challenges.js';
+import {
+  dayOverByEnd,
+  participantTimezone,
+  phonesCloseAt,
+  readableZone,
+  scoringWindow,
+  typeForChallenge,
+} from './challenges.js';
 import { dayWindowIssue, forgetDismissedDisputes, isDeviceSource } from './entries.js';
 
 /** A challenge plus the timezone this user's days in it are measured in. */
@@ -117,7 +124,7 @@ export function fanOutDeviceDays(
   if (challenges.length === 0 || days.length === 0) return 0;
 
   const rules = challenges.map((challenge) => {
-    const tz = participantTimezone({ timezone: challenge.participant_timezone }, user);
+    const tz = readableZone(participantTimezone({ timezone: challenge.participant_timezone }, user));
     const type = typeForChallenge(challenge);
     return { challenge, tz, window: scoringWindow(db, challenge, tz), type };
   });

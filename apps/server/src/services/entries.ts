@@ -43,6 +43,7 @@ import {
   challengeWindow,
   getChallengeRow,
   participantTimezone,
+  readableZone,
   scoringBar,
   scoringWindow,
   typeForChallenge,
@@ -312,8 +313,9 @@ export function validateAndUpsertEntry(db: Database, input: EntryWriteInput): En
 
   // Day keys and the check-in deadline are read in the timezone PINNED when this
   // user joined, never in the one their profile currently says: `PATCH /me` must not
-  // be able to turn a late check-in into an on-time one.
-  const tz = participantTimezone(membership, user);
+  // be able to turn a late check-in into an on-time one. One this runtime cannot
+  // read degrades to the default, as the day window does (`readableZone`).
+  const tz = readableZone(participantTimezone(membership, user));
 
   // Append metrics are idempotent on `sessionId`: a retried request (flaky network,
   // a timeout on the way back, the offline queue replaying) returns the row that was
