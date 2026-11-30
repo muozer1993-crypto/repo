@@ -1076,6 +1076,133 @@ describe('manual_lower_is_better entries', () => {
   });
 });
 
+describe('a day sent again after its answer was lost', () => {
+  // to the last millisecond of tomorrow in Istanbul
+  const END = '2026-01-06T20:59:59.999Z';
+  const LAST_DAY = '2026-01-06';
+
+  it('answers the last evening as counted after the end and after the finish, and takes nothing new', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, challengeId } = await liveChallenge(harness, 'sekersiz_gun', { endsAt: END });
+    // "Yaptım" at 23:50 lands, its answer does not
+    harness.setNow('2026-01-06T20:50:00.000Z');
+    const body = { dayKey: LAST_DAY, value: 1, source: 'manual', clientTime: iso(harness) };
+    const first = await post(harness, ali, challengeId, body);
+    expect(first.statusCode).toBe(201);
+    const entryId = first.json<{ entry: Entry }>().entry.id;
+
+    // the offline queue sends the body it parked at 00:05: it counted, so it is not "refused"
+    harness.setNow('2026-01-06T21:05:00.000Z');
+    const replay = await post(harness, ali, challengeId, body);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json<{ entry: Entry }>().entry).toMatchObject({ id: entryId, value: 1 });
+    // nothing was written
+    expect(getEntryRow(harness.db, entryId)?.updated_at).toBe('2026-01-06T20:50:00.000Z');
+
+    // a new answer for that day is still too late
+    for (const late of [{ ...body, value: 0 }, { ...body, clientTime: iso(harness) }]) {
+      const refused = await post(harness, ali, challengeId, late);
+      expect(refused.statusCode).toBe(400);
+      expect(errorCode(refused)).toBe('challenge_ended');
+    }
+    expect(getEntryRow(harness.db, entryId)?.value).toBe(1);
+
+    // a number typed in the last hour keeps the hour after the end; then it finishes
+    harness.setNow('2026-01-06T22:05:00.000Z');
+    runSchedulerOnce(harness.db, harness.now());
+    expect(harness.db.prepare('SELECT status FROM challenges WHERE id = ?').get(challengeId)).toEqual({ status: 'finished' });
+
+    const afterFinish = await post(harness, ali, challengeId, body);
+    expect(afterFinish.statusCode).toBe(200);
+    expect(afterFinish.json<{ entry: Entry }>().entry).toMatchObject({ id: entryId, value: 1 });
+    expect(afterFinish.json<{ standings: ParticipantView[] }>().standings.find((p) => p.user.id === ali.me.id)?.score).toBe(1);
+    for (const late of [{ ...body, value: 0 }, { ...body, clientTime: iso(harness) }]) {
+      const refused = await post(harness, ali, challengeId, late);
+      expect(refused.statusCode).toBe(400);
+      expect(errorCode(refused)).toBe('challenge_not_active');
+    }
+  });
+
+  it('answers a day written in time as counted once it is too old to write, and only that', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, challengeId } = await liveChallenge(harness, 'sekersiz_gun', {}, 7);
+    const body = { dayKey: today(harness), value: 1, source: 'manual', clientTime: iso(harness) };
+    const first = await post(harness, ali, challengeId, body);
+    expect(first.statusCode).toBe(201);
+
+    // the phone stayed off for three days
+    harness.advance(3 * DAY_MS);
+    const replay = await post(harness, ali, challengeId, body);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json<{ entry: Entry }>().entry).toMatchObject({ id: first.json<{ entry: Entry }>().entry.id, value: 1 });
+    const changed = await post(harness, ali, challengeId, { ...body, value: 0 });
+    expect(changed.statusCode).toBe(400);
+    expect(errorCode(changed)).toBe('day_too_old');
+  });
+
+  it('does the same for a typed screen-time or step day, photo and all, but not for one friends threw out', async () => {
+    harness = await makeApp({ now: NOW });
+    const screen = await liveChallenge(harness, 'ekran_suresi_beyani', { endsAt: END });
+    const steps = await liveChallenge(harness, 'adim_yarisi', { endsAt: END }, 3, '2');
+    harness.setNow('2026-01-06T20:40:00.000Z');
+    const typed = { dayKey: LAST_DAY, value: 95, source: 'manual', proofUrl: '/uploads/ekran.jpg', clientTime: iso(harness) };
+    const declared = { dayKey: LAST_DAY, value: 12000, source: 'manual', clientTime: iso(harness) };
+    const screenFirst = await post(harness, screen.ali, screen.challengeId, typed);
+    const stepsFirst = await post(harness, steps.ali, steps.challengeId, declared);
+    expect([screenFirst.statusCode, stepsFirst.statusCode]).toEqual([201, 201]);
+    const screenId = screenFirst.json<{ entry: Entry }>().entry.id;
+    const stepsId = stepsFirst.json<{ entry: Entry }>().entry.id;
+
+    // inside the phones' hour after the end
+    harness.setNow('2026-01-06T21:01:00.000Z');
+    const screenReplay = await post(harness, screen.ali, screen.challengeId, typed);
+    expect(screenReplay.statusCode).toBe(200);
+    expect(screenReplay.json<{ entry: Entry }>().entry).toMatchObject({ id: screenId, value: 95, proofUrl: '/uploads/ekran.jpg' });
+    const stepsReplay = await post(harness, steps.ali, steps.challengeId, declared);
+    expect(stepsReplay.statusCode).toBe(200);
+    expect(stepsReplay.json<{ entry: Entry }>().entry).toMatchObject({ id: stepsId, value: 12000 });
+
+    // the photo an older server stored with its address in front is the same photo
+    harness.db.prepare('UPDATE entries SET proof_url = ? WHERE id = ?').run('https://old-words.trycloudflare.com/uploads/ekran.jpg', screenId);
+    expect((await post(harness, screen.ali, screen.challengeId, typed)).statusCode).toBe(200);
+
+    // another number, or another photo, is a new entry, and too late
+    for (const late of [{ ...typed, value: 90 }, { ...typed, proofUrl: '/uploads/baska.jpg' }]) {
+      const refused = await post(harness, screen.ali, screen.challengeId, late);
+      expect(refused.statusCode).toBe(400);
+      expect(errorCode(refused)).toBe('challenge_ended');
+    }
+
+    // friends threw the step day out: "too late" is true for it
+    harness.db.prepare("UPDATE entries SET status = 'rejected' WHERE id = ?").run(stepsId);
+    const thrownOut = await post(harness, steps.ali, steps.challengeId, declared);
+    expect(thrownOut.statusCode).toBe(400);
+    expect(errorCode(thrownOut)).toBe('challenge_ended');
+  });
+
+  it('leaves an itiraz filed before the end open when the queue sends the day and its photo again', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await liveChallenge(harness, 'ekran_suresi_beyani', { endsAt: END });
+    harness.setNow('2026-01-06T20:40:00.000Z');
+    const body = { dayKey: LAST_DAY, value: 95, source: 'manual', proofUrl: '/uploads/ekran.jpg', clientTime: iso(harness) };
+    const entryId = (await post(harness, ali, challengeId, body)).json<{ entry: Entry }>().entry.id;
+    harness.setNow('2026-01-06T20:45:00.000Z');
+    const disputed = await authed(harness.app, veli.token)({
+      method: 'POST',
+      url: `/challenges/${challengeId}/entries/${entryId}/dispute`,
+      payload: { reason: 'doksan beş dakika mı' },
+    });
+    expect(disputed.statusCode).toBe(201);
+
+    // the photo the day already had is no answer to an itiraz filed since
+    harness.setNow('2026-01-06T21:01:00.000Z');
+    const replay = await post(harness, ali, challengeId, body);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json<{ entry: Entry }>().entry).toMatchObject({ id: entryId, status: 'disputed' });
+    expect(harness.db.prepare('SELECT status FROM disputes WHERE entry_id = ?').all(entryId)).toEqual([{ status: 'open' }]);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // DELETE
 // ---------------------------------------------------------------------------

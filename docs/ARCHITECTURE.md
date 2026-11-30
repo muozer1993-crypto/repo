@@ -480,7 +480,12 @@ bir `sessionId` taşır ve aynı kimlikle gelen ikinci istek yeni bir satır de�
 yeni bir kimlik üretir; zaman aşımına uğrayıp çevrimdışı kuyruğundan tekrar gönderilen istek
 böylece bir bardak suyu iki kez saymaz. Tekrar, çelıncın durumuna bakılmadan cevaplanır: son
 dakikalarda yazılıp cevabı kaybolan seans zamanlayıcı çelıncı bitirdikten sonra gelirse "aktif değil"
-diye reddedilmiş görünmez, yazılan satır döner.
+diye reddedilmiş görünmez, yazılan satır döner. Günde tek satır tutan türlerde (evet/hayır, ekran
+süresi, elle yazılan adım) kimliğin işini gün görür: günün satırı gönderilenin aynısıysa (kaynak, sayı,
+`clientTime`, fotoğraf, not) ve itirazla düşmediyse, tekrar bitişten sonra da, çelınc bittikten sonra da,
+gün yazılamayacak kadar eskidiğinde de reddedilmez, satır değişmeden döner. Yoksa son akşam basılıp
+cevabı kaybolan bir "Yaptım", sayıldığı halde kankaya "gönderilemedi" diye görünüyordu. Tekrarın
+getirdiği fotoğraf günün zaten taşıdığıdır, açık bir itiraza cevap sayılmaz.
 
 Odak günü kataloğun dediği gibi 360 dakikada kesilir (`maxPerDay`, itirazla düşen seanslar
 sayılmaz). Kalanı aşan seans reddedilmez, kalana kırpılarak yazılır: eski APK seansın tamamını

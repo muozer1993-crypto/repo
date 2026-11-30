@@ -75,8 +75,14 @@ export interface EntryWriteInput {
 
 export interface EntryWriteResult {
   entry: EntryRow;
-  /** False when a focus session replayed its `sessionId` (idempotent no-op). */
+  /** False when the day's row was updated, or a replay was answered with the row it wrote (idempotent no-op). */
   created: boolean;
+  /**
+   * Set when a day already stored exactly as sent was answered with its row
+   * where a new write would have been refused (`storedAsSent`): nothing was
+   * written, so nothing in the body is news, its photo included.
+   */
+  replayed?: true;
 }
 
 /** Which `source` values each metric accepts (SPEC 2.3). */
@@ -227,6 +233,30 @@ function upsertDayEntry(db: Database, input: EntryWriteInput, value: number, lat
 }
 
 /**
+ * The day's row on a metric kept as one row a day, when it already holds
+ * exactly what `body` sends: the same source, number, `clientTime`, photo and
+ * note. That is the offline queue sending again the body it parked after the
+ * answer to the first send was lost; a correction carries another number, a
+ * new tap another `clientTime`. A row friends threw out is never one: a
+ * refusal is true for it.
+ */
+function storedAsSent(db: Database, input: EntryWriteInput, metricType: MetricType): EntryRow | undefined {
+  if (metricType !== 'daily_boolean' && metricType !== 'manual_lower_is_better' && metricType !== 'auto_steps') return undefined;
+  const { challenge, user, body } = input;
+  const existing = selectDayEntry(db, challenge.id, user.id, body.dayKey);
+  if (!existing || existing.status === 'rejected') return undefined;
+  // a photo an older server stored with its address in front is the same photo as its path
+  const storedProof = existing.proof_url === null ? null : (uploadPathOf(existing.proof_url) ?? existing.proof_url);
+  const same =
+    existing.source === body.source &&
+    Number(existing.value) === body.value &&
+    existing.client_time === body.clientTime &&
+    storedProof === (body.proofUrl ?? null) &&
+    existing.note === (body.note ?? null);
+  return same ? existing : undefined;
+}
+
+/**
  * How many days back this metric may be backfilled (SPEC 2.3). A reading the
  * phone took itself gets the device window (the phone remembers about a week);
  * anything typed by hand gets the short manual one, whatever the metric.
@@ -344,7 +374,21 @@ export function validateAndUpsertEntry(db: Database, input: EntryWriteInput): En
     );
   }
 
+  // A day kept as one row that already holds exactly what this sends was
+  // written in time as well, only its answer was lost (`storedAsSent`): the
+  // last evening's "Yaptım" sent again after the end was told "Süre bitti" and
+  // the queue showed a counted day as lost. Where a write landing now is
+  // refused (the çelınc no longer active, its end passed, the day too old) it
+  // is answered with that row, unchanged. Only there: before them it goes
+  // through like any write, and its `updated_at` is what `lateTypedEntry` reads.
+  const asReplay = (): EntryWriteResult | undefined => {
+    const stored = storedAsSent(db, input, type.metricType);
+    return stored ? { entry: stored, created: false, replayed: true } : undefined;
+  };
+
   if (challenge.status !== 'active') {
+    const replay = asReplay();
+    if (replay) return replay;
     throw badRequest('challenge_not_active', 'Bu çelınc şu an aktif değil.');
   }
 
@@ -354,8 +398,10 @@ export function validateAndUpsertEntry(db: Database, input: EntryWriteInput): En
   // `fanOutDeviceDays`), never this one: no app posts a device source here, and
   // anything sent now, a "pedometer" or "usage_stats" typed into a hand-made
   // request too, could be picked after seeing the final standings. A replay
-  // above is still answered — it was written in time.
+  // (above, or `asReplay`) is still answered — it was written in time.
   if (now.getTime() >= Date.parse(challenge.ends_at)) {
+    const replay = asReplay();
+    if (replay) return replay;
     throw challengeEndedError(type);
   }
 
@@ -384,6 +430,12 @@ export function validateAndUpsertEntry(db: Database, input: EntryWriteInput): En
         ? 'Saat farkı yüzünden bu check-in sende sayılmıyor: herkes çelıncı açanın sayısı kadar check-in yapar.'
         : 'Saat farkı yüzünden bu gün sende sayılmıyor: herkes çelıncı açanın gün sayısı kadar gün oynar.',
     );
+  }
+  // a day only grows too old after it was written; out of the window or in the
+  // future, it would have been refused when it landed
+  if (issue === 'day_too_old') {
+    const replay = asReplay();
+    if (replay) return replay;
   }
   if (issue) throw dayWindowError(issue, type.metricType, body.source);
 
