@@ -24,7 +24,7 @@ import { usePullRefresh } from '@/hooks/usePullRefresh';
 import { useChallengeTimezone } from '@/hooks/useTimezone';
 import { useAuth, useLevel } from '@/store/auth';
 import { Colors, Radius, Spacing } from '@/theme';
-import { USE_NATIVE_DRIVER, useAnimatedValue } from '@/utils/animation';
+import { USE_NATIVE_DRIVER, useAnimatedValue, useReducedMotion } from '@/utils/animation';
 import { errorText } from '@/utils/errors';
 import { dateRange, relativeTime } from '@/utils/format';
 import {
@@ -248,10 +248,15 @@ const WAIT_SUB = (level: VulgarityLevel, winner: string, gaveUp: boolean, rematc
 
 /* ------------------------------------------------------------------ utils */
 
-/** Springs a block up into place once, `delay` ms after mount. */
+/** Springs a block up into place once, `delay` ms after mount; under reduce motion it is simply there. */
 function useRise(delay: number): Animated.Value {
-  const value = useAnimatedValue(0);
+  const reduced = useReducedMotion();
+  const value = useAnimatedValue(reduced ? 1 : 0);
   useEffect(() => {
+    if (reduced) {
+      value.setValue(1);
+      return;
+    }
     const animation = Animated.spring(value, {
       toValue: 1,
       delay,
@@ -261,7 +266,7 @@ function useRise(delay: number): Animated.Value {
     });
     animation.start();
     return () => animation.stop();
-  }, [delay, value]);
+  }, [delay, reduced, value]);
   return value;
 }
 
@@ -1082,9 +1087,12 @@ function PodiumColumn({
 
 function Crown({ animate }: { animate: boolean }) {
   const value = useAnimatedValue(0);
+  const reduced = useReducedMotion();
 
   useEffect(() => {
-    if (!animate) return;
+    if (!animate || reduced) return;
+    // Two bobs, 3.6 s, then still: it bobbed for as long as the screen was
+    // open, and motion that starts by itself has to stop within 5 s.
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(value, {
@@ -1099,11 +1107,16 @@ function Crown({ animate }: { animate: boolean }) {
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: USE_NATIVE_DRIVER,
         }),
-      ])
+      ]),
+      { iterations: 2 }
     );
     loop.start();
-    return () => loop.stop();
-  }, [animate, value]);
+    return () => {
+      loop.stop();
+      // stopped mid-bob (reduce motion switched on), it would hang 6 px up
+      value.setValue(0);
+    };
+  }, [animate, reduced, value]);
 
   return (
     <Animated.Text
@@ -1120,8 +1133,9 @@ const CONFETTI_EMOJI = ['🎉', '🔥', '🍆', '💥', '🏆', '✨', '🎊', '
 /** The same burst for a "Nazik" winner, without the 🍆. */
 const POLITE_CONFETTI_EMOJI = ['🎉', '🔥', '⭐', '💥', '🏆', '✨', '🎊', '👑'];
 
-/** Cheap one-shot burst above the podium — Animated only, no extra dependency. */
+/** Cheap one-shot burst above the podium — Animated only, no extra dependency. None under reduce motion. */
 function Confetti({ polite }: { polite: boolean }) {
+  const reduced = useReducedMotion();
   // `useState` rather than a ref: the compiler forbids reading a ref during
   // render, and these values only ever need to be created once.
   const [pieces] = useState(() =>
@@ -1134,6 +1148,7 @@ function Confetti({ polite }: { polite: boolean }) {
   );
 
   useEffect(() => {
+    if (reduced) return;
     const group = Animated.parallel(
       pieces.map((piece) =>
         Animated.timing(piece.value, {
@@ -1147,8 +1162,9 @@ function Confetti({ polite }: { polite: boolean }) {
     );
     group.start();
     return () => group.stop();
-  }, [pieces]);
+  }, [pieces, reduced]);
 
+  if (reduced) return null;
   return (
     <View pointerEvents="none" style={styles.confetti}>
       {pieces.map((piece) => (

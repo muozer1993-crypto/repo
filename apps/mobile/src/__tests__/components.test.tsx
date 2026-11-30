@@ -19,6 +19,7 @@ import { TauntBubble } from '@/components/TauntBubble';
 import { Text } from '@/components/Text';
 import { ToastProvider, useToast, type ToastOptions } from '@/components/Toast';
 import { Layout, Spacing } from '@/theme';
+import { useReducedMotion } from '@/utils/animation';
 
 /** What the /health probe says; the real hook would poll the network. */
 const mockConnection = { online: true, checked: true, longOffline: false };
@@ -972,5 +973,36 @@ describe('the offline strip', () => {
     } finally {
       os.restore();
     }
+  });
+});
+
+describe('the OS asking for less motion', () => {
+  const listen = AccessibilityInfo.addEventListener as jest.Mock;
+
+  function Probe({ seen }: { seen: boolean[] }) {
+    seen.push(useReducedMotion());
+    return null;
+  }
+
+  // switched on with the results open, the crown stops and the confetti goes
+  it('follows the setting while on screen, and stops listening once gone', async () => {
+    const remove = jest.fn();
+    listen.mockImplementationOnce(() => ({ remove }));
+    const seen: boolean[] = [];
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(<Probe seen={seen} />);
+    });
+    expect(seen[seen.length - 1]).toBe(false);
+    const [event, changed] = listen.mock.calls[listen.mock.calls.length - 1] as [string, (on: boolean) => void];
+    expect(event).toBe('reduceMotionChanged');
+
+    act(() => changed(true));
+    expect(seen[seen.length - 1]).toBe(true);
+    act(() => changed(false));
+    expect(seen[seen.length - 1]).toBe(false);
+
+    act(() => tree.unmount());
+    expect(remove).toHaveBeenCalledTimes(1);
   });
 });

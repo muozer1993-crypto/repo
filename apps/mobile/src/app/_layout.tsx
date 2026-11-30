@@ -13,8 +13,11 @@ import { queryClient } from '@/lib/query';
 import { NotificationBridge } from '@/providers/NotificationBridge';
 import { useAuth } from '@/store/auth';
 import { Colors } from '@/theme';
+import { primeReducedMotion } from '@/utils/animation';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
+// read before any screen that moves for show opens (useReducedMotion)
+void primeReducedMotion();
 
 /**
  * Expo Router renders this instead of a red box when a screen below the root

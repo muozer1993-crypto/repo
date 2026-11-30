@@ -3,7 +3,7 @@ import { LIMITS, addDays, todayKey } from '@koydum/shared';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
-import { AccessibilityInfo, RefreshControl, ScrollView, StyleSheet, TextInput } from 'react-native';
+import { AccessibilityInfo, Animated, RefreshControl, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -5091,6 +5091,82 @@ describe('a loser the winner has a block with', () => {
     expect(text).toContain('Kime koyacağını seç');
     expect(text).toContain('Kaybedene bir laf gönder.');
     expect(text).not.toContain('Aranızda engel var');
+  });
+});
+
+describe('motion on the winner\'s results', () => {
+  const ALI = { id: 'u-2', username: 'ali', displayName: 'Ali', avatarEmoji: '🐐', createdAt: '2026-09-01T00:00:00.000Z' };
+  const { primeReducedMotion } = require('@/utils/animation') as typeof import('@/utils/animation');
+  const reduceMotion = AccessibilityInfo.isReduceMotionEnabled as jest.Mock;
+
+  /** The reader beat Ali an hour ago. */
+  function wonOverAli() {
+    const detail = challengeDetail();
+    const finalizedAt = new Date(Date.now() - 60 * 60_000).toISOString();
+    const challenge = { ...detail.challenge, status: 'finished' as const, endsAt: finalizedAt, finalizedAt, winnerId: 'me-1' };
+    const standings = [
+      { ...detail.me!, isWinner: true },
+      { ...detail.me!, user: ALI, score: 9000, rank: 2 },
+    ];
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge,
+      participants: standings,
+      me: standings[0],
+      canTaunt: [{ toUserId: ALI.id, done: false }],
+    }));
+    api.results = jest.fn(async () => ({ challenge, standings, taunts: [] }));
+  }
+
+  let loop: jest.SpyInstance;
+  let spring: jest.SpyInstance;
+  beforeEach(() => {
+    loop = jest.spyOn(Animated, 'loop');
+    spring = jest.spyOn(Animated, 'spring');
+  });
+
+  afterEach(async () => {
+    loop.mockRestore();
+    spring.mockRestore();
+    // the setting off again, for whatever renders next
+    reduceMotion.mockResolvedValue(false);
+    await primeReducedMotion();
+  });
+
+  // it bobbed for as long as the screen was open: motion that starts by
+  // itself has to stop within 5 s
+  it('bobs the crown twice and then lets it rest', async () => {
+    searchParams.id = 'c-1';
+    wonOverAli();
+    const ResultsScreen = require('@/app/(app)/challenge/[id]/results').default;
+    const tree = renderScreen(<ResultsScreen />);
+    await settle();
+
+    expect(rendered(tree)).toContain('KOYDUN LAN');
+    expect(rendered(tree)).toContain('🎊');
+    expect(loop.mock.calls).toEqual([[expect.anything(), { iterations: 2 }]]);
+  });
+
+  // with "Hareketi Azalt" or "Animasyonları kaldır" on, the crown still bobbed,
+  // the confetti burst and the headers sprang in
+  it('keeps everything still while the phone asks for less motion', async () => {
+    reduceMotion.mockResolvedValue(true);
+    // as the root layout reads it at start-up
+    await primeReducedMotion();
+    searchParams.id = 'c-1';
+    wonOverAli();
+    const ResultsScreen = require('@/app/(app)/challenge/[id]/results').default;
+    const tree = renderScreen(<ResultsScreen />);
+    await settle();
+
+    const text = rendered(tree);
+    expect(text).toContain('KOYDUN LAN');
+    expect(text).toContain('👑');
+    // only the confetti draws these two here
+    expect(text).not.toContain('🎊');
+    expect(text).not.toContain('💥');
+    expect(loop).not.toHaveBeenCalled();
+    expect(spring).not.toHaveBeenCalled();
   });
 });
 
