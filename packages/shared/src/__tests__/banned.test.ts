@@ -285,3 +285,22 @@ describe('maskSparedSurnames', () => {
   });
 });
 
+describe('everyday Turkish', () => {
+  it('passes the laf, name and title checks: words, idioms and names close to a banned stem', () => {
+    for (const text of [
+      // words and idioms
+      'şikayet', 'şikâyetçi', 'şık', 'çok şık', 'sıkıntı', 'sıkı çalış', 'kaşık', 'ışıklar', 'ananas', 'ananaslı pizza', 'doldur',
+      'kadehi doldur', 'su doldurdum', 'karınca', 'soyunma odası', 'kızınca', 'becerikli', 'amacım belli', 'Annemle koştum',
+      'Babamın arabası', 'Kardeşimle yarıştım', 'babana selam söyle', 'babanın amcası', 'işin anasını ağlattık', 'anasını satayım',
+      'ailen amin desin', 'Ebeni sobeledim', 'kafanı kiraya mı verdin', 'seni özledim', 'onu bekliyoruz', 'sizi seviyoruz',
+      // names, as a display name and as a username with its words glued
+      'Canan Işık', 'canan_isik', 'cananisik', 'Aşık Veysel', 'Melike', 'Hatice', 'Melikşah', 'Seniha', 'Onur', 'Sinan', 'Kadir',
+      'Kardelen', 'Şık Şeyma', 'kurtcan', 'bozkurt', 'mehmettopal', 'aysekiroglu', 'fatmazencirci', 'kadehidoldur',
+    ]) {
+      expect(containsBanned(text), text).toBe(false);
+      expect(containsBannedName(text), text).toBe(false);
+      expect(containsBannedTitle(text), text).toBe(false);
+    }
+  });
+});
+
