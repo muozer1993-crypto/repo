@@ -13,6 +13,7 @@ import { Input } from '@/components/Input';
 import { OfflineFrame } from '@/components/OfflineBanner';
 import { ProgressBar } from '@/components/ProgressBar';
 import { Screen } from '@/components/Screen';
+import { SegmentedControl } from '@/components/SegmentedControl';
 import { Sheet } from '@/components/Sheet';
 import { Standings } from '@/components/Standings';
 import { TauntBubble } from '@/components/TauntBubble';
@@ -122,6 +123,62 @@ describe('Chip', () => {
     const [plain] = buttonsIn(tree!);
     expect(plain!.props.accessibilityState).toMatchObject({ selected: false });
     expect(plain!.props.accessibilityLabel).toBe('📸 Kanıt ekle');
+  });
+});
+
+describe('SegmentedControl', () => {
+  it('answers a tap anywhere on its 44 dp pill, and says which one is chosen', () => {
+    const onChange = jest.fn();
+    let tree!: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <SegmentedControl
+          options={[
+            { value: 15, label: '15 dk' },
+            { value: 25, label: '25 dk' },
+            { value: 45, label: '45 dk' },
+          ]}
+          value={25}
+          onChange={onChange}
+        />
+      );
+    });
+    type Slop = { top: number; bottom: number; left: number; right: number };
+    const flat = (node: ReactTestInstance) =>
+      (StyleSheet.flatten(node.props.style) ?? {}) as {
+        flexDirection?: string;
+        minHeight: number;
+        padding: number;
+        borderWidth: number;
+        gap: number;
+      };
+    const buttons = tree.root.findAll((node) => typeof node.type === 'string' && node.props.accessibilityRole === 'button');
+    const pill = flat(tree.root.find((node) => typeof node.type === 'string' && flat(node).flexDirection === 'row'));
+    const rim = pill.padding + pill.borderWidth;
+    const slops = buttons.map((button) => button.props.hitSlop as Slop);
+
+    expect(buttons).toHaveLength(3);
+    buttons.forEach((button, index) => {
+      // a segment answered 32 dp of the 40 dp pill: a tap near its edge kept the old choice
+      expect(flat(button).minHeight + slops[index]!.top + slops[index]!.bottom).toBeGreaterThanOrEqual(44);
+      // never past the pill (iOS ignores slop outside a parent its children do not overflow)
+      expect(slops[index]!.top).toBe(rim);
+      expect(slops[index]!.bottom).toBe(rim);
+    });
+    expect(slops[0]!.left).toBe(rim);
+    expect(slops[2]!.right).toBe(rim);
+    // neighbours meet in the gap and never overlap: the later one would take the tap
+    expect(slops[0]!.right + slops[1]!.left).toBeLessThanOrEqual(pill.gap);
+    expect(slops[1]!.right + slops[2]!.left).toBeLessThanOrEqual(pill.gap);
+    expect(buttons.map((button) => button.props.accessibilityState.selected)).toEqual([false, true, false]);
+
+    // the Pressable around the last segment's native view
+    let pressable = buttons[2]!.parent;
+    while (pressable && typeof pressable.props.onPress !== 'function') pressable = pressable.parent;
+    act(() => {
+      pressable!.props.onPress();
+    });
+    expect(onChange).toHaveBeenCalledWith(45);
   });
 });
 
