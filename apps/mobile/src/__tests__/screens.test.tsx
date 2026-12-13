@@ -1234,6 +1234,82 @@ describe('an invite, before and after the door closes', () => {
     expect(rendered(tree)).not.toContain('başladı bile');
   });
 
+  /** Ali's invite with Cem in too: two yeses, so it starts at its start whatever the reader says. */
+  function withCem(invite: ReturnType<typeof screenTimeInvite>) {
+    const CEM = { id: 'u-3', username: 'cem', displayName: 'Cem', avatarEmoji: '🦁', createdAt: '2026-09-01T00:00:00.000Z' };
+    const [ali] = invite.participants;
+    return { ...invite, participants: [...invite.participants, { ...ali!, user: CEM }] };
+  }
+
+  // The list was read before the start (the PC asleep, no signal, or the
+  // minute until the poll): still `pending` with two yeses, where the çelınc
+  // screen says "Başlamış olmalı" and keeps no "Kabul edersen başlar".
+  it('tells the invitee on the home card that a çelınc with two yeses past its start already started', async () => {
+    mockLevel.value = 1;
+    const started = withCem(screenTimeInvite({ startsIn: -5 * 60_000 }));
+    const { challenge, participants, me } = started;
+    api.challenges = jest.fn(async () => [{ challenge, participants, me, unreadTaunts: 0 }]);
+    const HomeScreen = require('@/app/(app)/(tabs)/index').default;
+    const tree = renderScreen(<HomeScreen />);
+    await settle();
+
+    const text = rendered(tree);
+    expect(text).toContain('Bu çelınc başladı bile. Kabul edersen hemen sıralamaya girersin.');
+    expect(text).not.toContain('Kabul edersen başlar');
+
+    // the screen the card opens, from the same answer
+    searchParams.id = 'c-1';
+    api.challenge = jest.fn(async () => started);
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const screen = renderScreen(<ChallengeScreen />);
+    await settle();
+    expect(rendered(screen)).toContain('Başlama saati geçti, çelınc başlamış olmalı.');
+    expect(rendered(screen)).not.toContain('Kabul edersen başlar');
+
+    // with one yes it waits for a second, and the reader's is the one that starts it
+    const alone = screenTimeInvite({ startsIn: -5 * 60_000 });
+    api.challenges = jest.fn(async () => [
+      { challenge: alone.challenge, participants: alone.participants, me: alone.me, unreadTaunts: 0 },
+    ]);
+    const waiting = renderScreen(<HomeScreen />);
+    await settle();
+    expect(rendered(waiting)).toContain('Bu çelınc seni bekliyor. Kabul edersen başlar.');
+    expect(rendered(waiting)).not.toContain('başladı bile');
+  });
+
+  it('says so as soon as the start passes with the home card on screen', async () => {
+    mockLevel.value = 1;
+    const now = Date.now();
+    // only the clock is faked: the query and settle() still need real timers
+    jest.useFakeTimers({
+      now,
+      doNotFake: [
+        'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame',
+        'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval',
+        'clearInterval', 'setTimeout', 'clearTimeout',
+      ],
+    });
+    try {
+      const { challenge, participants, me } = withCem(screenTimeInvite({ startsIn: 50 }));
+      api.challenges = jest.fn(async () => [{ challenge, participants, me, unreadTaunts: 0 }]);
+      const HomeScreen = require('@/app/(app)/(tabs)/index').default;
+      const tree = renderScreen(<HomeScreen />);
+      await settle();
+      expect(rendered(tree)).toContain('Bu çelınc seni bekliyor. Kabul edersen başlar.');
+
+      // the start goes by and no list comes (the PC asleep)
+      jest.setSystemTime(now + 60_000);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+      expect(api.challenges).toHaveBeenCalledTimes(1);
+      expect(rendered(tree)).toContain('Bu çelınc başladı bile. Kabul edersen hemen sıralamaya girersin.');
+      expect(rendered(tree)).not.toContain('Kabul edersen başlar');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('names the player who called on the home card, not the creator', async () => {
     const VELI = { id: 'u-4', username: 'veli', displayName: 'Veli', avatarEmoji: '🐺', createdAt: '2026-09-01T00:00:00.000Z' };
     const { challenge, participants, me } = screenTimeInvite();

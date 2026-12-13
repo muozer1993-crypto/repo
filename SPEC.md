@@ -968,9 +968,12 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             "📅 7 gün · 1 Eylül – 7 Eylül" in the account's zone (cut to `myDays`, 1.7), "· 📸 Kanıt lazım" when a typed number needs a
                             photo, and "🎁 … · 💀 …" on up to two lines; only invites still open: `stillJoinable`, pending/active
                             and before `acceptClosesAt`, read against the list's last fetch; the line over "Kabul" is
-                            `challenge_pending_you` ("… Kabul edersen başlar.") only while pending, and on an active one says it
-                            already started: 1 "Bu çelınc başladı bile. Kabul edersen hemen sıralamaya girersin.", 2 "Çelınc başladı
-                            bile, atla da sıralamaya gir.", 3 "… katıl da gör kim kime koyuyor 🍆"),
+                            `challenge_pending_you` ("… Kabul edersen başlar.") only while it has not started, and on an active
+                            one, or a pending one past its start with two accepted (`runningUnseen`: a list read before the
+                            server's next pass, where the çelınc screen says "Başlamış olmalı"; also when the start passes with
+                            the card on screen), says it already started: 1 "Bu çelınc başladı bile. Kabul edersen hemen
+                            sıralamaya girersin.", 2 "Çelınc başladı bile, atla da sıralamaya gir.", 3 "… katıl da gör kim kime
+                            koyuyor 🍆"),
                             Aktif (cards: emoji, title on up to two lines with the status chip under it and the
                             "N kişi" line, not beside it (beside the chip a 360 dp phone left the title ~155 px: one line
                             cut "Sigarayı bırakıyoruz", two anything past ~30 of the 40 characters), countdown, mini standings, my rank; losing → red "yiyorsun" chip;

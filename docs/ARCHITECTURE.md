@@ -1082,7 +1082,8 @@ Aynı sabahın bir başka hali: başlangıç saati geçmiş, iki kişi kabul etm
 detay hâlâ `pending`, çünkü sunucu onu bir sonraki turunda başlatacaktı ve o sırada uyuyordu. Çelınc
 ekranı bunu "kabul bekleniyor" saymaz: bitişe kalan süreyi ve "Başlamış olmalı" satırını gösterir,
 girişi de çalışan çelınctaki gibi alır; açtığı giriş formu ve odak sayacı da aynı kuralla
-(`runningUnseen`) "aktif değil" demez. Sunucu giriş gelince önce o çelıncı başlattığı
+(`runningUnseen`) "aktif değil" demez. Ana sayfadaki davet kartı da aynı kuralla "Kabul edersen
+başlar" yerine "başladı bile" der. Sunucu giriş gelince önce o çelıncı başlattığı
 için (`activateDueChallenges`) giriş reddedilmez. O satır sunucuyu ya da bağlantıyı yalnızca son
 okuma başarısızsa ya da ekran telefondaki kopyadaysa suçlar ("sunucuya ulaşınca…"); sunucudan taze
 gelen bir `pending` (telefonun saati birkaç saniye ileri) "birazdan burada da görünür" der.

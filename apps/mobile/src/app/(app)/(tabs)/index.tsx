@@ -42,7 +42,7 @@ import { Colors, Radius, Shadow, Spacing } from '@/theme';
 import { confirmTr } from '@/utils/confirm';
 import { formatNumber } from '@/utils/format';
 import { pastChallenges } from '@/utils/history';
-import { stillJoinable } from '@/utils/joinWindow';
+import { runningUnseen, stillJoinable } from '@/utils/joinWindow';
 import { TAUNT_CTA, TAUNT_CTA_ICON, byLevel, declineQuestion, endsWithoutMe } from '@/utils/levelCopy';
 
 const LEVEL_LABEL: Record<VulgarityLevel, string> = {
@@ -568,6 +568,28 @@ function InviteCard({
   // any player may call a kanka in; an older server names nobody, and then it was the creator
   const inviterId = summary.me?.invitedBy ?? summary.challenge.creatorId;
   const inviter = summary.participants.find((p) => p.user.id === inviterId)?.user;
+  const accepted = summary.participants.filter((p) => p.status === 'accepted').length;
+  // Read on mount, and again when the start passes on screen, instead of in
+  // render: `Date.now()` in render is impure for the React Compiler.
+  const [checkedAt, setCheckedAt] = useState(() => Date.now());
+  // Past its start with two yeses it is started whatever I answer: the server
+  // flips it on its next pass, and a list read before that (the PC asleep, no
+  // signal, the minute until the poll) still says pending.
+  const started = summary.challenge.status !== 'pending' || runningUnseen(summary.challenge, accepted, checkedAt);
+  const startsAtMs = Date.parse(summary.challenge.startsAt);
+  const startsOnScreen = summary.challenge.status === 'pending' && accepted >= 2 && startsAtMs > checkedAt;
+  useEffect(() => {
+    if (!startsOnScreen) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = () => {
+      const left = startsAtMs - Date.now();
+      // a day at a time: setTimeout overflows past 24.8 days
+      if (left > 0) timer = setTimeout(wait, Math.min(left, 86_400_000));
+      else setCheckedAt(Date.now());
+    };
+    wait();
+    return () => clearTimeout(timer);
+  }, [startsOnScreen, startsAtMs]);
   // How long, whether a typed number wants a photo, and what is at stake: what
   // friends used to say yes to blind and then bail over. The full rules are one
   // tap away, on the çelınc screen above "Varım".
@@ -651,7 +673,7 @@ function InviteCard({
           {/* "Kabul edersen başlar" is only true before the start: a friend
               called into a çelınc that has run for days must know they join a
               race under way, not open one */}
-          {summary.challenge.status === 'pending'
+          {!started
             ? t('challenge_pending_you', level)
             : byLevel(
                 level,
