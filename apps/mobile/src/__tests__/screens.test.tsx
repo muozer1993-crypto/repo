@@ -6369,6 +6369,63 @@ describe('auth screens before a server is chosen', () => {
   });
 });
 
+describe('the "Sunucu adresi" screen', () => {
+  let health: jest.SpyInstance | null = null;
+  afterEach(() => {
+    health?.mockRestore();
+    health = null;
+    mockSetServerUrl.mockClear();
+  });
+
+  // Its answer comes up below both buttons while a screen reader's focus stays
+  // on the one pressed: an old tunnel address went in, the spinner stopped and
+  // nothing was said, and the silence passed for a yes
+  it('reads out what the test and "Kaydet" found', async () => {
+    const gone = new ApiError(
+      'server_down',
+      'Sunucu şu an kapalı, uyuyor ya da adresi değişmiş. Sunucuyu açan kankana haber ver: açıksa yeni bağlantıyı ondan iste, kapalıysa açılınca kendiliğinden düzelir.',
+      530
+    );
+    health = jest.spyOn(ApiClient.prototype, 'health').mockRejectedValue(gone);
+    const ServerScreen = require('@/app/(auth)/server').default;
+    const tree = renderScreen(<ServerScreen />);
+    await settle();
+    typeInto(tree, 'Adres ya da davet bağlantısı', 'https://eski-tunel.trycloudflare.com');
+    press(tree, 'Bağlantıyı test et');
+    await settle();
+    expect(rendered(tree)).toContain(gone.message);
+    expect(announced).toHaveBeenLastCalledWith(gone.message, { queue: true });
+
+    // anything but the client's own error
+    health.mockRejectedValue(new TypeError('Network request failed'));
+    press(tree, 'Bağlantıyı test et');
+    await settle();
+    expect(rendered(tree)).toContain('Sunucuya ulaşamadım. Adres doğru mu, sunucu açık mı?');
+    expect(announced).toHaveBeenLastCalledWith('Sunucuya ulaşamadım. Adres doğru mu, sunucu açık mı?', { queue: true });
+
+    // typing, and the error it clears, stays silent; no address at all is said from either button
+    announced.mockClear();
+    typeInto(tree, 'Adres ya da davet bağlantısı', 'Gel lan, KOYDUM’da kapışalım');
+    expect(announced).not.toHaveBeenCalled();
+    press(tree, 'Bağlantıyı test et');
+    expect(announced).toHaveBeenLastCalledWith('Bu adresi anlayamadım. Örnek: 192.168.1.20:4000', { queue: true });
+    announced.mockClear();
+    press(tree, 'Kaydet');
+    await settle();
+    expect(announced).toHaveBeenLastCalledWith('Bu adresi anlayamadım. Örnek: 192.168.1.20:4000', { queue: true });
+    expect(mockSetServerUrl).not.toHaveBeenCalled();
+
+    // and a server that is up, with the time as it is drawn
+    health.mockResolvedValue({ ok: true, version: '1.1.0', time: '', app: null, publicUrl: null } as never);
+    typeInto(tree, 'Adres ya da davet bağlantısı', 'https://yeni-tunel.trycloudflare.com');
+    press(tree, 'Bağlantıyı test et');
+    await settle();
+    const ms = /Sunucu ayakta ·\s+(\d+)\s+ms/.exec(rendered(tree))?.[1];
+    expect(ms).toMatch(/^\d+$/);
+    expect(announced).toHaveBeenLastCalledWith(`Sunucu ayakta · ${ms} ms`, { queue: true });
+  });
+});
+
 describe('usernames with Turkish letters', () => {
   beforeEach(() => {
     mockServer.url = 'http://192.168.1.20:4000';

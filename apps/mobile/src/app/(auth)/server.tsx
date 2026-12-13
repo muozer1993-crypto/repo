@@ -12,6 +12,7 @@ import { DEFAULT_PORT, guessServerUrl } from '@/lib/config';
 import { parsePastedInvite, savePendingInvite } from '@/services/invite';
 import { useAuth } from '@/store/auth';
 import { Colors, Radius, Spacing } from '@/theme';
+import { announce } from '@/utils/a11y';
 import { isLoopbackUrl } from '@/utils/url';
 
 type TestState =
@@ -65,10 +66,16 @@ export default function ServerScreen() {
     setSaved(false);
   };
 
+  /** Below both buttons, and read out: a screen reader's focus stays on the one pressed. */
+  const fail = (message: string) => {
+    setState({ kind: 'error', message });
+    announce(message);
+  };
+
   const test = async () => {
     const { server: normalized, code } = parsePastedInvite(value);
     if (!normalized) {
-      setState({ kind: 'error', message: 'Bu adresi anlayamadım. Örnek: 192.168.1.20:4000' });
+      fail('Bu adresi anlayamadım. Örnek: 192.168.1.20:4000');
       return;
     }
     // a pasted invite stays as it is, or "Kaydet" would lose its code
@@ -78,27 +85,28 @@ export default function ServerScreen() {
     try {
       const probe = new ApiClient({ baseUrl: normalized, timeoutMs: 8000 });
       const health = await probe.health();
+      const ms = Date.now() - started;
       setState({
         kind: 'ok',
         url: normalized,
-        ms: Date.now() - started,
+        ms,
         version: health.version,
       });
+      // it comes up below the buttons too, so it is read out as it is drawn
+      announce(`Sunucu ayakta · ${ms} ms`);
     } catch (err) {
-      setState({
-        kind: 'error',
-        message:
-          err instanceof ApiError
-            ? err.message
-            : 'Sunucuya ulaşamadım. Adres doğru mu, sunucu açık mı?',
-      });
+      fail(
+        err instanceof ApiError
+          ? err.message
+          : 'Sunucuya ulaşamadım. Adres doğru mu, sunucu açık mı?'
+      );
     }
   };
 
   const save = async () => {
     const { server: normalized, code } = parsePastedInvite(value);
     if (!normalized) {
-      setState({ kind: 'error', message: 'Bu adresi anlayamadım. Örnek: 192.168.1.20:4000' });
+      fail('Bu adresi anlayamadım. Örnek: 192.168.1.20:4000');
       return;
     }
     if (!code) setValue(normalized);
