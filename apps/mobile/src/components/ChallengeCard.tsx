@@ -35,6 +35,10 @@ export function ChallengeCard({ summary, level, meId, onPress }: ChallengeCardPr
   const endsMs = Date.parse(challenge.endsAt);
   const ended = challenge.status === 'active' && Number.isFinite(endsMs) && endsMs <= checkedAt;
   const accepted = participants.filter((p) => p.status === 'accepted').length;
+  // Past the end with nobody else in it no result is coming: nobody can say
+  // yes any more, and the server cancels it once its hour is up (the çelınc
+  // screen's "İptal olacak"). An invite left unanswered is no "bekliyor" then.
+  const endedAlone = ended && accepted < 2;
 
   return (
     <Card onPress={onPress} edgeColor={status.color} glow={status.key === 'losing' && !ended}>
@@ -64,7 +68,7 @@ export function ChallengeCard({ summary, level, meId, onPress }: ChallengeCardPr
           meId={meId}
           limit={3}
           finished={challenge.status === 'finished'}
-          closed={challenge.status === 'cancelled'}
+          closed={challenge.status === 'cancelled' || endedAlone}
           style={styles.standings}
         />
       ) : null}
@@ -77,7 +81,7 @@ export function ChallengeCard({ summary, level, meId, onPress }: ChallengeCardPr
           <Countdown
             target={challenge.endsAt}
             prefix="⏳"
-            finishedLabel="⏳ Sonuç bekleniyor"
+            finishedLabel={accepted < 2 ? '⏳ İptal olacak' : '⏳ Sonuç bekleniyor'}
             variant="tiny"
             bold
             onFinish={() => setCheckedAt(Date.now())}

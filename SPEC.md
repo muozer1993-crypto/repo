@@ -976,9 +976,11 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             cut "Sigarayı bırakıyoruz", two anything past ~30 of the 40 characters), countdown, mini standings, my rank; losing → red "yiyorsun" chip;
                             fewer than two accepted → "RAKİP YOK" chip and no verdict line; past `endsAt` but still
                             `active` (the settle hour, an itiraz's 12 hours) → "⏳ Sonuç bekleniyor", the chip as it stands
-                            but no verdict line and no red glow, as the çelınc screen; a pending card past its start
-                            → "🚦 kabul bekleniyor" with fewer than two accepted, "🚦 başlıyor" with two (the server's
-                            next pass starts it; a list read before that says pending), not the countdown's "Bitti"),
+                            but no verdict line and no red glow, as the çelınc screen; with fewer than two accepted
+                            "⏳ İptal olacak" instead and no "bekliyor" invites, as the screen's "İptal olacak" hero;
+                            a pending card past its start → "🚦 kabul bekleniyor" with fewer than two accepted,
+                            "🚦 başlıyor" with two (the server's next pass starts it; a list read before that says
+                            pending), not the countdown's "Bitti"),
                             Bekleyen, Biten (newest 5; the header counts all of them, and past 5 a "Hepsini gör (N)"
                             button opens history; a finished çelınc I never answered → "KAÇIRDIN" chip, not "DAVET"; won / lost
                             → "KOYDUN" / "YEDİN", at my level 1 "KAZANDIN" / "KAYBETTİN");
@@ -1097,7 +1099,8 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             past `endsAt` with fewer than two accepted (still `active` through the server's hour) →
                             "Süre bitti / İptal olacak" ("Tek başına yarış olmaz: kazanan çıkmaz, çelınc birazdan
                             kendiliğinden iptal olur."), not the settling copy's winner and itirazlar, and the standings
-                            drop the invites nobody can answer any more,
+                            drop the invites nobody can answer any more (the list card says "⏳ İptal olacak" and drops
+                            them too),
                             `pending` past `startsAt` with fewer than two accepted → "Kabul bekleniyor / 1/2 kişi" hero: it
                             starts with the second yes and the end does not move; a steps çelınc says the phones' days
                             already go in (all of them count), any other "Başlayana kadar giriş yapılamaz." (typing is

@@ -300,4 +300,35 @@ describe('ChallengeCard after the end while the result waits', () => {
       jest.useRealTimers();
     }
   });
+
+  // Nobody can say yes past the end, and the server cancels a çelınc with
+  // fewer than two in once its hour is up: no result is coming, as the çelınc
+  // screen's "İptal olacak" says.
+  it('says one nobody else joined will be called off, and drops its unanswered invite, when the end passes on screen', () => {
+    const now = new Date('2026-09-10T20:59:59.000Z').getTime();
+    jest.useFakeTimers({ now });
+    try {
+      const race = stepRace(new Date(now + 1000).toISOString(), 'ali');
+      const [ali, veli] = race.participants;
+      const solo = { ...race, participants: [ali!, { ...veli!, status: 'invited' as const, score: 0, rank: 0 }] };
+      let tree: ReactTestRenderer;
+      act(() => {
+        tree = create(<ChallengeCard summary={solo} level={2} meId="ali" />);
+      });
+      expect(textIn(tree!.toJSON()).join(' ')).toContain('bekliyor');
+
+      act(() => {
+        jest.advanceTimersByTime(1500);
+      });
+      const text = textIn(tree!.toJSON()).join(' ');
+      expect(text).toContain('RAKİP YOK');
+      expect(text).toContain('⏳ İptal olacak');
+      expect(text).not.toContain('Sonuç bekleniyor');
+      expect(text).not.toContain('Veli');
+      expect(text).not.toContain('bekliyor');
+      act(() => tree.unmount());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

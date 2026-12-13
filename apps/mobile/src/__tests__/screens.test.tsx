@@ -1464,9 +1464,11 @@ describe('a step çelınc past its end, still active on the server', () => {
   });
 
   it('home shows "sonuç bekleniyor" on its card instead of a countdown stuck at zero', async () => {
-    const { challenge, participants, me } = challengeDetail();
+    // a race: alone in it, the card says it will be called off instead
+    const { challenge, me } = challengeDetail();
+    const ali = { ...me, user: { ...me.user, id: 'u-2', username: 'ali', displayName: 'Ali' }, score: 4201, rank: 2 };
     const ended = { ...challenge, endsAt: new Date(Date.now() - 5 * 60_000).toISOString() };
-    api.challenges = jest.fn(async () => [{ challenge: ended, participants, me, unreadTaunts: 0 }]);
+    api.challenges = jest.fn(async () => [{ challenge: ended, participants: [me, ali], me, unreadTaunts: 0 }]);
     const HomeScreen = require('@/app/(app)/(tabs)/index').default;
     const tree = renderScreen(<HomeScreen />);
     await settle();
@@ -1578,6 +1580,31 @@ describe('a çelınc nobody else joined, past its end', () => {
     expect(seen).toContain('Bu çelınca katılım kapandı.');
     expect(seen).not.toContain('Kazanan bir saat içinde');
     expect(seen).not.toContain('bekliyor');
+  });
+
+  // #39 changed the screen only: the home card that opens it still read
+  // "Veli bekliyor · ⏳ Sonuç bekleniyor"
+  it('home says it will be called off too, with nobody "bekliyor"', async () => {
+    const detail = challengeDetail();
+    const veli = { ...detail.me, user: VELI, status: 'invited' as const, score: 0, days: 0, rank: 0, lastEntryAt: null };
+    api.challenges = jest.fn(async () => [
+      {
+        challenge: { ...detail.challenge, endsAt: past() },
+        participants: [detail.me, veli],
+        me: detail.me,
+        unreadTaunts: 0,
+      },
+    ]);
+    const HomeScreen = require('@/app/(app)/(tabs)/index').default;
+    const tree = renderScreen(<HomeScreen />);
+    await settle();
+
+    const text = rendered(tree);
+    expect(text).toContain('RAKİP YOK');
+    expect(text).toContain('⏳ İptal olacak');
+    expect(text).not.toContain('Sonuç bekleniyor');
+    expect(text).not.toContain('Veli');
+    expect(text).not.toContain('bekliyor');
   });
 
   it('says the same of a typed one held for a number typed in its last hour', async () => {
