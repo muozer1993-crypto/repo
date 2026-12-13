@@ -316,7 +316,7 @@ describe('a profile read that answers after its session ended', () => {
     expect(useAuth.getState().me).toBeNull();
     expect(await getJson(StorageKeys.me)).toBeNull();
     // a profile change's answer (PATCH /me) the same way
-    await useAuth.getState().setMe(A);
+    await useAuth.getState().setMe(A, 'tokA');
     expect(useAuth.getState().me).toBeNull();
     expect(await getJson(StorageKeys.me)).toBeNull();
   });
@@ -334,6 +334,66 @@ describe('a profile read that answers after its session ended', () => {
     expect(await read).toEqual(renamed);
     expect(useAuth.getState().me).toEqual(renamed);
     expect(await getJson(StorageKeys.me)).toEqual(renamed);
+  });
+});
+
+describe("a stored profile of another account than the stored token's", () => {
+  const A = { id: 'user-A', username: 'ayse', displayName: 'Ayşe' } as Me;
+  const B = { id: 'user-B', username: 'veli', displayName: 'Veli' } as Me;
+  const DAY = 24 * 60 * 60 * 1000;
+  const settle = async () => {
+    for (let i = 0; i < 30; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  /** `challengeId Authorization` of every entry POST */
+  const entryPosts: string[] = [];
+
+  beforeEach(async () => {
+    entryPosts.length = 0;
+    for (const item of await readQueue()) await removeFromQueue(item.id);
+    // the server answers /me for the token it is sent, and renews Veli's
+    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      const auth = (init.headers as Record<string, string>).Authorization;
+      if (url.endsWith('/me') && init.method === 'GET') {
+        return new Response(JSON.stringify(auth?.startsWith('Bearer tokB') ? B : A), { status: 200 });
+      }
+      if (url.endsWith('/auth/refresh')) return new Response(JSON.stringify({ token: 'tokB-yeni' }), { status: 200 });
+      const entry = /\/challenges\/([^/]+)\/entries$/.exec(url);
+      if (entry) {
+        entryPosts.push(`${entry[1]} ${auth}`);
+        return new Response(JSON.stringify({ entry: { id: 'e-1' }, standings: [] }), { status: 201 });
+      }
+      return new Response('{"ok":true}', { status: 200 });
+    }) as unknown as typeof fetch;
+  });
+
+  it("gives way to the token's own /me, so the renewal runs and each account's parked entries wait for it", async () => {
+    // web build, tab 2: Ayşe signed out and Veli signed in, a week and a day ago
+    useAuth.setState({ token: 'tokA', me: A });
+    await useAuth.getState().logout();
+    await useAuth.getState().setSession('tokB', B);
+    await setJson(StorageKeys.tokenRenewedAt, new Date(Date.now() - 8 * DAY).toISOString());
+    // tab 1 still holds Ayşe's session in memory: its own /me wrote her
+    // profile into the storage both tabs share
+    await setJson(StorageKeys.me, A);
+    await enqueueEntry('c-1', { dayKey: '2026-11-29', value: 3, source: 'manual', clientTime: 'x' }, 'kB', undefined, 'Su', B.id);
+    await enqueueEntry('c-2', { dayKey: '2026-11-29', value: 9, source: 'manual', clientTime: 'x' }, 'kA', undefined, 'Kitap', A.id);
+
+    // tab 2 is reloaded: Veli's token, Ayşe's profile
+    useAuth.setState({ hydrated: false, token: null, me: null });
+    await useAuth.getState().hydrate();
+    await settle();
+
+    expect(useAuth.getState().me?.id).toBe(B.id);
+    expect((await getJson<Me>(StorageKeys.me))?.id).toBe(B.id);
+    expect(await useAuth.getState().refreshMe()).toEqual(B);
+    // the weekly renewal waits for an answered /me, and the web has no background task to run it instead
+    expect(useAuth.getState().token).toBe('tokB-yeni');
+    expect(await getJson(StorageKeys.token)).toBe('tokB-yeni');
+    // the queue's owner is the stored profile: Veli's entry goes up, Ayşe's waits for her
+    const flushed = await flushQueue(useAuth.getState().client());
+    expect(flushed.sent).toBe(1);
+    expect(entryPosts).toEqual(['c-1 Bearer tokB-yeni']);
+    expect((await readQueue()).map((item) => [item.ownerId, item.challengeId])).toEqual([[A.id, 'c-2']]);
   });
 });
 

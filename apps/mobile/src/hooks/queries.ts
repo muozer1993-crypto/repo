@@ -732,10 +732,17 @@ export function useUpdateMe() {
   const api = useApi();
   const setMe = useAuth((s) => s.setMe);
   const invalidate = useInvalidator();
-  return useMutation<Awaited<ReturnType<typeof api.updateMe>>, Error, Parameters<typeof api.updateMe>[0]>({
+  return useMutation<
+    Awaited<ReturnType<typeof api.updateMe>>,
+    Error,
+    Parameters<typeof api.updateMe>[0],
+    string | null
+  >({
+    // the token the change goes out with: its answer is that session's profile (store/auth setMe)
+    onMutate: () => api.token,
     mutationFn: (body) => api.updateMe(body),
-    onSuccess: async (me) => {
-      await setMe(me);
+    onSuccess: async (me, _body, sentWith) => {
+      await setMe(me, sentWith);
       void invalidate.all();
     },
   });

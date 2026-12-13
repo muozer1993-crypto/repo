@@ -116,7 +116,7 @@ export async function moveSession(rawUrl: string): Promise<MoveOutcome> {
   const auth = useAuth.getState();
   await auth.setServerUrl(url);
   await auth.rememberServerId(health.serverId, url);
-  await auth.setMe(who);
+  await auth.setMe(who, token);
   // everything on screen was fetched from the dead address, and entries
   // written while it was unreachable can finally go out
   void queryClient.invalidateQueries();

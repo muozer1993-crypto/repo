@@ -47,7 +47,12 @@ interface AuthState {
 
   hydrate: () => Promise<void>;
   setSession: (token: string, me: Me) => Promise<void>;
-  setMe: (me: Me) => Promise<void>;
+  /**
+   * Stores the profile a /me or PATCH /me answered. `sentWith` is the token
+   * that request went out with: it tells this session's own answer from a
+   * late one for a session that has ended.
+   */
+  setMe: (me: Me, sentWith: string | null) => Promise<void>;
   setServerUrl: (url: string) => Promise<void>;
   /** Stores `id` as this session's server, if `forUrl` is still the address in use. */
   rememberServerId: (id: string | null | undefined, forUrl: string) => Promise<void>;
@@ -144,15 +149,21 @@ export const useAuth = create<AuthState>((set, get) => ({
     await Promise.all([setJson(StorageKeys.token, token), setJson(StorageKeys.me, me), markTokenRenewed()]);
   },
 
-  setMe: async (me) => {
+  setMe: async (me, sentWith) => {
     const { token, me: current } = get();
     // A /me or PATCH /me answer that lands after a logout, or after another
     // account signed in, is not this session's profile: written back, it put
     // the old account in the store and in storage, and the offline queue,
     // which takes its owner from the stored copy, then sent that account's
-    // parked entries and photos with the next one's token. The id, not the
-    // token: the weekly renewal and a password change keep the person.
-    if (!token || (current && current.id !== me.id)) return;
+    // parked entries and photos with the next one's token. Such an answer
+    // went out with a token the phone no longer holds. One sent with the
+    // token it holds is this session's own, even over another account's
+    // stored profile (a second web tab, still signed in as that account,
+    // writes into the same storage): dropped, that account stayed on screen
+    // and as the queue's owner for good, and the renewal, which waits for an
+    // answered /me, never ran. The same id always lands: the weekly renewal
+    // and a password change swap the token, not the person.
+    if (!token || (current && current.id !== me.id && sentWith !== token)) return;
     set({ me });
     await setJson(StorageKeys.me, me);
   },
@@ -250,8 +261,9 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (!get().token) return null;
     set({ refreshing: true });
     try {
-      const me = await get().client().me();
-      await get().setMe(me);
+      const client = get().client();
+      const me = await client.me();
+      await get().setMe(me, client.token);
       // dropped by setMe: nobody may act on the profile of a session that ended
       if (!stillSignedInAs(me.id)) return null;
       return me;

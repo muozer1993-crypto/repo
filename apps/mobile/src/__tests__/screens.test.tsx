@@ -6973,7 +6973,8 @@ describe('settings notification preferences', () => {
     await flip(tree, 'Geride kalınca dürt beni', false);
     await settle();
     expect(api.updateMe).toHaveBeenLastCalledWith({ nudgesEnabled: false });
-    expect(mockSetMe).toHaveBeenLastCalledWith(expect.objectContaining({ nudgesEnabled: false }));
+    // with the token the request went out with (this harness's client holds none), not the store's
+    expect(mockSetMe).toHaveBeenLastCalledWith(expect.objectContaining({ nudgesEnabled: false }), undefined);
     expect(rendered(tree)).toContain('Dürtme kapatıldı');
 
     await flip(tree, 'Pazar akşamı haftalık özet', false);
