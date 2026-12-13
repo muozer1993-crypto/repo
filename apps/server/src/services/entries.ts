@@ -78,9 +78,10 @@ export interface EntryWriteResult {
   /** False when the day's row was updated, or a replay was answered with the row it wrote (idempotent no-op). */
   created: boolean;
   /**
-   * Set when a day already stored exactly as sent was answered with its row
-   * where a new write would have been refused (`storedAsSent`): nothing was
-   * written, so nothing in the body is news, its photo included.
+   * Set when a copy of a write that already landed was answered with its row:
+   * a `sessionId` seen before, or a day already stored exactly as sent where a
+   * new write would have been refused (`storedAsSent`). Nothing was written, so
+   * nothing in the body is news, its photo included.
    */
   replayed?: true;
 }
@@ -360,7 +361,7 @@ export function validateAndUpsertEntry(db: Database, input: EntryWriteInput): En
     const replay = db
       .prepare('SELECT * FROM entries WHERE challenge_id = ? AND user_id = ? AND session_id = ?')
       .get(challenge.id, user.id, sessionId) as EntryRow | undefined;
-    if (replay) return { entry: replay, created: false };
+    if (replay) return { entry: replay, created: false, replayed: true };
   }
 
   // One check-in per day, told first, whenever it arrives: a check-in the

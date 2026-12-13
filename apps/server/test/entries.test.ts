@@ -1270,6 +1270,51 @@ describe('a day sent again after its answer was lost', () => {
     expect(replay.json<{ entry: Entry }>().entry).toMatchObject({ id: entryId, status: 'disputed' });
     expect(harness.db.prepare('SELECT status FROM disputes WHERE entry_id = ?').all(entryId)).toEqual([{ status: 'open' }]);
   });
+
+  it('leaves an itiraz open when the queue sends a set and its photo again under its session id, before the end and after it', async () => {
+    harness = await makeApp({ now: NOW });
+    const running = await liveChallenge(harness, 'kitap_sayfa', { endsAt: END }); // proofRequired in the catalog
+    const settling = await liveChallenge(harness, 'kitap_sayfa', { endsAt: END }, 3, '2');
+    const pages = (clientTime: string, dayKey: string) => ({
+      dayKey,
+      value: 300,
+      source: 'manual',
+      proofUrl: '/uploads/kitap.jpg',
+      clientTime,
+      sessionId: randomUUID(),
+    });
+    const told = (user: RegisteredUser) =>
+      listByType(harness!.db, user.me.id, 'dispute').filter((row) => (JSON.parse(row.data) as { kind?: string }).kind === 'proof');
+
+    for (const [{ ali, veli, challengeId }, sentAt, disputedAt, resentAt, dayKey] of [
+      // the day's first set: 12:00 in Istanbul, disputed at 12:05, sent again at 12:06
+      [running, NOW, '2026-01-05T09:05:00.000Z', '2026-01-05T09:06:00.000Z', today(harness)],
+      // typed in the last hour, so itirazlar stay open in the hour after the end
+      [settling, '2026-01-06T20:30:00.000Z', '2026-01-06T21:05:00.000Z', '2026-01-06T21:10:00.000Z', LAST_DAY],
+    ] as const) {
+      harness.setNow(sentAt);
+      const body = pages(iso(harness), dayKey);
+      const first = await post(harness, ali, challengeId, body);
+      expect(first.statusCode).toBe(201);
+      const entryId = first.json<{ entry: Entry }>().entry.id;
+      harness.setNow(disputedAt);
+      const disputed = await authed(harness.app, veli.token)({
+        method: 'POST',
+        url: `/challenges/${challengeId}/entries/${entryId}/dispute`,
+        payload: { reason: 'üç yüz sayfa mı' },
+      });
+      expect(disputed.statusCode).toBe(201);
+
+      // the queue's copy of the set whose answer was lost is the set itself, photo and all
+      harness.setNow(resentAt);
+      const replay = await post(harness, ali, challengeId, body);
+      expect(replay.statusCode).toBe(200);
+      expect(replay.json<{ entry: Entry }>().entry).toMatchObject({ id: entryId, status: 'disputed' });
+      expect(getEntryRow(harness.db, entryId)?.answer_by).not.toBeNull();
+      expect(harness.db.prepare('SELECT status FROM disputes WHERE entry_id = ?').all(entryId)).toEqual([{ status: 'open' }]);
+      expect(told(veli)).toHaveLength(0);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
