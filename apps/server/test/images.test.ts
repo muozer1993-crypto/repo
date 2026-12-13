@@ -9,8 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_SEGMENTS, scrubUploadDir, sniffImage, stripMetadata } from '../src/services/images.js';
-import { GPS_MARKER, JPEG_1X1, JPEG_WITH_GPS } from './helpers.js';
+import { LIMITS } from '@koydum/shared';
+import { MAX_PNG_CHUNKS, MAX_SCAN_STOPS, MAX_SEGMENTS, scrubUploadDir, sniffImage, stripMetadata } from '../src/services/images.js';
+import { GPS_MARKER, JPEG_1X1, JPEG_WITH_GPS, authed, makeApp, multipart, registerUser } from './helpers.js';
 
 /** A real 1×1 PNG: signature, IHDR, IDAT, IEND. */
 const PNG_1X1 = Buffer.from(
@@ -166,6 +167,25 @@ const SAMSUNG_TRAILER = ((): Buffer => {
 /** Where `JPEG_PROGRESSIVE`'s second scan starts: the Huffman table after the first scan's coded data. */
 const SECOND_SCAN = JPEG_PROGRESSIVE.indexOf(Buffer.from([0xff, 0xc4]), JPEG_PROGRESSIVE.indexOf(Buffer.from([0xff, 0xda])));
 
+/** Whether `buf` holds the bytes of `expected`, for buffers of megabytes: `toEqual` compares them one by one, for seconds. */
+const sameBytes = (buf: Buffer | null, expected: Buffer): boolean => buf !== null && buf.equals(expected);
+
+/** `count` stuffed bytes, 0xFF 0x00 each, as a scan's coded data holds a 0xFF. */
+const stuffing = (count: number): Buffer => Buffer.alloc(count * 2).fill(Buffer.from([0xff, 0x00]));
+
+/** `jpeg` with `counts[i]` stuffed bytes at the start of its i-th scan's coded data. */
+function stuffScans(jpeg: Buffer, counts: number[]): Buffer {
+  const parts: Buffer[] = [];
+  let from = 0;
+  for (const count of counts) {
+    const sos = jpeg.indexOf(Buffer.from([0xff, 0xda]), from);
+    const coded = sos + 2 + jpeg.readUInt16BE(sos + 2);
+    parts.push(jpeg.subarray(from, coded), stuffing(count));
+    from = coded;
+  }
+  return Buffer.concat([...parts, jpeg.subarray(from)]);
+}
+
 /** A PNG chunk with a real CRC. */
 function pngChunk(type: string, data: Buffer | string): Buffer {
   const body = Buffer.concat([Buffer.from(type, 'latin1'), typeof data === 'string' ? Buffer.from(data, 'latin1') : data]);
@@ -185,6 +205,12 @@ function pngChunks(): Buffer[] {
     at = end;
   }
   return chunks;
+}
+
+/** PNG_1X1 with empty private chunks after its IHDR, `count` chunks in all. */
+function pngWithChunks(count: number): Buffer {
+  const [ihdr, idat, iend] = pngChunks();
+  return Buffer.concat([PNG_1X1.subarray(0, 8), ihdr, Buffer.alloc((count - 3) * 12).fill(pngChunk('juNk', '')), idat, iend]);
 }
 
 /** The fourccs of a WebP's chunks, walked the way a decoder would; throws when the sizes do not add up. */
@@ -351,6 +377,31 @@ describe('stripMetadata: JPEG', () => {
     const icc = Array.from({ length: 1000 }, () => segment(0xe2, 'ICC_PROFILE\0\x01\x01profil'));
     expect(stripMetadata(jpegWith(...icc), 'jpg')).toEqual(jpegWith(...icc));
   });
+
+  it('stops at no more 0xFF bytes in the coded data than any photo has, every scan together, and keeps the rest as it came', () => {
+    /** JPEG_1X1 with `count` stuffed bytes at the end of its coded data, and Samsung's trailer after its EOI. */
+    const stuffed = (count: number): Buffer =>
+      Buffer.concat([JPEG_1X1.subarray(0, -2), stuffing(count), JPEG_1X1.subarray(-2), SAMSUNG_TRAILER]);
+    const picture = (file: Buffer): Buffer => file.subarray(0, -SAMSUNG_TRAILER.length);
+    // 5 MB of them: each one was a stop of the walk, 25 ms a file, and the trailer went
+    const flood = stuffed(LIMITS.UPLOAD_MAX_BYTES / 2 - 1024);
+    expect(sameBytes(stripMetadata(flood, 'jpg'), flood)).toBe(true);
+    // the EOI is the last stop the walk may make, so the trailer still goes; one more and it stays
+    const last = stuffed(MAX_SCAN_STOPS - 1);
+    expect(sameBytes(stripMetadata(last, 'jpg'), picture(last))).toBe(true);
+    const past = stuffed(MAX_SCAN_STOPS);
+    expect(sameBytes(stripMetadata(past, 'jpg'), past)).toBe(true);
+    // fill bytes are stops too: 5 MB of them before the EOI were walked twice
+    const filled = Buffer.concat([JPEG_1X1.subarray(0, -2), Buffer.alloc(LIMITS.UPLOAD_MAX_BYTES, 0xff), JPEG_1X1.subarray(-2), SAMSUNG_TRAILER]);
+    expect(sameBytes(stripMetadata(filled, 'jpg'), filled)).toBe(true);
+
+    // half of them in one scan leaves a motion photo's video out, half in each of two keeps it
+    const half = MAX_SCAN_STOPS / 2;
+    const oneScan = stuffScans(JPEG_PROGRESSIVE, [half]);
+    expect(sameBytes(stripMetadata(Buffer.concat([oneScan, MOTION_VIDEO]), 'jpg'), oneScan)).toBe(true);
+    const twoScans = Buffer.concat([stuffScans(JPEG_PROGRESSIVE, [half, half]), MOTION_VIDEO]);
+    expect(sameBytes(stripMetadata(twoScans, 'jpg'), twoScans)).toBe(true);
+  });
 });
 
 describe('stripMetadata: PNG', () => {
@@ -383,6 +434,45 @@ describe('stripMetadata: PNG', () => {
     const exifAfter = pngChunk('eXIf', Buffer.concat([Buffer.from('4d4d002a00000008', 'hex'), Buffer.from(GPS_MARKER, 'latin1')]));
     expect(stripMetadata(Buffer.concat([PNG_1X1, exifAfter]), 'png')).toEqual(PNG_1X1);
     expect(stripMetadata(Buffer.concat([PNG_1X1, MOTION_VIDEO]), 'png')).toEqual(PNG_1X1);
+  });
+
+  it('keeps a picture written in hundreds of IDATs as it was, and drops the text between them', () => {
+    // libpng writes its picture in IDATs of 8 KB, about 640 for a 5 MB one
+    const [ihdr, , iend] = pngChunks();
+    const idats = Array.from({ length: 640 }, (_, i) => pngChunk('IDAT', Buffer.alloc(64, i)));
+    const picture = Buffer.concat([PNG_1X1.subarray(0, 8), ihdr, ...idats, iend]);
+    expect(stripMetadata(picture, 'png')).toEqual(picture);
+    const text = pngChunk('tEXt', `Comment\0${GPS_MARKER}`);
+    const withText = Buffer.concat([PNG_1X1.subarray(0, 8), ihdr, text, ...idats.slice(0, 320), text, ...idats.slice(320), iend, text]);
+    expect(stripMetadata(withText, 'png')).toEqual(picture);
+  });
+
+  it('refuses a PNG with more chunks than any picture has', () => {
+    // 5 MB of empty chunks, 437,000 steps of the walk
+    expect(stripMetadata(pngWithChunks(Math.floor(LIMITS.UPLOAD_MAX_BYTES / 12)), 'png')).toBeNull();
+    expect(stripMetadata(pngWithChunks(MAX_PNG_CHUNKS + 1), 'png')).toBeNull();
+    expect(stripMetadata(pngWithChunks(MAX_PNG_CHUNKS), 'png')).toEqual(pngWithChunks(MAX_PNG_CHUNKS));
+    // one cut short below the limit still goes as it came
+    const cut = pngWithChunks(MAX_PNG_CHUNKS).subarray(0, -20);
+    expect(stripMetadata(cut, 'png')).toEqual(cut);
+  });
+
+  it('turns such a PNG away at upload and stores nothing', async () => {
+    const harness = await makeApp();
+    try {
+      const ali = await registerUser(harness.app, 'ali');
+      const content = pngWithChunks(Math.floor((LIMITS.UPLOAD_MAX_BYTES - 1024) / 12));
+      const crafted = multipart({ filename: 'kanit.png', contentType: 'image/png', content });
+      const response = await authed(harness.app, ali.token)({ method: 'POST', url: '/uploads', ...crafted });
+      expect(response.statusCode).toBe(400);
+      expect((response.json() as { error: unknown }).error).toEqual({
+        code: 'invalid_file_type',
+        message: 'Bu fotoğraf bozuk görünüyor, başka bir tane seç.',
+      });
+      expect(fs.readdirSync(harness.config.uploadDir)).toEqual([]);
+    } finally {
+      await harness.close();
+    }
   });
 });
 
@@ -538,6 +628,26 @@ describe('scrubUploadDir', () => {
     expect(await scrubUploadDir(uploads)).toEqual({ checked: 1, cleaned: 1, failed: 0 });
     expect(read('eski.jpg')).toEqual(picture);
     expect(fs.readdirSync(uploads).sort()).toEqual(['.koydum-temizlendi', 'eski.jpg']);
+  });
+
+  it('leaves a crafted photo an older server stored as it was, without holding the start up', async () => {
+    // 5 MB of empty PNG chunks, and a JPEG whose ICC profile hides its first scan from the
+    // head the pass reads first, then 5 MB of stuffed bytes: 140 ms a pass, at every start
+    const flood = pngWithChunks(Math.floor(LIMITS.UPLOAD_MAX_BYTES / 12));
+    const icc = segment(0xe2, Buffer.concat([Buffer.from('ICC_PROFILE\0\x01\x01', 'latin1'), Buffer.alloc(65_519, 0x11)]));
+    const stuffed = Buffer.concat([jpegWith(icc).subarray(0, -2), stuffing(LIMITS.UPLOAD_MAX_BYTES / 2 - 40_000), JPEG_1X1.subarray(-2)]);
+    const uploads = folder({ 'kalabalik.png': flood, 'dolgulu.jpg': stuffed, '.koydum-temizlendi': Buffer.alloc(0) });
+
+    /** One pass, in ms. */
+    const pass = async (): Promise<number> => {
+      const started = process.hrtime.bigint();
+      expect(await scrubUploadDir(uploads)).toEqual({ checked: 2, cleaned: 0, failed: 0 });
+      return Number(process.hrtime.bigint() - started) / 1e6;
+    };
+    // the best of three, so a busy machine cannot decide it
+    expect(Math.min(await pass(), await pass(), await pass())).toBeLessThan(60);
+    expect(sameBytes(read('kalabalik.png'), flood)).toBe(true);
+    expect(sameBytes(read('dolgulu.jpg'), stuffed)).toBe(true);
   });
 
   it('leaves the photo as it was when the rewrite fails, and no temp file behind', async () => {

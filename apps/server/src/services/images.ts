@@ -64,6 +64,15 @@ const JPEG_DROPPED = new Set([0xe1, 0xed, 0xfe]);
 export const MAX_SEGMENTS = 1024;
 
 /**
+ * The most 0xFF bytes a JPEG's walk stops at in the coded data of its scans, all
+ * of them together. A phone's 5 MB photo has about 20,000 there (about one byte in
+ * 256 of coded data is a stuffed 0xFF), 120,000 with a restart after every block;
+ * 5 MB of stuffed bytes made 2.6 million stops, 25 ms a file. Past it the rest
+ * goes as it came, as every JPEG did before the walk looked for where a scan ends.
+ */
+export const MAX_SCAN_STOPS = 250_000;
+
+/**
  * Segments are copied one by one, the dropped ones left out: APP0, the ICC
  * profile in APP2, Adobe's APP14, every table and every scan stay, a scan's
  * coded data byte for byte, as it is the picture. Between the scans of a
@@ -89,6 +98,8 @@ function stripJpeg(buf: Buffer): Buffer | null {
   let segments = 0;
   let scanned = false;
   let exifSeen = false;
+  /** What the scans have left of `MAX_SCAN_STOPS`. */
+  const stops = { left: MAX_SCAN_STOPS };
   /** Where the walk cannot go on: no picture before the first scan, the rest as it came after it. */
   const rest = (): Buffer | null => (scanned ? Buffer.concat([...kept, buf.subarray(at)]) : null);
   while (at < buf.length) {
@@ -117,7 +128,7 @@ function stripJpeg(buf: Buffer): Buffer | null {
     const end = code + 1 + buf.readUInt16BE(code + 1);
     if (end < code + 3 || end > buf.length) return rest();
     if (marker === JPEG_SOS) {
-      const coded = scanEnd(buf, end);
+      const coded = scanEnd(buf, end, stops);
       kept.push(buf.subarray(at, coded));
       at = coded;
       continue;
@@ -179,13 +190,17 @@ function orientationApp1(orientation: number): Buffer {
  * Where the coded data of a scan starting at `from` ends: at the first marker
  * that is no part of it (its fill bytes included), or at the end of the file.
  * Inside the data a 0xFF is followed by 0x00 (a stuffed byte), by RST0-7 (a
- * restart) or by more 0xFF.
+ * restart) or by more 0xFF. Each 0xFF, a fill byte too, is a stop taken from
+ * `stops`; once they run out, the data is taken to go on to the end of the file.
  */
-function scanEnd(buf: Buffer, from: number): number {
+function scanEnd(buf: Buffer, from: number, stops: { left: number }): number {
   let at = buf.indexOf(0xff, from);
   while (at !== -1) {
-    let code = at + 1;
-    while (code < buf.length && buf[code] === 0xff) code += 1;
+    let code = at;
+    while (code < buf.length && buf[code] === 0xff) {
+      if (--stops.left < 0) return buf.length;
+      code += 1;
+    }
     if (code >= buf.length) return at;
     const next = buf[code];
     if (next !== 0x00 && (next < 0xd0 || next > 0xd7)) return at;
@@ -198,24 +213,41 @@ function scanEnd(buf: Buffer, from: number): number {
 const PNG_DROPPED = new Set(['eXIf', 'tEXt', 'zTXt', 'iTXt', 'tIME']);
 
 /**
+ * The most chunks a PNG may have; past it the file is refused. libpng writes the
+ * picture in IDATs of 8 KB, about 640 for a 5 MB one, other encoders in bigger
+ * ones. 5 MB of empty chunks, 437,000 steps of the walk, held the event loop
+ * 100 ms an upload, and the start's pass, which reads every PNG whole, as long
+ * again for each one stored.
+ */
+export const MAX_PNG_CHUNKS = 10_000;
+
+/**
  * Whole chunks are copied or left out, so every kept chunk keeps its own CRC,
  * and the file ends at IEND: what an app put after it is no part of the image.
  * A chunk whose length runs past the end goes out with the rest of the file as
  * it came: there is no chunk after it to drop, and the bytes stay the client's.
+ * Chunks kept side by side are copied as one piece.
  */
 function stripPng(buf: Buffer): Buffer | null {
   if (buf.length < 8 || !buf.subarray(0, 8).equals(PNG_SIGNATURE)) return null;
-  const kept: Buffer[] = [buf.subarray(0, 8)];
+  const kept: Buffer[] = [];
+  /** Where the piece being kept starts: the signature, or the end of the last chunk left out. */
+  let from = 0;
   let at = 8;
+  let chunks = 0;
   while (at + 8 <= buf.length) {
     const end = at + 12 + buf.readUInt32BE(at);
     if (end > buf.length) break;
+    if (++chunks > MAX_PNG_CHUNKS) return null;
     const type = buf.toString('latin1', at + 4, at + 8);
-    if (!PNG_DROPPED.has(type)) kept.push(buf.subarray(at, end));
+    if (PNG_DROPPED.has(type)) {
+      kept.push(buf.subarray(from, at));
+      from = end;
+    }
     at = end;
-    if (type === 'IEND') return Buffer.concat(kept);
+    if (type === 'IEND') return Buffer.concat([...kept, buf.subarray(from, at)]);
   }
-  kept.push(buf.subarray(at));
+  kept.push(buf.subarray(from));
   return Buffer.concat(kept);
 }
 
