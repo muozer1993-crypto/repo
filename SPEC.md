@@ -1279,7 +1279,11 @@ of the app (home's greeting, the inbox, the wizard, the recap) keeps `me.timezon
   width and only the main label wraps, between words. A past window day within STEPS_BACKFILL_DAYS
   with no positive entry (a rejected one is the phone's to restore, so it does not count) → secondary "Eksik günü yaz",
   opening the entry modal on the oldest; when one of them is before `recordingSince()` a faint line says the phone
-  started counting that day and a later, higher phone count still wins.
+  started counting that day and a later, higher phone count still wins. Today's row friends threw out (`rejected`) is
+  not shown as today's: a phone's row → "—" and "Telefonun bugün saydığını kankalar itirazla yaktı. Bugüne artık bir
+  şey yazılmaz." (no sync brings it back); a typed one → the phone's reading ("—" without one) and "Bugün yazdığını
+  kankalar itirazla yaktı. Senkronlayınca yerine telefonun saydığı yazılır." while the phone has steps for it, else
+  "… Bugüne artık sadece telefonun saydığı adım yazılır.".
 - focus_minutes: "Odak seansı başlat" → focus/[id]; today's total.
 - checkin_deadline: big "GELDİM" button visible only today, and only when today is a day I am scored on (`myDays`;
   else "Herkes aynı sayıda check-in yapsın diye bugün sende sayılmıyor, ilk check-in günün yarın." / "…, son check-in

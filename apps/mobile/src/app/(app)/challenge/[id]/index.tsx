@@ -1118,6 +1118,15 @@ function StepsAction({ id, detail, type, today, yesterday, dayKeys }: ActionProp
       alive = false;
     };
   }, [readable, serverSteps, today]);
+  /**
+   * Today's row friends threw out (an upheld itiraz) counts for nothing, and
+   * Sıralama has me at 0 for it. A phone's row stays out for good; a typed one
+   * gives way to the phone's count at the next sync (services/deviceSync), so
+   * that count is today's then, as on a day with no row yet.
+   */
+  const thrownOut = recorded?.status === 'rejected';
+  const phoneRowOut = thrownOut && PHONE_SOURCES.has(recorded.source);
+  const shownSteps = thrownOut ? (phoneRowOut ? null : deviceSteps) : (recorded?.value ?? deviceSteps ?? 0);
   const approximate = availability?.available === true && availability.approximate;
   const unavailable = availability !== null && !availability.available;
   const bothSyncAndTyped = !unavailable && approximate;
@@ -1166,14 +1175,22 @@ function StepsAction({ id, detail, type, today, yesterday, dayKeys }: ActionProp
     <View style={styles.actionBody}>
       <View style={styles.bigValueRow}>
         <Text variant="huge" numberOfLines={1} adjustsFontSizeToFit>
-          {formatNumber(recorded?.value ?? deviceSteps ?? 0)}
+          {shownSteps === null ? '—' : formatNumber(shownSteps)}
         </Text>
         <Text variant="small" muted style={styles.bigValueUnit}>
           {type.unitTr} · bugün
         </Text>
       </View>
 
-      {recorded && deviceSteps !== null && syncWouldMove(recorded, deviceSteps) ? (
+      {thrownOut ? (
+        <Text variant="tiny" faint>
+          {phoneRowOut
+            ? 'Telefonun bugün saydığını kankalar itirazla yaktı. Bugüne artık bir şey yazılmaz.'
+            : deviceSteps !== null && syncWouldMove(recorded, deviceSteps)
+              ? 'Bugün yazdığını kankalar itirazla yaktı. Senkronlayınca yerine telefonun saydığı yazılır.'
+              : 'Bugün yazdığını kankalar itirazla yaktı. Bugüne artık sadece telefonun saydığı adım yazılır.'}
+        </Text>
+      ) : recorded && deviceSteps !== null && syncWouldMove(recorded, deviceSteps) ? (
         <Text variant="tiny" faint>
           Telefon {formatNumber(deviceSteps)} diyor, sunucuda {formatNumber(recorded.value)} yazıyor. Senkronla.
         </Text>

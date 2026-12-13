@@ -1802,9 +1802,11 @@ describe('the phone\'s step count beside the server\'s', () => {
   /** what the phone counts today and what the server holds for it, moved by each test */
   const counts = { phone: 0, server: 0 };
   let source: Entry['source'] = 'pedometer';
+  let status: Entry['status'] = 'ok';
 
   beforeEach(() => {
     source = 'pedometer';
+    status = 'ok';
     const today = todayKey('Europe/Istanbul');
     steps().getStepAvailability.mockResolvedValue({ available: true, source: 'pedometer', approximate: false });
     steps().getTodaySteps.mockImplementation(async () => counts.phone);
@@ -1817,7 +1819,7 @@ describe('the phone\'s step count beside the server\'s', () => {
     api.challenge = jest.fn(async () => {
       const row: Entry = {
         id: 'e-1', challengeId: 'c-1', userId: 'me-1', dayKey: today, value: counts.server, source,
-        note: null, proofUrl: null, status: 'ok', createdAt: new Date().toISOString(),
+        note: null, proofUrl: null, status, createdAt: new Date().toISOString(),
       };
       return { ...challengeDetail(), myEntries: [row] };
     });
@@ -1950,6 +1952,66 @@ describe('the phone\'s step count beside the server\'s', () => {
     const typed = await open();
     expect(flat(typed)).toContain('SENİN SIRAN 8.000 adım');
     expect(flat(typed)).not.toContain('diyor');
+  });
+
+  // An upheld itiraz makes today's row `rejected`: it counts for nothing, and
+  // Sıralama has him at 0 for it. The card still read "30.000 adım · bugün".
+  it('does not show a phone count friends threw out as today\'s', async () => {
+    counts.phone = 8000;
+    counts.server = 30000;
+    source = 'health_connect';
+    status = 'rejected';
+    const tree = await open();
+
+    const text = flat(tree);
+    // a sync never brings a thrown-out phone row back (services/deviceSync)
+    expect(text).toContain('SENİN SIRAN — adım · bugün');
+    expect(text).toContain('Telefonun bugün saydığını kankalar itirazla yaktı. Bugüne artık bir şey yazılmaz.');
+    expect(text).not.toContain('30.000');
+    expect(text).not.toContain('diyor');
+  });
+
+  it('shows the phone\'s count in place of a typed one friends threw out, until the sync brings it', async () => {
+    counts.phone = 8000;
+    counts.server = 30000;
+    source = 'manual';
+    status = 'rejected';
+    // the server puts the phone's count in place of the typed one, whatever its size
+    api.syncSteps = jest.fn(async () => {
+      counts.server = counts.phone;
+      source = 'pedometer';
+      status = 'ok';
+      return { updated: 1 };
+    });
+    const tree = await open();
+
+    let text = flat(tree);
+    expect(text).toContain('SENİN SIRAN 8.000 adım · bugün');
+    expect(text).toContain('Bugün yazdığını kankalar itirazla yaktı. Senkronlayınca yerine telefonun saydığı yazılır.');
+    expect(text).not.toContain('30.000');
+    expect(text).not.toContain('diyor');
+
+    await act(async () => {
+      await findWith(tree, 'title', 'Senkronla', 'onPress').props.onPress();
+    });
+    await settle();
+    text = flat(tree);
+    expect(api.syncSteps).toHaveBeenCalled();
+    expect(text).toContain('SENİN SIRAN 8.000 adım · bugün');
+    expect(text).not.toContain('itirazla yaktı');
+  });
+
+  it('says only the phone can write the day again when this one cannot count', async () => {
+    steps().getStepAvailability.mockResolvedValue({ available: false, reason: 'denied' });
+    counts.server = 30000;
+    source = 'manual';
+    status = 'rejected';
+    const tree = await open();
+
+    const text = flat(tree);
+    expect(text).toContain('SENİN SIRAN — adım · bugün');
+    expect(text).toContain('Bugün yazdığını kankalar itirazla yaktı. Bugüne artık sadece telefonun saydığı adım yazılır.');
+    expect(text).not.toContain('30.000');
   });
 });
 
