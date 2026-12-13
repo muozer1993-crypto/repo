@@ -64,6 +64,8 @@ export interface PushSenderOptions {
  * How long a connection to Expo may go without a byte either way before it is
  * cut, which fails its send: a peer that vanished, or one that keeps the
  * connection up and never answers (a hung upstream, an antivirus inspecting TLS).
+ * Also how long it may take to get connected at all (the address lookup, the
+ * connect, the TLS handshake); cut before that, the send never reached Expo.
  */
 export const PUSH_IDLE_TIMEOUT_MS = 15_000;
 
@@ -73,16 +75,42 @@ export const PUSH_IDLE_TIMEOUT_MS = 15_000;
  */
 export const PUSH_SEND_TIMEOUT_MS = 30_000;
 
-/** The agent behind the Expo client: TCP keepalive, and a socket cut after `idleTimeoutMs` of silence. */
+/** The code of the agent's cut of a socket that never got connected; node-fetch passes it on. */
+const NOT_CONNECTED = 'PUSH_NOT_CONNECTED';
+
+/**
+ * The agent behind the Expo client: TCP keepalive, and a socket cut after
+ * `idleTimeoutMs` of silence. Not a byte of the request goes out before the
+ * socket is connected, its TLS handshake done (Node sends no early data), so a
+ * cut before that says so (`NOT_CONNECTED`) and its rows wait for the next pass:
+ * a lookup, a connect or a handshake that stalled while the line was down gave
+ * the laf up for good. That stretch has a timer of its own: Node holds a
+ * socket's idle timeout back once while a write is pending, and the request's
+ * waits on the handshake, so a stalled handshake met the send's deadline first,
+ * which gives rows up.
+ */
 function pushAgent(idleTimeoutMs: number): http.Agent {
   // EXPO_BASE_URL is Expo's own test setting, read by the SDK; an https agent refuses an http: address
-  const agent: http.Agent = /^http:/i.test(process.env.EXPO_BASE_URL ?? '') ? new http.Agent() : new https.Agent();
+  const plain = /^http:/i.test(process.env.EXPO_BASE_URL ?? '');
+  const agent: http.Agent = plain ? new http.Agent() : new https.Agent();
   const connect = agent.createConnection.bind(agent);
   agent.createConnection = (options, callback) => {
     const socket = connect(options, callback);
     if (socket instanceof net.Socket) {
+      let connected = false;
+      const cut = (): void => {
+        const error = new Error('push_timeout');
+        socket.destroy(connected ? error : Object.assign(error, { code: NOT_CONNECTED }));
+      };
+      const connecting = setTimeout(cut, idleTimeoutMs);
+      connecting.unref();
+      socket.once(plain ? 'connect' : 'secureConnect', () => {
+        connected = true;
+        clearTimeout(connecting);
+      });
+      socket.once('close', () => clearTimeout(connecting));
       socket.setKeepAlive(true, 1_000);
-      socket.setTimeout(idleTimeoutMs, () => socket.destroy(new Error('push_timeout')));
+      socket.setTimeout(idleTimeoutMs, cut);
     }
     return socket;
   };
@@ -91,9 +119,18 @@ function pushAgent(idleTimeoutMs: number): http.Agent {
 
 /**
  * node-fetch's system errors that come before a byte of the request went out:
- * no address for the host, nobody listening, no route out.
+ * no address for the host, nobody listening, no route out, a socket the agent
+ * cut before it got connected.
  */
-const NEVER_SENT_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN']);
+const NEVER_SENT_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ENETDOWN',
+  NOT_CONNECTED,
+]);
 
 /**
  * Whether Expo certainly never took the batch: one of the codes above, or Expo

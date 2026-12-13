@@ -617,20 +617,25 @@ yığının arkasında beklerdi.
 
 Gidemeyen push `push_error` ile kapanır ve bir daha gönderilmez; Expo'ya varıp varmadığı belli
 olmayan bir gönderimi yeniden denemek aynı lafı iki kez çaldırabilirdi. Tek istisna, Expo'ya hiç
-ulaşmadığı kesin olan gönderimdir: adres çözülemedi, bağlantı reddedildi, ağ yok ya da Expo 429 veya
-503 ile geri çevirdi. Onun satırları kuyruğa geri döner, sonraki turlar saat dolana kadar yeniden
-dener. Eskiden evdeki bağlantıdaki tek bir DNS takılması o lafın push'unu temelli düşürüyordu:
-token'ı kayıtlı telefon satırı kendisi göstermez, kanka sadece rozetin değiştiğini görürdü. Bu
-satırlar "gitmedi" sayılmaz, kesinti sürerken pencereye 30 saniyede bir satır düşmez.
+ulaşmadığı kesin olan gönderimdir: adres çözülemedi, bağlantı reddedildi, ağ yok, bağlantı 15
+saniyede kurulamadı (adres sorgusu, bağlantı ya da TLS el sıkışması takıldı; el sıkışması bitmeden
+isteğin tek baytı bile çıkmaz) ya da Expo 429 veya 503 ile geri çevirdi. Onun satırları kuyruğa geri
+döner, sonraki turlar saat dolana kadar yeniden dener. Eskiden evdeki bağlantıdaki tek bir DNS
+takılması o lafın push'unu temelli düşürüyordu: token'ı kayıtlı telefon satırı kendisi göstermez,
+kanka sadece rozetin değiştiğini görürdü. Bu satırlar "gitmedi" sayılmaz, kesinti sürerken pencereye
+30 saniyede bir satır düşmez.
 
 Push gönderimi turun içinde beklenmez: yedeğin ikinci kopyası gibi kendi başına çalışır, aynı anda
 hep bir tane. Eskiden tur gönderimin bitmesini bekliyordu; Expo'dan cevap hiç gelmeyince
 (bilgisayar uyurken kaybolan bir cevap, isteği alıp susan bir antivirüs) ne çelınc biterdi ne itiraz
 sonuçlanırdı, hatırlatma, yedek ve push da sunucu yeniden başlatılana kadar dururdu: node-fetch
 zaman aşımı koymuyor, Node 22 de TLS soketinde ajanın keepAlive ayarını düşürüyor. Artık her soket
-TCP keepalive alır ve 15 saniye tek bayt geçmezse kesilir; 30 saniyede cevap gelmeyen gönderimin
-satırları `timeout` ile geri verilir, gönderim orada biter (kalan parçalar bir sonrakine kalır) ve
-Expo istemcisi yenilenir: yarıda kalan istek SDK'nın altı istek yuvasından birini tutmaya devam ederdi.
+TCP keepalive alır ve 15 saniye tek bayt geçmezse kesilir. 15 saniyede bağlanamayan soketi ayrı bir
+sayaç keser: istek el sıkışmasını beklerken Node soketin bekleme süresini bir kez erteliyor; takılan
+el sıkışmasını eskiden gönderimin 30 saniyelik sınırı bitiriyor, laf da temelli düşüyordu. 30 saniyede
+cevap gelmeyen gönderimin satırları `timeout` ile geri verilir, gönderim orada biter (kalan parçalar
+bir sonrakine kalır) ve Expo istemcisi yenilenir: yarıda kalan istek SDK'nın altı istek yuvasından
+birini tutmaya devam ederdi.
 
 Expo'nun "tamam" bileti sadece bildirimi aldığını söyler; Google'ın ya da Apple'ın onu alıp
 almadığı çeyrek saat sonra hazır olan makbuzda (receipt) yazar. EAS'te Firebase anahtarı yoksa ya da

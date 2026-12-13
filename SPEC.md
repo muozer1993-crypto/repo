@@ -744,17 +744,20 @@ After every write: recompute standings (in memory via shared `rankParticipants`)
    pass); each chunk is claimed (`pushed_at`, one transaction) before Expo hears of it, and a failed send or ticket gives
    the row back with its `push_error` (`pushed_at` cleared again), never to be sent again. Only a send that certainly
    never reached Expo (node-fetch's system `ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, `ENETUNREACH`, `EHOSTUNREACH` or
-   `ENETDOWN`; Expo's 429 after the SDK's two retries, or its 503) gives its rows back still waiting (`pushed_at`
-   cleared, no `push_error`) and ends the flush: later passes try them again until the hour expires them (a phone with a
-   token shows no row of its own, 3.5). Such rows count as `deferred`, not `failed`, so an outage logs no line twice a
-   minute; a reset or timeout after the body went out, a 502 or 504 and an answer that makes no sense may have rung and
-   keep their `push_error`. Every send is bounded: the Expo client's agent gives
-   each socket TCP keepalive and cuts it after 15 s without a byte (`PUSH_IDLE_TIMEOUT_MS`: node-fetch sets no timeout,
-   and Node 22 drops the agent's keepAlive on TLS), and a send unanswered after 30 s (`PUSH_SEND_TIMEOUT_MS`) gives its
-   rows back with `push_error = 'timeout'`, ends the flush (later chunks wait for the next one) and gets a fresh client
-   (the abandoned request would keep one of the SDK's six slots). The flush runs on its own beside the passes, like the
-   backup copy (2.6), one at a time (a pass that finds one still out starts none), so steps 1–3, the backup and the
-   photo sweep never wait on the network. A claim that cannot be written (a full disk) ends the
+   `ENETDOWN`, and the agent's `PUSH_NOT_CONNECTED` below; Expo's 429 after the SDK's two retries, or its 503) gives its
+   rows back still waiting (`pushed_at` cleared, no `push_error`) and ends the flush: later passes try them again until
+   the hour expires them (a phone with a token shows no row of its own, 3.5). Such rows count as `deferred`, not
+   `failed`, so an outage logs no line twice a minute; a reset, a timeout once the socket is connected, a 502 or 504 and
+   an answer that makes no sense may have rung and keep their `push_error`. Every send is bounded: the Expo client's
+   agent gives each socket TCP keepalive and cuts it after 15 s without a byte (`PUSH_IDLE_TIMEOUT_MS`: node-fetch sets
+   no timeout, and Node 22 drops the agent's keepAlive on TLS), and 15 s after it was opened if it is not connected by
+   then (its TLS handshake done; on a timer of its own, since Node holds a socket's idle timeout back once while the
+   request waits on the handshake): that cut's error carries `PUSH_NOT_CONNECTED`, as not a byte of the request goes out
+   before the socket is connected (Node sends no TLS early data). A send unanswered after 30 s (`PUSH_SEND_TIMEOUT_MS`)
+   gives its rows back with `push_error = 'timeout'`, ends the flush (later chunks wait for the next one) and gets a
+   fresh client (the abandoned request would keep one of the SDK's six slots). The flush runs on its own beside the
+   passes, like the backup copy (2.6), one at a time (a pass that finds one still out starts none), so steps 1–3, the
+   backup and the photo sweep never wait on the network. A claim that cannot be written (a full disk) ends the
    pass with nothing sent: marked after the send, a failed mark left the row pending and every pass rang the same laf
    again, about 120 times in its hour. Uses `Expo.isExpoPushToken`. Each pass first marks the waiting rows older
    than the hour `push_error = 'expired'`, whoever they belong to. So a row older than an hour, a read row and a row

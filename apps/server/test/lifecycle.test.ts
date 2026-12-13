@@ -2,7 +2,11 @@
  * Lifecycle smoke tests for the services the route modules build on:
  * standings, activation, finalization, cancellation, reminders and the push queue.
  */
+import { randomBytes } from 'node:crypto';
+import dns from 'node:dns';
+import https from 'node:https';
 import net from 'node:net';
+import tls from 'node:tls';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { Expo, type ExpoPushTicket } from 'expo-server-sdk';
 import type { FastifyInstance } from 'fastify';
@@ -1351,40 +1355,148 @@ describe('push queue', () => {
     }
   });
 
-  it('cuts a connection that stays silent instead of waiting on it for good', async () => {
+  /** The SDK's own send through the client's own agent, to `url` instead of Expo, once; Expo takes the rest. */
+  const sendOnceTo = (url: string) => {
+    type Request = (url: string, options: unknown) => Promise<ExpoPushTicket[]>;
+    return vi
+      .spyOn(Expo.prototype, 'sendPushNotificationsAsync')
+      .mockImplementationOnce(function (this: Expo, messages) {
+        return (this as unknown as { requestAsync: Request }).requestAsync(url, {
+          httpMethod: 'post',
+          body: messages,
+          shouldCompress: () => false,
+        });
+      })
+      .mockImplementation(async (messages) => messages.map(() => ({ status: 'ok' as const, id: 'ticket' })));
+  };
+
+  /** Real time, unlike the faked timers: lets the sockets talk. */
+  const until = async (done: () => boolean): Promise<void> => {
+    while (!done()) await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  it("puts a send back whose TLS handshake nobody answers, before the send's deadline gives it up", async () => {
     harness = await makeApp();
     const { app, db, config } = harness;
     const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
     harness.advance(MINUTE);
     const laf = queue(harness, ali.me.id);
     // takes the connection and never says a word, not even the TLS handshake's
+    const heard: Buffer[] = [];
     const peers: net.Socket[] = [];
     const silent = net.createServer((socket) => {
       socket.on('error', () => {});
+      socket.on('data', (chunk: Buffer) => heard.push(chunk));
       peers.push(socket);
     });
     await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
     const { port } = silent.address() as net.AddressInfo;
-    // the SDK's own request through the client's own agent, to that peer instead of Expo
-    type Request = (url: string, options: unknown) => Promise<ExpoPushTicket[]>;
-    const send = vi.spyOn(Expo.prototype, 'sendPushNotificationsAsync').mockImplementation(function (this: Expo, messages) {
-      return (this as unknown as { requestAsync: Request }).requestAsync(`https://127.0.0.1:${port}/--/api/v2/push/send`, {
-        httpMethod: 'post',
-        body: messages,
-        shouldCompress: () => false,
-      });
-    });
+    const send = sendOnceTo(`https://127.0.0.1:${port}/--/api/v2/push/send`);
+    // the sender's own times, not a test's: Node holds a socket's idle timeout
+    // back once while the request waits on the handshake, which takes it to the
+    // send's deadline
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      const sender = createPushSender(config, { idleTimeoutMs: 100 });
-      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 1 });
-      expect(pushErrorOf(harness, laf)).toContain('push_timeout');
+      const sender = createPushSender(config);
+      const flushing = sender.flush(db, app.now());
+      await until(() => heard.length > 0);
+      await vi.advanceTimersByTimeAsync(PUSH_SEND_TIMEOUT_MS);
+      // nothing went out but the hello of the handshake: the row waits for the next pass
+      await expect(flushing).resolves.toEqual({ sent: 0, failed: 0, deferred: 1 });
+      expect(Buffer.concat(heard)[0]).toBe(0x16);
       expect(peers).toHaveLength(1);
+      expect(db.prepare('SELECT pushed_at, push_error FROM notifications WHERE id = ?').get(laf)).toEqual({
+        pushed_at: null,
+        push_error: null,
+      });
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 1, failed: 0 });
+      expect(send).toHaveBeenCalledTimes(2);
     } finally {
+      vi.useRealTimers();
       send.mockRestore();
       for (const peer of peers) peer.destroy();
       await new Promise((resolve) => silent.close(resolve));
     }
   });
+
+  it('puts a send back whose address lookup never answers', async () => {
+    harness = await makeApp();
+    const { app, db, config } = harness;
+    const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+    harness.advance(MINUTE);
+    const laf = queue(harness, ali.me.id);
+    // a resolver that never gives up: the socket never gets as far as connecting
+    const lookup = vi.spyOn(dns, 'lookup').mockImplementation((() => undefined) as unknown as typeof dns.lookup);
+    const send = sendOnceTo('https://koydum.invalid/--/api/v2/push/send');
+    try {
+      const sender = createPushSender(config, { idleTimeoutMs: 100 });
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0, deferred: 1 });
+      expect(lookup).toHaveBeenCalled();
+      expect(db.prepare('SELECT pushed_at, push_error FROM notifications WHERE id = ?').get(laf)).toEqual({
+        pushed_at: null,
+        push_error: null,
+      });
+      await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 1, failed: 0 });
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally {
+      lookup.mockRestore();
+      send.mockRestore();
+    }
+  });
+
+  it.each(['https', 'http'] as const)(
+    'never sends twice after a connection that took the request and then went silent (%s)',
+    async (scheme) => {
+      harness = await makeApp();
+      const { app, db, config } = harness;
+      const ali = await registerUser(app, 'ali', { pushToken: 'ExponentPushToken[ali]' });
+      harness.advance(MINUTE);
+      const laf = queue(harness, ali.me.id);
+      // reads the whole request and never answers it; over TLS with a key both
+      // ends share, so the handshake is done without a certificate
+      const key = randomBytes(32);
+      const psk = { ciphers: 'PSK-AES128-GCM-SHA256', maxVersion: 'TLSv1.2' as const };
+      let heard = '';
+      const peers: net.Socket[] = [];
+      const listen = (socket: net.Socket): void => {
+        socket.on('error', () => {});
+        socket.on('data', (chunk: Buffer) => {
+          heard += chunk.toString();
+        });
+        peers.push(socket);
+      };
+      const silent =
+        scheme === 'https' ? tls.createServer({ ...psk, pskCallback: () => key }, listen) : net.createServer(listen);
+      await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+      const { port } = silent.address() as net.AddressInfo;
+      const connect = https.Agent.prototype.createConnection;
+      const secure = vi
+        .spyOn(https.Agent.prototype, 'createConnection')
+        .mockImplementation(function (this: https.Agent, options, callback) {
+          const shared = { ...psk, pskCallback: () => ({ psk: key, identity: 'koydum' }), checkServerIdentity: () => undefined };
+          return connect.call(this, { ...options, ...shared }, callback);
+        });
+      // Expo's own setting for a server of its own: the client's agent is then a plain one
+      const baseUrl = process.env.EXPO_BASE_URL;
+      if (scheme === 'http') process.env.EXPO_BASE_URL = `http://127.0.0.1:${port}`;
+      const send = sendOnceTo(`${scheme}://127.0.0.1:${port}/--/api/v2/push/send`);
+      try {
+        const sender = createPushSender(config, { idleTimeoutMs: 100 });
+        await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 1 });
+        expect(heard).toContain('POST /--/api/v2/push/send');
+        expect(pushErrorOf(harness, laf)).toContain('push_timeout');
+        await expect(sender.flush(db, app.now())).resolves.toEqual({ sent: 0, failed: 0 });
+        expect(send).toHaveBeenCalledTimes(1);
+      } finally {
+        if (baseUrl === undefined) delete process.env.EXPO_BASE_URL;
+        else process.env.EXPO_BASE_URL = baseUrl;
+        send.mockRestore();
+        secure.mockRestore();
+        for (const peer of peers) peer.destroy();
+        await new Promise((resolve) => silent.close(resolve));
+      }
+    },
+  );
 
   /** What node-fetch rejects with when the request never left the machine. */
   const systemError = (code: string, reason: string) =>
