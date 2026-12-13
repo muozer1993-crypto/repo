@@ -1606,9 +1606,9 @@ gerekmez.
 
 Arkadaşı olmayanı fotoğraftan men etmek işe yaramazdı: yeni bir hesap iletilmiş bir davet
 bağlantısıyla hemen arkadaş olur. Fotoğrafın içine de bakılmaz: başı JPG, PNG ya da WEBP gibi
-başlıyorsa gerisi çözülmeden saklanır (`services/images.ts` yalnızca üst veriyi atar). Başlığın
-arkasındaki çöp `nosniff` ve `sandbox`'lı CSP ile sunulur, resimden başka bir şey olarak açılamaz;
-asıl tehlike diskin dolmasıydı.
+başlıyorsa gerisi çözülmeden saklanır (`services/images.ts` yalnızca üst veriyi ve resim bittikten
+sonra gelenleri atar). Başlığın arkasındaki çöp `nosniff` ve `sandbox`'lı CSP ile sunulur, resimden
+başka bir şey olarak açılamaz; asıl tehlike diskin dolmasıydı.
 
 Girişin kanıtı da yalnızca bu klasörden olabilir: `/uploads/<ad>` (`uploadPathOf`,
 `packages/shared/src/schemas.ts`). Eskiden şema her http(s) adresini alıyordu; çelınctaki her telefon
