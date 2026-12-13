@@ -474,7 +474,7 @@ APK tek başına yetmez: uygulama bir KOYDUM sunucusuna bağlanmak zorunda. Üç
 |---|---|
 | **Aynı evdesiniz / aynı Wi-Fi** | Hiçbir şey. Senin bilgisayarında `npm run server` açık olduğu sürece arkadaşın uygulamaya senin yerel IP'ni (`192.168.1.x:4000`) yazar ve oynarsınız. Bilgisayarı kapatınca oyun durur. |
 | **Farklı yerdesiniz** | `npm run server` yerine `npm run internet` çalıştır (yukarıdaki [bölüm](#arkadaşların-farklı-ağdaysa-npm-run-internet)). Uygulamadaki Paylaş internet adresini kendisi kullanır. Bilgisayarın açık kaldığı sürece çalışır. |
-| **Kalıcı olarak oynayacaksınız** | Sunucuyu bir yere kur. Depoda hazır `Dockerfile` ve `docker-compose.yml` var; en ucuz VPS'te (aylık birkaç dolar) ya da Fly.io / Railway gibi bir yerde çalışır. Aşağıdaki bölüme bak. |
+| **Kalıcı olarak oynayacaksınız** | Sunucuyu bir yere kur. Depoda hazır `Dockerfile` ve `docker-compose.yml` var; en ucuz VPS'te (aylık birkaç dolar) ya da Fly.io / Railway gibi bir yerde çalışır (oradaki bir eksik için `TRUST_PROXY`'ye bak). Aşağıdaki bölüme bak. |
 
 Kalıcı kurulumda sunucu **7/24 açık kalmalı**: çelınclar bitince sonucu hesaplayan ve "KOYDUM"
 bildirimini gönderen zamanlayıcı orada çalışıyor. Bilgisayar kapalıyken çelınc bitmez, biriken
@@ -661,18 +661,40 @@ Yoksa herkes sunucuya aynı adresten geliyor görünür ve tek bir yabancı herk
 ve fotoğraf yüklemesini birden kilitler. Vekil başka bir ağdaysa `TRUST_PROXY`'ye onun ağını yaz
 (`docker network inspect`). Port herkese açıkken `TRUST_PROXY` yazma: doğrudan bağlanan biri kendi
 adresini seçebilir.
+Vekil nginx ise [Sunucusuz bir VPS'te](#sunucusuz-bir-vpste)'deki `location` bloğunu kullan:
+nginx o başlıkları kendisi eklemez ve 1 MB'tan büyük fotoğrafı geri çevirir.
 
 ### Sunucusuz bir VPS'te
 
 ```bash
 git clone <bu-depo> && cd koydum
 npm ci
+HOST=127.0.0.1 \
 PUBLIC_URL=https://koydum.example.com \
 DATA_DIR=/var/lib/koydum \
 npm start -w apps/server
 ```
 
-Önüne nginx/Caddy koyup HTTPS ver. Tek dosyalık SQLite veritabanı `DATA_DIR` altında.
+`HOST=127.0.0.1` sunucuyu sadece aynı bilgisayardaki vekile açar: kimse HTTPS'i atlayıp 4000
+portuna doğrudan bağlanamaz. Önüne Caddy ya da nginx koyup HTTPS ver. Caddy'nin `reverse_proxy`'si
+gerekenleri kendisi yapar. nginx yapmaz, `location` bloğuna şunları da yaz:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:4000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 6m;
+}
+```
+
+`X-Forwarded-For` olmazsa herkes sunucuya 127.0.0.1'den geliyor görünür ve tek bir yabancı herkesin
+girişini, kaydını ve fotoğraf yüklemesini birden kilitler. `client_max_body_size` olmazsa nginx
+1 MB'tan büyük her kanıt fotoğrafını (telefonun çektiklerinin çoğu) sunucuya varmadan geri çevirir,
+uygulama da "Gönderdiğin dosya çok büyük, sunucu almadı." der. Sunucu 5 MB'a kadar fotoğraf alır.
+
+Tek dosyalık SQLite veritabanı `DATA_DIR` altında.
 
 **Yedek kendiliğinden alınır:** her gün bir tane, `DATA_DIR/backups` altına. Geri yüklemek ve
 yedeklerin bilgisayar bozulsa da kalması için [Yedekler](#yedekler)'e bak.
@@ -701,7 +723,7 @@ Docker'da bu dosya okunmaz (imaja hiç girmez): orada ayarları `docker-compose.
 | `ENABLE_DEV_ROUTES` | `0` | `1` yaparsan test uçları açılır (üretimde açma) |
 | `APP_DIR` | `<DATA_DIR>/app` | `npm run apk:yayinla`'nın APK'yı koyduğu yer |
 | `APP_DOWNLOAD_URL` / `APP_LATEST_VERSION` | boş | APK başka yerdeyse bağlantısı ve sürümü |
-| `TRUST_PROXY` | `loopback` | Hangi aradaki sunucunun `X-Forwarded-For` başlığına güvenileceği. Varsayılan sadece aynı bilgisayardaki tünel ya da vekil (cloudflared, nginx, Caddy); doğrudan bağlanan bir telefon kendi IP'sini seçemez. `0` hiç kimseye güvenmez; vekil başka makinedeyse adresini ya da ağını yaz (`10.0.0.0/8`). Docker'da konteynerin önündeki vekil, aynı bilgisayarda olsa da başka makine sayılır: `172.16.0.0/12`, ama sadece portu `127.0.0.1:4000:4000` yaptıysan ([Docker](#docker-en-kısa-yol)). |
+| `TRUST_PROXY` | `loopback` | Hangi aradaki sunucunun `X-Forwarded-For` başlığına güvenileceği. Varsayılan sadece aynı bilgisayardaki tünel ya da vekil (cloudflared, nginx, Caddy); doğrudan bağlanan bir telefon kendi IP'sini seçemez. `0` hiç kimseye güvenmez; vekil başka makinedeyse adresini ya da ağını yaz (`10.0.0.0/8`). Docker'da konteynerin önündeki vekil, aynı bilgisayarda olsa da başka makine sayılır: `172.16.0.0/12`, ama sadece portu `127.0.0.1:4000:4000` yaptıysan ([Docker](#docker-en-kısa-yol)). Fly.io ve Railway önlerindeki vekilin hangi adresten bağlandığını belgelemez, buraya güvenle yazılacak bir ağ yok: varsayılanla orada bütün kankalar sunucuya tek adresten geliyor görünür, giriş, kayıt ve fotoğraf sınırları hepinize birden işler. Kalıcı kurulum için önüne kendi vekilini koyduğun bir VPS'i ya da Docker'ı seç. |
 
 ---
 
