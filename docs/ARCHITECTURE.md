@@ -1283,8 +1283,9 @@ siler, kapalı uygulama ise açılınca ya da arka plan görevi çalışınca. i
 çalıştırmadığı için orada bu çoğu zaman uygulamanın bir sonraki açılışı demek; o zamana kadar iptal
 olan çelıncın uyarısı bir sabah daha çalabilir. Sadece kabul edilmiş çelınclara kurulur,
 cevaplanmamış bir davet çalmaz. "Geldim" sunucuya varınca o günün alarmı silinir; listeyi ondan
-hemen önce okumuş bir yenileme de, uygulama açık kaldıkça, o günü geri kurmaz. Sıraya alınan
-check-in'in alarmı kalır: check-in henüz sayılmadı
+hemen önce okumuş bir yenileme de, uygulama açık kaldıkça ve o hesap çıkış yapmadıkça o günü geri
+kurmaz (aynı telefonda aynı çelıncı oynayan iki hesap aynı alarmı kullanır: birinin check-in'i
+öbürünün uyarısını susturmasın). Sıraya alınan check-in'in alarmı kalır: check-in henüz sayılmadı
 (ekran eskiden yine de "Saatinde geldin" diyordu, şimdi "Check-in gitmedi, sırada" der). Alarm
 çalınca uygulama öne gelir ve kuyruk boşalır; bir şey gönderen her boşaltmadan sonra alarmlar bir
 kez daha kurulur, yerine varan check-in kendi alarmını da götürür. Alarmlar her ön plana dönüşte, arka plan görevinde (uygulama kapalıyken
