@@ -24,17 +24,25 @@ import { startScheduler } from './services/scheduler.js';
  */
 const SHUTDOWN_DEADLINE_MS = 12_000;
 
+/** A pass over the proof photos slower than this is a line in the window too: the start waits for it. */
+const SLOW_SCRUB_MS = 2_000;
+
 /**
  * Photos uploaded before the server stripped them still carry the phone's GPS
  * (services/images.ts). Before listen: once a photo is served with a year's cache,
  * the copy a phone or a proxy keeps is the one it got first. A failure is a line
- * in the window, never a reason not to start; the next start tries again.
+ * in the window, never a reason not to start; the next start tries again. A slow
+ * pass is one too, with how long it took (by `now`, in ms): until it ends every
+ * friend's phone finds no server, and nothing else would tell the owner why.
  */
-async function scrubOldPhotos(app: FastifyInstance, uploadDir: string): Promise<void> {
+export async function scrubOldPhotos(app: FastifyInstance, uploadDir: string, now = () => performance.now()): Promise<void> {
+  const started = now();
   try {
-    const { cleaned, failed } = await scrubUploadDir(path.resolve(uploadDir));
+    const { checked, cleaned, failed } = await scrubUploadDir(path.resolve(uploadDir));
     if (failed > 0) app.log.warn({ cleaned, failed }, 'proof photos scrubbed');
     else if (cleaned > 0) app.log.info({ cleaned }, 'proof photos scrubbed');
+    const ms = Math.round(now() - started);
+    if (ms > SLOW_SCRUB_MS) app.log.info({ checked, ms }, 'slow proof photo scrub');
   } catch (err) {
     app.log.warn({ err }, 'proof photo scrub failed');
   }

@@ -180,6 +180,13 @@ function scrubLine(entry: Entry): string | null {
   return null;
 }
 
+/** How long the start's pass over the proof photos kept the server from listening (main.ts), when it was over 2 s. */
+function slowScrubLine(entry: Entry): string {
+  const seconds = count(entry, 'ms') / 1000;
+  const took = seconds < 60 ? `${formatNumberTr(seconds, 1)} saniye` : duration(Math.round(seconds / 60));
+  return `kanıt fotoğraflarının çekim bilgisine bakmak açılışı ${took} geciktirdi (${formatNumberTr(count(entry, 'checked'))} fotoğraf)`;
+}
+
 /** The day's sweep of the photos no entry shows (scheduler); a few KB rounds to 0 MB, which is not worth saying. */
 function sweepLine(entry: Entry): string {
   const mb = count(entry, 'mb');
@@ -230,6 +237,7 @@ const MESSAGES: Record<string, (entry: Entry) => string | null> = {
     `yedek BACKUP_DIR'a kopyalanamadı, bir saat sonra yine denerim (${text(e.dir)})`,
   'proof photos scrubbed': scrubLine,
   'proof photo scrub failed': () => 'eski kanıt fotoğraflarının çekim bilgisi silinemedi, bir dahaki açılışta yine denerim',
+  'slow proof photo scrub': slowScrubLine,
   'proof photos swept': sweepLine,
   'proof photo sweep failed': () => 'kullanılmayan kanıt fotoğrafları silinemedi, yarın yine denerim',
   'deleted accounts cleared': (e) => `silinen hesaplardan kalan ${count(e, 'entries')} girişin notu ve kanıt fotoğrafı silindi`,

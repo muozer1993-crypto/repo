@@ -4,9 +4,14 @@
  * stack, a date line when the day turns, and anything it does not know printed as
  * it came — and only for a console; a pipe or LOG_FORMAT=json keeps the JSON.
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { ownerLogStream, wantsReadableLogs } from '../src/log.js';
+import { scrubOldPhotos } from '../src/main.js';
+import { JPEG_1X1 } from './helpers.js';
 
 /** 2026-10-04 18:03:12 UTC: 21:03:12 in Istanbul. */
 const AT = Date.UTC(2026, 9, 4, 18, 3, 12);
@@ -144,6 +149,46 @@ describe('ownerLogStream', () => {
       '21:03:12 ! 3 eski kanıt fotoğrafının çekim bilgisi silinemedi, bir dahaki açılışta yine denerim',
       '21:03:12 ! eski kanıt fotoğraflarının çekim bilgisi silinemedi, bir dahaki açılışta yine denerim: EACCES: permission denied',
     ]);
+  });
+
+  it('says how long looking at the proof photos held the start up', () => {
+    const { stream, lines } = capture();
+    stream.write(pino({ checked: 2860, ms: 4213, msg: 'slow proof photo scrub' }));
+    stream.write(pino({ checked: 41, ms: 312_000, msg: 'slow proof photo scrub' }));
+    expect(lines().slice(1)).toEqual([
+      '21:03:12 • kanıt fotoğraflarının çekim bilgisine bakmak açılışı 4,2 saniye geciktirdi (2.860 fotoğraf)',
+      '21:03:12 • kanıt fotoğraflarının çekim bilgisine bakmak açılışı 5 dakika geciktirdi (41 fotoğraf)',
+    ]);
+  });
+
+  it('writes that line when the pass before listen took more than 2 seconds, and nothing when it did not', async () => {
+    const { stream, lines } = capture();
+    const uploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'koydum-log-'));
+    fs.writeFileSync(path.join(uploadDir, 'kanit.jpg'), JPEG_1X1);
+    const built = await buildApp({
+      config: {
+        dataDir: ':memory:',
+        dbPath: ':memory:',
+        jwtSecret: 'test-secret-koydum',
+        logLevel: 'info',
+        publicUrl: 'http://test.local',
+        uploadDir,
+      },
+      logStream: stream,
+    });
+    /** A clock that reads `times`, one a call. */
+    const clock = (...times: number[]) => () => times.shift() ?? 0;
+    try {
+      await scrubOldPhotos(built.app, uploadDir, clock(1_000, 3_000));
+      expect(lines()).toEqual([]);
+      await scrubOldPhotos(built.app, uploadDir, clock(1_000, 5_213));
+      const logged = lines().filter((line) => !line.startsWith('──'));
+      expect(logged).toHaveLength(1);
+      expect(logged[0]).toMatch(/^\d\d:\d\d:\d\d • kanıt fotoğraflarının çekim bilgisine bakmak açılışı 4,2 saniye geciktirdi \(1 fotoğraf\)$/);
+    } finally {
+      await built.app.close();
+      fs.rmSync(uploadDir, { recursive: true, force: true });
+    }
   });
 
   it('says how many entries of deleted accounts lost their note and photo', () => {
