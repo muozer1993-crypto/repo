@@ -246,15 +246,25 @@ function storedAsSent(db: Database, input: EntryWriteInput, metricType: MetricTy
   const { challenge, user, body } = input;
   const existing = selectDayEntry(db, challenge.id, user.id, body.dayKey);
   if (!existing || existing.status === 'rejected') return undefined;
+  return sameAsStored(existing, body) ? existing : undefined;
+}
+
+/**
+ * Whether `row` already holds exactly what `body` sends: the same source,
+ * number, `clientTime`, photo and note. Then the body is a copy of the write
+ * that made the row (the offline queue's, after a lost answer), never a new
+ * tap: a tap stamps its own `clientTime`.
+ */
+export function sameAsStored(row: EntryRow, body: EntryWriteInput['body']): boolean {
   // a photo an older server stored with its address in front is the same photo as its path
-  const storedProof = existing.proof_url === null ? null : (uploadPathOf(existing.proof_url) ?? existing.proof_url);
-  const same =
-    existing.source === body.source &&
-    Number(existing.value) === body.value &&
-    existing.client_time === body.clientTime &&
+  const storedProof = row.proof_url === null ? null : (uploadPathOf(row.proof_url) ?? row.proof_url);
+  return (
+    row.source === body.source &&
+    Number(row.value) === body.value &&
+    row.client_time === body.clientTime &&
     storedProof === (body.proofUrl ?? null) &&
-    existing.note === (body.note ?? null);
-  return same ? existing : undefined;
+    row.note === (body.note ?? null)
+  );
 }
 
 /**

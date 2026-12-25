@@ -49,6 +49,7 @@ import {
   forgetDismissedDisputes,
   getEntryRow,
   recordDispute,
+  sameAsStored,
   validateAndUpsertEntry,
   withdrawDispute,
 } from '../services/entries.js';
@@ -176,10 +177,19 @@ export default async function entryRoutes(app: FastifyInstance): Promise<void> {
     // the day again with a photo. That is a photo answer like /proof. When the
     // number changed with it, the disputers may say "yalan" to the new one.
     // (Only while it is played: a replay is answered after the finish too. Nor
-    // for a copy answered as written, `replayed`: a `sessionId` sent again, or
-    // the queue's resend of a day in the hour after the end, would close an
+    // for a copy of a write that landed: a `sessionId` sent again or a day
+    // answered as written (`replayed`), or a day still open to writes that
+    // already holds exactly what is sent (`sameAsStored`), would close an
     // itiraz filed since with the photo the row already had.)
-    if (!created && !replayed && body.proofUrl && challenge.status === 'active' && before?.status === 'disputed' && before.id === entry.id) {
+    if (
+      !created &&
+      !replayed &&
+      body.proofUrl &&
+      challenge.status === 'active' &&
+      before?.status === 'disputed' &&
+      before.id === entry.id &&
+      !sameAsStored(before, body)
+    ) {
       const outcome = answerDisputeWithProof(db, { entry, byUserId: me.id, proofUrl: body.proofUrl, now });
       if (Number(before.value) !== Number(outcome.entry.value)) forgetDismissedDisputes(db, entry.id);
       tellDisputers(outcome.disputerIds, me.row, challenge, entry, now);

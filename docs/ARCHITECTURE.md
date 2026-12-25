@@ -487,8 +487,8 @@ süresi, elle yazılan adım) kimliğin işini gün görür: günün satırı g�
 gün yazılamayacak kadar eskidiğinde de reddedilmez, satır değişmeden döner. Yoksa son akşam basılıp
 cevabı kaybolan bir "Yaptım", sayıldığı halde kankaya "gönderilemedi" diye görünüyordu. Böyle
 cevaplanan bir tekrarın getirdiği fotoğraf günün zaten taşıdığıdır, açık bir itirazı kapatmaz. Gün
-hâlâ yazılabilirken ise aynı gönderim her yazış gibi geçer: sunucu onu eski uygulamanın günü
-fotoğrafla yeniden göndermesinden ayırmaz, açık itirazı da kapatır.
+hâlâ yazılabilirken aynı gönderim her yazış gibi geçer, ama o da açık bir itirazı kapatmaz: eski
+uygulamanın günü fotoğrafla yeniden göndermesi yeni bir dokunuştur, kendi `clientTime`'ını taşır.
 
 Odak günü kataloğun dediği gibi 360 dakikada kesilir (`maxPerDay`, itirazla düşen seanslar
 sayılmaz). Kalanı aşan seans reddedilmez, kalana kırpılarak yazılır: eski APK seansın tamamını
