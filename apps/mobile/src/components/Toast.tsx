@@ -26,6 +26,10 @@ export interface ToastOptions {
 
 interface ToastState extends ToastOptions {
   id: number;
+  /** VoiceOver or TalkBack is on (show): the toast then takes no touch (ToastView) */
+  screenReader?: boolean;
+  /** kept up at least a minute for the screen reader (show) */
+  held?: boolean;
 }
 
 const ToastContext = createContext<(options: ToastOptions) => void>(() => {});
@@ -83,8 +87,10 @@ const KIND_COLOR: Record<ToastKind, string> = {
  * How long a toast with an action stays up while VoiceOver or TalkBack is on.
  * Its words are read out as it comes up, but the tap has to reach it first,
  * and it is the last thing in the swipe order: gone after its 8 s, it took the
- * one way to the step permission's switch with it. Not for good, though: it
- * sits over the header's back and close circles.
+ * one way to the step permission's switch with it. Not for good, though:
+ * TalkBack has no escape scrub, so only its own tap would put it away. It
+ * waits below the header meanwhile (ToastView), clear of the back and close
+ * circles.
  */
 const SCREEN_READER_ACTION_MS = 60_000;
 
@@ -128,23 +134,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (timer.current) clearTimeout(timer.current);
       const duration = options.durationMs ?? 4200;
       timer.current = setTimeout(hide, duration);
-      // the phone reads its own banner out, and keeps the notification in its list
-      if (options.mirrorsBanner) return;
       // A screen reader does not notice a view that appears where its focus
-      // is not: "Yazıldı" or "Sıraya alındı" after "Kaydet" went unheard.
-      announce(options.body ? `${options.title}. ${options.body}` : options.title);
+      // is not: "Yazıldı" or "Sıraya alındı" after "Kaydet" went unheard. The
+      // phone reads its own banner out, and keeps the notification in its list.
+      if (!options.mirrorsBanner) announce(options.body ? `${options.title}. ${options.body}` : options.title);
       // react-native-web answers that a screen reader is always on
-      if (options.onPress && Platform.OS !== 'web') {
-        void AccessibilityInfo.isScreenReaderEnabled().then(
-          (on) => {
-            // a newer toast keeps its own time
-            if (!on || nextId.current !== id) return;
-            if (timer.current) clearTimeout(timer.current);
-            timer.current = setTimeout(hide, Math.max(duration, SCREEN_READER_ACTION_MS));
-          },
-          () => {}
-        );
-      }
+      if (Platform.OS === 'web') return;
+      void AccessibilityInfo.isScreenReaderEnabled().then(
+        (on) => {
+          // a newer toast keeps its own time
+          if (!on || nextId.current !== id) return;
+          const held = !!options.onPress && !options.mirrorsBanner;
+          setToast((current) => (current?.id === id ? { ...current, screenReader: true, held } : current));
+          if (!held) return;
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(hide, Math.max(duration, SCREEN_READER_ACTION_MS));
+        },
+        () => {}
+      );
     },
     [hide, opacity]
   );
@@ -193,16 +200,24 @@ export function ToastView() {
   const state = useContext(ToastStateContext);
   if (!state?.toast) return null;
   const { toast, opacity, hide, topInset } = state;
+  const activate = () => {
+    toast.onPress?.();
+    hide();
+  };
   return (
     <Animated.View
-      pointerEvents="box-none"
-      style={[styles.wrap, { top: topInset + Spacing.sm, opacity }]}>
+      // VoiceOver answers a double-tap by tapping the middle of what it has
+      // in focus, and the toast on top took that tap: "Geri" under it opened
+      // the phone's settings. With a screen reader on it takes no touch, and
+      // its own double-tap and escape scrub reach it without one (below).
+      pointerEvents={toast.screenReader ? 'none' : 'box-none'}
+      // held a minute, it waits below the header's band instead of on it
+      style={[styles.wrap, { top: topInset + (toast.held ? Layout.headerHeight : 0) + Spacing.sm, opacity }]}>
       <Pressable
         accessibilityRole="button"
-        onPress={() => {
-          toast.onPress?.();
-          hide();
-        }}
+        onPress={activate}
+        onAccessibilityTap={activate}
+        onAccessibilityEscape={hide}
         style={[styles.toast, { borderColor: KIND_COLOR[toast.kind ?? 'info'] }]}>
         <View style={[styles.stripe, { backgroundColor: KIND_COLOR[toast.kind ?? 'info'] }]} />
         <View style={styles.body}>
