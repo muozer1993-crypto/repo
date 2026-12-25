@@ -1904,6 +1904,35 @@ describe('POST /challenges/:id/entries/:entryId/proof', () => {
     expect(listByType(harness.db, ali.me.id, 'entry_rejected')).toHaveLength(0);
   });
 
+  it('keeps an itiraz open when the queue sends the disputed day again exactly as it was written', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await liveChallenge(harness, 'ekran_suresi_beyani');
+    const sent = { dayKey: today(harness), value: 95, source: 'manual' as const, proofUrl: '/uploads/ekran.jpg', clientTime: iso(harness) };
+    const first = await post(harness, ali, challengeId, sent);
+    const entryId = first.json<{ entry: Entry }>().entry.id;
+    harness.advance(5 * 60_000);
+    const disputeUrl = `/challenges/${challengeId}/entries/${entryId}/dispute`;
+    const disputed = await authed(harness.app, veli.token)({ method: 'POST', url: disputeUrl, payload: { reason: 'doksan beş dakika mı' } });
+    expect(disputed.statusCode).toBe(201);
+    harness.advance(5 * 60_000);
+    const proofNews = () =>
+      listByType(harness!.db, veli.me.id, 'dispute').filter((row) => (JSON.parse(row.data) as { kind?: string }).kind === 'proof');
+
+    // the answer to the first send was lost, so the queue sends the very same body again
+    const copy = await post(harness, ali, challengeId, sent);
+    expect(copy.statusCode).toBe(200);
+    expect(copy.json<{ entry: Entry }>().entry).toMatchObject({ id: entryId, status: 'disputed' });
+    const statuses = harness.db.prepare('SELECT status FROM disputes WHERE entry_id = ?').all(entryId) as { status: string }[];
+    expect(statuses.map((row) => row.status)).toEqual(['open']);
+    expect(proofNews()).toHaveLength(0);
+
+    // the same photo sent with a new tap is still the old app's answer
+    const tapped = await post(harness, ali, challengeId, { ...sent, clientTime: iso(harness) });
+    expect(tapped.json<{ entry: Entry }>().entry).toMatchObject({ id: entryId, status: 'ok' });
+    expect(proofNews()).toHaveLength(1);
+    expect(proofNews()[0]?.body).toContain('kanıt ekledi');
+  });
+
   it('lets the disputer say "yalan" to a new number sent with the photo', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, veli, challengeId } = await liveChallenge(harness, 'ekran_suresi_beyani');
