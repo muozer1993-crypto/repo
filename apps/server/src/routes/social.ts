@@ -131,7 +131,11 @@ function tauntModeFor(db: Database, challenge: ChallengeRow, me: ParticipantRow,
   const spoke = db
     .prepare('SELECT 1 FROM taunts WHERE challenge_id = ? AND from_user_id = ? AND to_user_id = ?')
     .get(challenge.id, challenge.winner_id, me.user_id);
-  if (!spoke) throw forbidden('not_winner', 'Önce o konuşsun, sonra cevap verirsin.');
+  if (!spoke) {
+    // a block between us is why the winner has not spoken, and never will: say so
+    assertNotBlocked(db, me.user_id, toUserId);
+    throw forbidden('not_winner', 'Önce o konuşsun, sonra cevap verirsin.');
+  }
   return 'reply';
 }
 

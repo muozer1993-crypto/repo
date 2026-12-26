@@ -2243,6 +2243,20 @@ describe('POST /challenges/:id/taunt', () => {
     expect(listByType(harness.db, ali.me.id, 'taunt')).toHaveLength(0);
   });
 
+  it('tells a loser who blocked the winner before the winner spoke that a block is in the way', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await finishedChallenge(harness);
+    await authed(harness.app, veli.token)({ method: 'POST', url: `/users/${ali.me.id}/block` });
+    const winner = await tauntAs(ali, challengeId, { toUserId: veli.me.id, templateId: 'l2_win_01' });
+    expect(winner.json().error.code).toBe('blocked');
+
+    // not "Önce o konuşsun": the winner never can
+    const answer = await tauntAs(veli, challengeId, { toUserId: ali.me.id, templateId: 'l2_reply_01' });
+    expect(answer.statusCode).toBe(403);
+    expect(answer.json().error.code).toBe('blocked');
+    expect(listByType(harness.db, ali.me.id, 'taunt')).toHaveLength(0);
+  });
+
   it('lets the co-leaders of a tie have a go at each other, and nobody behind them', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, veli, cem, challengeId } = await threeWay(harness, true);
