@@ -16,6 +16,7 @@ import {
   maskSparedSurnames,
   renderTaunt,
   TAUNT_PLACEHOLDER,
+  pickTaunt,
   resolveTauntForRecipient,
   tauntContextForMargin,
   tauntsFor,
@@ -288,8 +289,8 @@ export function sendTaunt(db: Database, input: SendTauntInput): SendTauntResult 
   // A reply or a tie only speaks from its own pool: "Ali koydu" in a tie, or the
   // winner's gloat sent back by the loser, would be a lie. The winner's picker
   // keeps its older freedom (an old client may pick a margin line for a revenge).
-  const requestedId =
-    mode === 'win' || (templateId !== undefined && getTaunt(templateId)?.context === context) ? templateId : undefined;
+  const asked = templateId !== undefined ? getTaunt(templateId) : undefined;
+  const requestedId = mode === 'win' || asked?.context === context ? templateId : undefined;
 
   let level: VulgarityLevel;
   let title: string;
@@ -313,7 +314,13 @@ export function sendTaunt(db: Database, input: SendTauntInput): SendTauntResult 
     title = rendered.title;
     body = rendered.body;
   } else {
-    template = resolveTauntForRecipient(requestedId, context, recipientMax, seed, type.metricType);
+    // The line swapped out keeps the level the sender picked it at, as far as
+    // the recipient allows: a "Nazik" sender's answer must not land as the
+    // harshest line the winner takes.
+    template =
+      asked && requestedId === undefined
+        ? pickTaunt(context, clampLevel(asked.level, recipientMax), seed, type.metricType)
+        : resolveTauntForRecipient(requestedId, context, recipientMax, seed, type.metricType);
     level = clampLevel(template.level, recipientMax);
     const rendered = renderTaunt(template, vars);
     title = rendered.title;

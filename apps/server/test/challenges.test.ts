@@ -2194,6 +2194,25 @@ describe('POST /challenges/:id/taunt', () => {
     );
   });
 
+  it('keeps the level a ready-made line was picked at when an answer or a tie swaps it for its own', async () => {
+    harness = await makeApp({ now: NOW });
+    const sent = (fromId: string) =>
+      harness!.db.prepare('SELECT level, template_id FROM taunts WHERE from_user_id = ?').get(fromId) as { level: number; template_id: string };
+
+    // the winner takes up to level 2; Veli's level 1 line becomes a level 1 answer, not a level 2 one
+    const { ali, veli, challengeId } = await finishedChallenge(harness);
+    await tauntAs(ali, challengeId, { toUserId: veli.me.id, templateId: 'l1_win_01' });
+    expect((await tauntAs(veli, challengeId, { toUserId: ali.me.id, templateId: 'l1_win_01' })).statusCode).toBe(201);
+    expect(sent(veli.me.id)).toMatchObject({ level: 1, template_id: expect.stringMatching(/^l1_reply_/) });
+
+    // and in a tie
+    await harness.close();
+    harness = await makeApp({ now: NOW });
+    const tie = await threeWay(harness, true);
+    expect((await tauntAs(tie.ali, tie.challengeId, { toUserId: tie.veli.me.id, templateId: 'l1_win_01' })).statusCode).toBe(201);
+    expect(sent(tie.ali.me.id)).toMatchObject({ level: 1, template_id: expect.stringMatching(/^l1_tie_/) });
+  });
+
   it('titles a typed answer as an answer, not as a win', async () => {
     harness = await makeApp({ now: NOW });
     const { ali, veli, challengeId } = await finishedChallenge(harness);
