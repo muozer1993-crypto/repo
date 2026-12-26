@@ -35,8 +35,9 @@ export interface FocusSession {
   /**
    * The account that started it. Another account signed in on this phone is
    * never shown it, nor posts it as its own minutes (the server keys a replay
-   * on the account too). One stored before this field existed goes with
-   * whoever is signed in, as a parked entry does.
+   * on the account too). One stored before this field existed is nobody's:
+   * the older app kept the slot through a logout, so it may be the previous
+   * account's.
    */
   ownerId?: string;
 }

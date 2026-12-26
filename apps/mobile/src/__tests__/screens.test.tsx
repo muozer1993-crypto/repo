@@ -3866,7 +3866,7 @@ describe('a çelınc joined in another zone than the account has now', () => {
     const { createSession, saveSession, tick } = require('@/services/focus') as typeof import('@/services/focus');
     // 45 minutes that ran out just now, waiting to be posted
     const startedAt = NOW - 45 * 60_000;
-    await saveSession(tick(createSession('c-1', 45, 'session-1', startedAt), NOW));
+    await saveSession(tick(createSession('c-1', 45, 'session-1', startedAt, ME.id), NOW));
     searchParams.id = 'c-1';
     api.challenge = jest.fn(async () => pinned({ typeKey: 'odak_seansi', metricType: 'focus_minutes', unit: 'dk' }));
     api.addEntry = jest.fn(async () => ({ entry: null, standings: [] }));
@@ -8369,6 +8369,26 @@ describe('a focus session another account left on the phone', () => {
     expect(rendered(tree)).not.toContain('Seans yandı');
     expect(tree.root.findAll((node) => node.props.title === '12dk kaydet')).toHaveLength(0);
     expect(rendered(tree)).toContain('Odak Seansı');
+  });
+
+  // the older app stored no owner and kept the slot through a logout
+  it("does not post an older app's finished one, which names no account", async () => {
+    const now = Date.now();
+    await saveSession(tick(createSession('c-1', 45, 'session-old', now - 46 * 60_000), now - 60_000));
+    const tree = await openFocus();
+
+    expect(api.addEntry).not.toHaveBeenCalled();
+    expect(rendered(tree)).toContain('Odak Seansı');
+    expect(rendered(tree)).not.toContain('skoruna eklendi');
+  });
+
+  it("offers no \"kaydet\" for an older app's burnt one", async () => {
+    const now = Date.now();
+    await saveSession(abandon(createSession('c-1', 45, 'session-old', now - 13 * 60_000), now - 60_000));
+    const tree = await openFocus();
+
+    expect(rendered(tree)).not.toContain('Seans yandı');
+    expect(tree.root.findAll((node) => node.props.title === '12dk kaydet')).toHaveLength(0);
   });
 
   it("brings back this account's own, and starts the next one under it", async () => {

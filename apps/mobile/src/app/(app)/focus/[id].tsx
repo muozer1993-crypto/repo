@@ -101,10 +101,12 @@ export default function FocusScreen() {
       // A session another account left here (the phone changed hands, both
       // play this çelınc) is not this one's: restored, a finished one went up
       // again as this account's minutes and a burnt one offered to save them.
-      // The account is read here, not as a dependency: running this again
-      // mid-session would turn the live session into a burnt one.
+      // One that names no account is an older app's: nothing tells whether the
+      // account signed in now started it or the one that signed out before it,
+      // so it is nobody's. The account is read here, not as a dependency:
+      // running this again mid-session would turn the live session into a burnt one.
       const owner = useAuth.getState().me?.id;
-      if (stored && stored.challengeId === id && (!stored.ownerId || stored.ownerId === owner)) {
+      if (stored && stored.challengeId === id && stored.ownerId !== undefined && stored.ownerId === owner) {
         setSession(stored);
       }
       setRestored(true);
