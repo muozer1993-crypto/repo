@@ -9,9 +9,10 @@
  *
  * Every pattern is written against NORMALIZED text (see `normalizeForBanned`):
  *   1. invisible characters removed (zero-width, soft hyphen, every variation selector, tag
- *      characters...), styled, full-width and circled letters and digits folded to ASCII
- *      ("𝐢𝐛𝐧𝐞", "ｉｂｎｅ", "ⓘⓑⓝⓔ"), and Cyrillic/Greek lookalike letters folded to Latin
- *      ("аnаn" with Cyrillic а),
+ *      characters, the deprecated format controls...), styled, full-width, circled and
+ *      negative circled or squared letters and digits folded to ASCII ("𝐢𝐛𝐧𝐞", "ｉｂｎｅ",
+ *      "ⓘⓑⓝⓔ", "🅸🅱🅽🅴"), and Cyrillic/Greek lookalike letters folded to Latin ("аnаn" with
+ *      Cyrillic а, "ӧldür" with Cyrillic ӧ),
  *   2. lowercased with Turkish rules (I→ı, İ→i) and light leet-speak folded,
  *   3. two ambiguous Turkish stems marked (see below),
  *   4. Turkish letters folded to ASCII (ı→i, ş→s, ğ→g, ü→u, ö→o, ç→c), diacritics stripped,
@@ -51,6 +52,7 @@ const LEET_FOLD: Record<string, string> = {
 const CONFUSABLE_FOLD: Record<string, string> = {
   а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', і: 'i', ѕ: 's', ј: 'j', к: 'k', м: 'm', т: 't', н: 'h', в: 'b',
   А: 'a', Е: 'e', О: 'o', Р: 'p', С: 'c', У: 'y', Х: 'x', І: 'i', Ѕ: 's', Ј: 'j', К: 'k', М: 'm', Т: 't', Н: 'h', В: 'b',
+  ӧ: 'ö', Ӧ: 'ö', ӱ: 'ü', Ӱ: 'ü', // exactly the Turkish ö and ü
   α: 'a', ο: 'o', ε: 'e', ι: 'i', κ: 'k', ν: 'v', τ: 't', υ: 'u', ρ: 'p', χ: 'x',
   Α: 'a', Ο: 'o', Ε: 'e', Ι: 'i', Κ: 'k', Ν: 'n', Τ: 't', Υ: 'y', Ρ: 'p', Χ: 'x',
 };
@@ -67,6 +69,14 @@ const EMOJI_GLUE_REGEX = new RegExp('[\\u200D\\uFE00-\\uFE0F]', 'g');
  */
 const ASTRAL_FORMAT_REGEX = /[\uDB40-\uDB43][\uDC00-\uDFFF]|\uD834[\uDD73-\uDD7A]|\uD82F[\uDCA0-\uDCA3]/g;
 
+/**
+ * Invisible BMP format characters `INVISIBLE_CHARS_REGEX` leaves in the text: the
+ * deprecated format controls (U+206A-206F), U+2065, the Mongolian variation selectors,
+ * the Khmer inherent vowels and U+FFF0-FFF8. A pair of them between two letters is more
+ * than the one symbol squeezed out below. Dropped only here, for matching.
+ */
+const BMP_FORMAT_REGEX = /[\u17B4\u17B5\u180B-\u180D\u180F\u2065\u206A-\u206F\uFFF0-\uFFF8]/g;
+
 /** One non-ASCII character; an astral one as its surrogate pair. */
 const NON_ASCII_CHAR_REGEX = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\x00-\x7F]/g;
 
@@ -75,6 +85,10 @@ const NON_ASCII_CHAR_REGEX = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\x00-\x7F]/g;
  * twin. Only one-character results, so "…" stays one symbol ("ana…nı" is still squeezed).
  */
 function foldCompatChar(ch: string): string {
+  // negative circled (🅐, U+1F150) and negative squared (🅰, U+1F170) letters: NFKC keeps them
+  const code = ch.codePointAt(0) ?? 0;
+  if (code >= 0x1f150 && code <= 0x1f169) return String.fromCharCode(0x41 + code - 0x1f150);
+  if (code >= 0x1f170 && code <= 0x1f189) return String.fromCharCode(0x41 + code - 0x1f170);
   const folded = ch.normalize('NFKC');
   return /^[A-Za-z0-9@$]$/.test(folded) ? folded : ch;
 }
@@ -91,6 +105,7 @@ export function normalizeForBanned(text: string): string {
   if (typeof text !== 'string' || text.length === 0) return '';
   return text
     .replace(INVISIBLE_CHARS_REGEX, '')
+    .replace(BMP_FORMAT_REGEX, '')
     .replace(EMOJI_GLUE_REGEX, '')
     .replace(ASTRAL_FORMAT_REGEX, '')
     .replace(NON_ASCII_CHAR_REGEX, foldCompatChar)
@@ -116,24 +131,41 @@ export function normalizeForBanned(text: string): string {
 const FAMILY_SUFFIX = '(?:i|in|ini|inin|a|e|la|le|dan|den|da|de|im|iz|izi|izin|iza|ize|lar|lari|larin|larini|lara)?';
 
 // Verb stems used to "complete" ambiguous family words (karın, ailen, soyun ...).
-// Not "şikayet" (complaint): "babanı şikayet ettim"; not "becerikli" / "beceriksiz" (skilled / clumsy).
-const SEX_VERB = '(?:sik(?!ayet)|sok(?:ay|ar)|becer(?!ikli|iksiz))';
+// Not "şikayet" (complaint): "babanı şikayet ettim"; not "şike" (match fixing), "sıkkın" (fed up),
+// "sıkboğaz" or an ASCII "sikinti" (sıkıntı); not "becerikli" / "beceriksiz" (skilled / clumsy).
+const SEX_VERB = '(?:sik(?!ayet|e(?:yi)?\\b|eye\\b|ede\\b|eden\\b|eci|eli\\b|kin|bogaz|inti)|sok(?:ay|ar)|becer(?!ikli|iksiz))';
+// The verb as people censor it, "s*keyim", "s.keyim" ("skeyim" once normalized): read only after a relative.
+const CENSORED_SIK = 's\\W{0,3}k(?:eyim|eyin|erim|ecem|ecegim|icem|icam|tim)\\b';
+// A short word people put between the relative and the verb: "babanı da sikeyim", "babanın bile amına".
+const PARTICLE = '(?:(?:da|de|ta|te|bile|dahi|ki|mi|mu|bi|bir)\\W+)?';
 
 // Relatives that are innocent alone ("babana selam söyle", "işin anasını ağlattık") and an
 // insult right before a sex verb; third-person forms count, a laf names the loser.
 const RELATIVE_OBJECT =
   '(?:karin|karini|karina|karisini|ailen|aileni|aileniz|ailenizi|ailesini|sulalesini|soyun|soyunu|sopunu|ecdadin|ecdadini|olun|olunu|olulerin|olulerini|olmusun|olmusunu' +
   '|dedeni|dedesini|nineni|ninesini|kizini|kizin|oglunu|oglun|babani|babasini|ablani|ablasini|kardesini|teyzeni|teyzesini|halani|halasini' +
-  '|yengeni|yengesini|anneanneni|anneannesini|babaanneni|babaannesini|ebeni|ebesini|anasini|annesini|bacisini)';
+  '|yengeni|yengesini|anneanneni|anneannesini|babaanneni|babaannesini|ebeni|ebesini|anasini|annesini|bacisini' +
+  '|amcani|amcasini|dayini|dayisini|kocani|kocasini|abini|abisini|enisteni|enistesini)';
+// The relatives with "your" as a stem the plural "-ınız" goes on: "babanızı", "oğlunuzun", "kızınıza".
+const RELATIVE_STEM =
+  '(?:baban|ablan|kizin|oglun|kardesin|teyzen|halan|yengen|deden|ninen|anneannen|babaannen|eben|amcan|dayin|kocan|abin|enisten|karin)';
+// The same relatives in the dative, before "sokayım": "sokmak" takes it ("babana sokayım", "kızına sokarım").
+const RELATIVE_DATIVE =
+  '(?:babana|babasina|ablana|ablasina|kizina|ogluna|kardesine|teyzene|teyzesine|halana|halasina|yengene|yengesine|dedene|dedesine' +
+  '|ninene|ninesine|anneannene|anneannesine|babaannene|babaannesine|ebene|ebesine|amcana|amcasina|dayina|dayisina|kocana|kocasina' +
+  '|abine|abisine|enistene|enistesine|karina|karisina|ailene|ailesine|ailenize|sulalesine|anasina|annesine|bacisina|' +
+  `${RELATIVE_STEM}(?:iz|uz)(?:a|e))`;
 // The same relatives in the genitive, before "am": "karının amına koyayım", "babanın amı".
 const RELATIVE_OWNER =
   '(?:karinin|karisinin|ailenin|kizinin|dedenin|ninenin|babanin|babasinin|ablanin|ablasinin|kardesinin|teyzenin|teyzesinin|halanin|halasinin' +
-  '|yengenin|yengesinin|anneannenin|babaannenin|ebenin|ebesinin|anasinin|annesinin|bacisinin)';
+  '|yengenin|yengesinin|anneannenin|babaannenin|ebenin|ebesinin|anasinin|annesinin|bacisinin' +
+  `|amcanin|amcasinin|dayinin|dayisinin|kocanin|kocasinin|abinin|abisinin|enistenin|enistesinin|${RELATIVE_STEM}(?:iz|uz)(?:in|un))`;
 // Every family word above, for a sex verb written onto it as one word; the pattern adds the case ending.
 const GLUED_FAMILY =
   '(?:anan|annen|ananiz|anneniz|bacin|baciniz|kizkardesin|avra[dt]|sulalen|karin|ailen|aileniz|soyun|sopun|ecdadin|olun|olmusun|olulerin|kizin|oglun' +
   '|dedeni|nineni|baban|ablan|kardesin|teyzen|halan|yengen|anneannen|babaannen|eben|anacigin|annecigin|anasin|annesin|bacisin|karisin|babasin' +
-  '|ablasin|teyzesin|halasin|yengesin|anneannesin|babaannesin|ebesin|dedesin|ninesin|ailesin|sulalesin)';
+  '|ablasin|teyzesin|halasin|yengesin|anneannesin|babaannesin|ebesin|dedesin|ninesin|ailesin|sulalesin' +
+  '|amcan|dayin|kocan|abin|enisten|amcasin|dayisin|kocasin|abisin|enistesin)';
 
 const ETHNIC_GROUP = '(?:kurt|kurd|ermeni|rum|yahudi|arap|arab|yunan|suriyeli|afgan|cingene|roman|alevi|sunni|zenci|laz|cerkez)';
 
@@ -160,8 +192,9 @@ export const BANNED_PATTERNS: RegExp[] = [
   /\bavra[dt](?:ini|ina|inin|in|i|imi)?\b/,
   /\bana\W+avra[dt]\w*/,
   new RegExp(`\\b(?:sulalen|sulaleniz)${FAMILY_SUFFIX}\\b`),
-  new RegExp(`\\b${RELATIVE_OBJECT}\\W+${SEX_VERB}\\w*`),
-  new RegExp(`\\b${RELATIVE_OWNER}\\W+am(?:i|ina|ini|inda)\\b`),
+  new RegExp(`\\b(?:${RELATIVE_OBJECT}|${RELATIVE_STEM}(?:iz|uz)(?:i|u))\\W+${PARTICLE}(?:${SEX_VERB}\\w*|${CENSORED_SIK})`),
+  new RegExp(`\\b${RELATIVE_DATIVE}\\W+${PARTICLE}sok(?:ay|ar)\\w*`),
+  new RegExp(`\\b${RELATIVE_OWNER}\\W+${PARTICLE}am(?:i|ina|ini|inda)\\b`),
   // The same written as one word ("ananısikeyim", "babanısikeyim"); a username has no spaces at all.
   new RegExp(`\\b${GLUED_FAMILY}(?:i|a|e|ini|ina|izi|iza|ize|u)?${SEX_VERB}\\w*`),
   /\boros[bp]u\W*(?:cocu|evlad|dol)\w*/,

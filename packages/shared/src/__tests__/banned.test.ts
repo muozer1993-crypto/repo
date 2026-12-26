@@ -45,6 +45,15 @@ describe('normalizeForBanned', () => {
     // a fold that is not one letter or digit is left alone: "…" is still one symbol
     expect(normalizeForBanned('ana…nı ﬁnal ½')).toBe('anani ﬁnal ½');
   });
+
+  it('folds negative circled and squared letters and Cyrillic ӧ / ӱ, and drops the BMP format characters', () => {
+    expect(normalizeForBanned('🅐🅝🅐🅝🅘 🅸🅱🅽🅴 🅰️')).toBe('anani ibne a');
+    expect(normalizeForBanned('seni ӧldürürüm ӦLDÜR gӱzel')).toBe('seni oldururum oldur guzel');
+    // two of them between two letters are more than the one symbol squeezed out
+    for (const pair of ['\u206A\u206B', '\u206E\u206F', '\u2065\u2065', '\u180B\u180C', '\u180D\u180F', '\u17B4\u17B5', '\uFFF0\uFFF8']) {
+      expect(normalizeForBanned(`i${pair}bne`), JSON.stringify(pair)).toBe('ibne');
+    }
+  });
 });
 
 describe('containsBanned', () => {
@@ -145,6 +154,34 @@ describe('containsBanned', () => {
       'aileni şikayet edeceğim', 'ablanı şikâyet ederim', 'şık', 'çok şık', 'kızın şık olmuş', 'ablan şık olmuş',
       'oğlun şık giyinmiş', 'kızını şık giydirmişsin', 'babanın şık arabası', 'kaşık', 'Aşık Veysel', 'Canan Işık',
       'Ablanı beceriksiz sanırdım', 'Kardeşini becerikli bulurum', 'babasını beceriksiz buldu', 'KIZINI BECERİKLİ YETİŞTİRMİŞSİN',
+    ]) {
+      expect(containsBanned(text), text).toBe(false);
+    }
+  });
+
+  it('reads the curse in the dative, with a particle in between, censored, plural and on every close relative', () => {
+    for (const text of [
+      // "sokmak" takes the dative
+      'Babana sokayım', 'ablana sokayım', 'Kızına sokayım', 'oğluna sokarım', 'kardeşine sokayım', 'teyzene sokayım', 'ailene sokayım',
+      "Veli'nin kızına sokayım", 'babasına sokayım', 'amcana sokayım', 'babanıza sokayım', 'babanasokayim', 'amcanasokayim',
+      // a short word between the relative and the verb
+      'babanı da sikeyim', 'ananı bile sikerim', 'kızını bile sikerim', 'babanı bi sikerim', 'babana da sokayım', 'babanın da amına koyayım',
+      // the verb censored
+      'babanı s*keyim', 'babanı s.keyim', 'babanı s!keyim', 'babanı s1keyim', 'ablanı s**kerim', 'kardeşini sktim',
+      // the plural "your" and the relatives the list missed
+      'babanızı sikeyim', 'oğlunuzu sikeyim', 'babanızın amına koyayım', 'amcanı sikeyim', 'dayını sikeyim', 'kocanı sikeyim', 'abini sikeyim',
+      'enişteni sikeyim', 'amcasını sikeyim', 'abinin amına koyayım', 'dayınısikeyim',
+    ]) {
+      expect(containsBanned(text), text).toBe(true);
+    }
+  });
+
+  it('lets the same relatives through with şike, sıkkın, sıkboğaz, sokak or a particle in everyday talk', () => {
+    for (const text of [
+      'Babanı şike yaparken gördüm', 'babanı şikeye bulaştırma', 'Babanı sıkkın gördüm', 'Kardeşini sıkboğaz etme', 'babani sikinti basmis',
+      'babana laf sokayım', 'Babana sokakta rastladım', 'kızına sokak köpeği aldım', 'oğluna sokulmuş', 'babanı da gördüm', 'kızını bile tanırım',
+      'babanın da amacı belli', 'amcanı şikayet ettim', 'dayını sıkıştırma', 'kocanı da gördüm', 'abinin amacı ne', 'eniştene selam söyle',
+      'babanızı selamlayın', 'babanıza selam söyleyin', 'abinizin amiri', 'Ablanı s keçlerde gördüm', 'babanı skeçte gördüm',
     ]) {
       expect(containsBanned(text), text).toBe(false);
     }
