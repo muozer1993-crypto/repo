@@ -880,7 +880,10 @@ name `KOYDUM`, slug `koydum`, scheme `koydum`, `ios.bundleIdentifier` `com.koydu
 `userInterfaceStyle: 'dark'`, icons/splash generated in `assets/brand/` (dark background `#0B0B0F`, accent `#FF3D71`,
 secondary `#FFD400`). Plugins: expo-router (`sitemap: false`: its own `/_sitemap` page, a developer's list of the routes in
 English and outside the root layout, is not built, and that address lands on `+not-found.tsx` like any other that matches
-nothing; `__tests__/appConfig.test.ts` guards it), expo-splash-screen, expo-notifications (icon, color, defaultChannel `koydum`),
+nothing; `__tests__/appConfig.test.ts` guards it. On the web the app config is written into the bundle when Metro transforms
+expo-constants, and Metro's cache does not know app.json changed: an export from a cache older than the change keeps the old
+setting, so after a change to app.json the web export takes `--clear`, as e2e/smoke.mjs always passes),
+expo-splash-screen, expo-notifications (icon, color, defaultChannel `koydum`),
 expo-secure-store, expo-image-picker (camera + photos Turkish permission strings), expo-sensors (`motionPermission` Turkish),
 expo-task-manager, expo-background-task, expo-localization, expo-web-browser, react-native-health-connect,
 `./modules/koydum-screen-time/app.plugin.js` (3.2), expo-build-properties (android minSdkVersion 26, compile/target 36,
