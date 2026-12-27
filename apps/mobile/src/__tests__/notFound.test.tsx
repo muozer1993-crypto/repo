@@ -7,22 +7,27 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import NotFoundScreen from '@/app/+not-found';
 
-const mockReplace = jest.fn();
+const mockRouter = { replace: jest.fn(), back: jest.fn(), dismissAll: jest.fn(), navigate: jest.fn() };
 /** whether anything lies under the screen on the root stack */
 const mockStack = { under: false };
 
 jest.mock('expo-router', () => ({
   router: {
-    replace: (href: string) => mockReplace(href),
+    replace: (href: string) => mockRouter.replace(href),
+    back: () => mockRouter.back(),
+    canGoBack: () => mockStack.under,
     canDismiss: () => mockStack.under,
-    dismissAll: jest.fn(),
-    navigate: jest.fn(),
+    dismissAll: () => mockRouter.dismissAll(),
+    navigate: (href: string) => mockRouter.navigate(href),
   },
 }));
 
-const mockAuth: { token: string | null } = { token: null };
+const mockAuth: { token: string | null; onboarding: boolean } = { token: null, onboarding: false };
 jest.mock('@/store/auth', () => ({
-  useAuth: (selector: (state: { token: string | null }) => unknown) => selector(mockAuth),
+  // the screen reads the store through the hook, leaveForTab outside React
+  useAuth: Object.assign((selector: (state: typeof mockAuth) => unknown) => selector(mockAuth), {
+    getState: () => mockAuth,
+  }),
 }));
 
 let tree: ReactTestRenderer | null = null;
@@ -38,6 +43,9 @@ function render(): ReactTestRenderer {
   return tree!;
 }
 
+/** The tick after: leaveForTab goes to the tab once the root stack is off the link. */
+const nextTick = () => act(() => jest.advanceTimersByTime(0));
+
 /** Every string drawn on screen. */
 const texts = (root: ReactTestRenderer) =>
   root.root.findAll((node) => typeof node.type === 'string' && typeof node.props.children === 'string').map((node) => node.props.children as string);
@@ -45,11 +53,17 @@ const texts = (root: ReactTestRenderer) =>
 const goHome = (root: ReactTestRenderer) =>
   root.root.findAll((node) => typeof node.props.onPress === 'function' && node.props.title === 'Ana ekrana dön')[0]!.props.onPress();
 
+beforeEach(() => {
+  jest.useFakeTimers();
+});
+
 afterEach(() => {
   act(() => tree?.unmount());
   tree = null;
-  mockReplace.mockReset();
+  jest.useRealTimers();
+  jest.clearAllMocks();
   mockAuth.token = null;
+  mockAuth.onboarding = false;
   mockStack.under = false;
 });
 
@@ -62,16 +76,54 @@ describe('an address that leads to no screen', () => {
     expect(shown).toContain('ANA EKRANA DÖN');
   });
 
-  it('takes a signed-in reader to the home tab', () => {
+  it('builds the app for a signed-in reader the link started the app for', () => {
     mockAuth.token = 'tok';
     const screen = render();
     act(() => goHome(screen));
-    expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)');
+    expect(mockRouter.replace).toHaveBeenCalledWith('/(app)/(tabs)');
   });
 
-  it('takes a signed-out reader to the login', () => {
+  it('takes a signed-in reader down to the app the link came over, then home', () => {
+    mockAuth.token = 'tok';
+    mockStack.under = true;
     const screen = render();
     act(() => goHome(screen));
-    expect(mockReplace).toHaveBeenCalledWith('/(auth)/login');
+    expect(mockRouter.dismissAll).toHaveBeenCalledTimes(1);
+    nextTick();
+    expect(mockRouter.navigate).toHaveBeenCalledWith('/(app)/(tabs)');
+    // a replace would put a second app in the link's place
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  it('takes a signed-out reader the link started the app for to the login', () => {
+    const screen = render();
+    act(() => goHome(screen));
+    expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login');
+    expect(mockRouter.back).not.toHaveBeenCalled();
+  });
+
+  // The link came with the app open on the login, or on a sign-up form half
+  // filled in: a replace put a second login over them, and back from it showed
+  // the first one again
+  it('takes a signed-out reader back to what the link came over, not to a second login', () => {
+    mockStack.under = true;
+    const screen = render();
+    act(() => goHome(screen));
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  // The app opened over the welcome slides left them mounted: onboarding never
+  // ended, and push registration, steps and reminders stayed off until a restart
+  it('only goes back down to the welcome slides when the link came over them', () => {
+    mockAuth.token = 'tok';
+    mockAuth.onboarding = true;
+    mockStack.under = true;
+    const screen = render();
+    act(() => goHome(screen));
+    expect(mockRouter.dismissAll).toHaveBeenCalledTimes(1);
+    nextTick();
+    expect(mockRouter.navigate).not.toHaveBeenCalled();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 });
