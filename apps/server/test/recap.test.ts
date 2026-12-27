@@ -207,6 +207,31 @@ describe('weekly recap', () => {
     expect(hard.body).toContain('hepsine koydun 🍆');
   });
 
+  // "1 galibiyet, 1 mağlubiyet, 1 berabere": next to the other counts a tie is
+  // the noun "beraberlik", and above level 1 it is said like the rest of the line
+  it('counts a tie as "beraberlik", and above level 1 as a "kere berabere kaldın"', async () => {
+    harness = await makeApp({ now: SUNDAY_EVENING });
+    const app = harness.app;
+    const polite = await registerUser(app, 'nazik', { displayName: 'Nazik', vulgarityMax: 1 });
+    const plain = await registerUser(app, 'orta', { displayName: 'Orta', vulgarityMax: 2 });
+    befriend(app, polite.me.id, plain.me.id);
+    const players = [polite.me.id, plain.me.id];
+    seedFinished(app, { players, winnerId: polite.me.id, finalizedAt: '2026-01-06T10:00:00.000Z' });
+    seedFinished(app, { players, winnerId: plain.me.id, finalizedAt: '2026-01-07T10:00:00.000Z' });
+    seedFinished(app, {
+      players,
+      winnerId: null,
+      tie: true,
+      ranks: { [polite.me.id]: 1, [plain.me.id]: 1 },
+      finalizedAt: '2026-01-08T10:00:00.000Z',
+    });
+
+    sendWeeklyRecaps(app.db, app.now());
+
+    expect(recapsOf(polite.me.id)[0].body).toContain('Bu hafta 3 çelınc bitti: 1 galibiyet, 1 mağlubiyet, 1 beraberlik.');
+    expect(recapsOf(plain.me.id)[0].body).toContain('Bu hafta 1 kere koydun, 1 kere yedin, 1 kere berabere kaldın.');
+  });
+
   it('does not tell a king who also lost that he koydu to all of them', async () => {
     const { app, ali, veli, can } = await gang();
     app.db.prepare('UPDATE users SET vulgarity_max = 3 WHERE id = ?').run(ali.me.id);
