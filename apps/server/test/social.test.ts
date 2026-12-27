@@ -649,7 +649,7 @@ describe('DELETE /me', () => {
   // spelling opens the same file
   it('keeps a photo file that somebody else’s entry shows under capitals', async () => {
     const h = await boot();
-    const user = await registerUser(h.app, 'mustafa');
+    const user = await registerUser(h.app, 'ali');
     const rival = await registerUser(h.app, 'kemal');
     const finished = insertChallenge(h, {
       creatorId: rival.me.id,
