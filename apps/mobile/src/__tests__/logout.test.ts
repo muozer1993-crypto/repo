@@ -228,6 +228,38 @@ describe('a 401 from the server', () => {
     expect(useAuth.getState().sessionEndReason).toBeNull();
   });
 
+  // On the web every tab shares the stored session: the tab that changed the
+  // password stored its new token, and a request this older tab still had out
+  // came back 401 and took it away, so that tab was signed out on its next load
+  it('leaves the stored session to the tab that stored a newer one', async () => {
+    await setJson(StorageKeys.token, 'yeni');
+    await setJson(StorageKeys.me, ME);
+    answer401({ error: { code: 'unauthorized', message: REASON } });
+
+    await expect(useAuth.getState().client().me()).rejects.toMatchObject({ status: 401 });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // this tab is signed out, the other tab's session stays
+    expect(useAuth.getState().token).toBeNull();
+    expect(useAuth.getState().sessionEnded).toBe(true);
+    expect(await getJson(StorageKeys.token)).toBe('yeni');
+    expect(await getJson(StorageKeys.me)).toEqual(ME);
+    await removeItem(StorageKeys.token);
+    await removeItem(StorageKeys.me);
+  });
+
+  it('forgets the stored session when it is the one the server ended', async () => {
+    await setJson(StorageKeys.token, 'eski');
+    await setJson(StorageKeys.me, ME);
+    answer401({ error: { code: 'unauthorized', message: REASON } });
+
+    await expect(useAuth.getState().client().me()).rejects.toMatchObject({ status: 401 });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(await getItem(StorageKeys.token)).toBeNull();
+    expect(await getItem(StorageKeys.me)).toBeNull();
+  });
+
   it('keeps the session over a 401 that is not our envelope', async () => {
     answer401(null); // a proxy in the way: it says nothing about our token
 

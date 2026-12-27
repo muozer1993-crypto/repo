@@ -56,7 +56,11 @@ interface AuthState {
   setServerUrl: (url: string) => Promise<void>;
   /** Stores `id` as this session's server, if `forUrl` is still the address in use. */
   rememberServerId: (id: string | null | undefined, forUrl: string) => Promise<void>;
-  logout: () => Promise<void>;
+  /**
+   * Ends this session. `ended` is the server's 401 for that token: the stored
+   * session then goes only while it is still that token's (another tab).
+   */
+  logout: (ended?: { token: string | null }) => Promise<void>;
   clearSessionEnded: () => void;
   setOnboarding: (on: boolean) => void;
   client: () => ApiClient;
@@ -191,7 +195,7 @@ export const useAuth = create<AuthState>((set, get) => ({
    * cannot paint the previous user's rows, and the inbox cursor is reset so the
    * next account does not get local notifications for someone else's history.
    */
-  logout: async () => {
+  logout: async (ended) => {
     const { token, serverUrl } = get();
     // The push token this phone registered, read before forgetStoredSession
     // below removes it. Started here so the session still ends at once.
@@ -225,6 +229,15 @@ export const useAuth = create<AuthState>((set, get) => ({
           .catch(() => {});
       }
     }
+    // A 401 ends this tab's session, not always the one stored. On the web
+    // every tab of the browser shares it: one that changed the password (or
+    // signed in) has put its new token there, and forgetting that signed it
+    // out on its next load because an older tab's request was turned away.
+    // "Çıkış yap" and deleting the account clear it whatever it holds.
+    if (ended) {
+      const stored = await getJson<string>(StorageKeys.token);
+      if (stored !== null && stored !== ended.token) return;
+    }
     await forgetStoredSession();
   },
 
@@ -252,7 +265,7 @@ export const useAuth = create<AuthState>((set, get) => ({
             sessionEndReason: error.code === 'unauthorized' && error.message ? error.message : null,
           });
         }
-        void get().logout();
+        void get().logout({ token });
       },
     });
   },
