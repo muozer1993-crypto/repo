@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/Text';
+import { useToastRoutesTop } from '@/components/Toast';
 import { useConnection } from '@/hooks/useConnection';
 import { serverUrlIsEditable } from '@/lib/config';
 import { useAuth } from '@/store/auth';
@@ -37,6 +38,8 @@ export function OfflineFrame({ children }: { children: ReactNode }) {
   const moved = signedIn && longOffline && editable;
   // kept while hidden, so the strip coming back has its height from the first frame
   const [stripHeight, setStripHeight] = useState(0);
+  // the headers start under the strip: a toast waiting below them has to know (Toast)
+  useToastRoutesTop(shown ? stripHeight : 0);
   // A build with its address baked in has none to fix: Ayarlar shows no
   // Sunucu card there, so "Adresi düzelt →" would lead nowhere.
   const text = moved
