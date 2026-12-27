@@ -1229,6 +1229,10 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             "son bilinen hali" line; "Giriş yapılamıyor" is only for a çelınc never loaded or a 404
 (app)/focus/[id].tsx        full-screen timer (pick 15/25/45/60 min), big countdown, "elini telefondan çek" copy, leaving app → abandoned state with copy focus_abandoned; completion posts entry;
                             while the timer runs, Android back (and any other pop: usePreventRemove) opens the same "Seansı bitirelim mi?" sheet as "Vazgeç" instead of leaving;
+                            what cannot be held (on the web the browser's back, a reload, a closed tab: `pagehide`; the screen unmounted
+                            anyhow) stores a still running session as left right then (`onBackground`), so it goes on within the grace
+                            window and is burnt later with its whole minutes to save, never written back after quit(), leave(), reset()
+                            or a sign-out;
                             a failed refetch keeps the last detail and the timer (the "Seans açılmadı" screen is only for a çelınc never loaded);
                             the server refuses a focus entry from `endsAt` on, so a session fits the time left: start() caps the target at
                             the whole minutes until `endsAt − 30 s` ("Çelıncın bitmesine az kaldı, seans en fazla 20dk sayılır." on the

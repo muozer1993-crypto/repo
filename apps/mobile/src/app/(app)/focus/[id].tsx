@@ -34,7 +34,7 @@ import {
 } from '@/services/focus';
 import { useChallengeTimezone } from '@/hooks/useTimezone';
 import { USE_NATIVE_DRIVER, useAnimatedValue } from '@/utils/animation';
-import { useAuth, useLevel } from '@/store/auth';
+import { stillSignedInAs, useAuth, useLevel } from '@/store/auth';
 import { Colors, Radius, Spacing } from '@/theme';
 import { safeDayKey, safeTodayKey } from '@/utils/datetime';
 import { errorText } from '@/utils/errors';
@@ -121,6 +121,36 @@ export default function FocusScreen() {
     if (!restored || !session) return;
     void saveSession(session);
   }, [restored, session]);
+
+  // On the web the screen can go without a question: the browser's back
+  // button swaps the route out under the navigator (no beforeRemove), and a
+  // reload or a closed tab ends the page before the AppState change commits.
+  // The effect above never runs again, and storage keeps the start record,
+  // which loadSession burns with nothing earned. A session still running is
+  // stored as left at that moment instead, as going to the background does:
+  // back within the grace window it goes on, later it is burnt with its whole
+  // minutes to save.
+  const sessionRef = useRef<FocusSession | null>(null);
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+  useEffect(() => {
+    const keepAsLeft = () => {
+      const current = sessionRef.current;
+      // burnt by quit(), let go by leave() or reset(), or the account signed out
+      if (current?.status !== 'running' || !stillSignedInAs(current.ownerId)) return;
+      void saveSession(onBackground(current, Date.now()));
+    };
+    const page =
+      Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.addEventListener === 'function'
+        ? window
+        : null;
+    page?.addEventListener('pagehide', keepAsLeft);
+    return () => {
+      page?.removeEventListener('pagehide', keepAsLeft);
+      keepAsLeft();
+    };
+  }, []);
 
   /* --------------------------------------------------------------- tick */
   const live = session?.status === 'running' || session?.status === 'paused';
@@ -276,6 +306,7 @@ export default function FocusScreen() {
   };
 
   const reset = () => {
+    sessionRef.current = null;
     postedRef.current = null;
     setSavedMinutes(null);
     setQueuedMinutes(null);
@@ -285,6 +316,7 @@ export default function FocusScreen() {
   };
 
   const leave = () => {
+    sessionRef.current = null;
     void saveSession(null);
     if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/challenge/[id]', params: { id } });

@@ -308,6 +308,9 @@ afterEach(() => {
     client.clear();
     client.unmount();
   }
+  // a focus timer still running when its screen goes is stored as left; the
+  // next test starts with none (the mock storage removes it synchronously)
+  void AsyncStorage.removeItem('koydum.focusSession');
 });
 
 /** Lets the query settle so the screen renders its resolved state, not the skeleton. */
@@ -8358,6 +8361,139 @@ describe('a focus session the server did not answer for', () => {
     expect(
       tree.root.findAll((node) => node.props.title === '3dk kaydet' && typeof node.props.onPress === 'function')
     ).toHaveLength(0);
+  });
+});
+
+// On the web the browser's back button swaps the timer's route out without a
+// beforeRemove, and a reload or a closed tab ends the page before the AppState
+// change commits: storage kept the start record, which the next open burnt
+// with nothing earned.
+describe('a focus timer taken away without a question', () => {
+  const { StorageKeys, getJson } = require('@/lib/storage') as typeof import('@/lib/storage');
+  const { saveSession } = require('@/services/focus') as typeof import('@/services/focus');
+  const { Platform } = require('react-native') as typeof import('react-native');
+
+  async function openFocus(): Promise<ReactTestRenderer> {
+    searchParams.id = 'c-1';
+    const detail = challengeDetail();
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: { ...detail.challenge, typeKey: 'odak_seansi', metricType: 'focus_minutes' as const, unit: 'dk' },
+    }));
+    const FocusScreen = require('@/app/(app)/focus/[id]').default;
+    const tree = renderScreen(<FocusScreen />);
+    await settle();
+    return tree;
+  }
+
+  /** Unmounts `tree` now, as a route swapped out under the navigator. */
+  function takeAway(tree: ReactTestRenderer): void {
+    const at = mounted.findIndex((entry) => entry.tree === tree);
+    const [{ client }] = mounted.splice(at, 1);
+    act(() => {
+      tree.unmount();
+    });
+    client.clear();
+    client.unmount();
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers({
+      doNotFake: [
+        'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame',
+        'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout',
+      ],
+    });
+  });
+
+  afterEach(async () => {
+    jest.useRealTimers();
+    mockSignedIn.value = true;
+    await act(async () => {
+      await saveSession(null);
+    });
+  });
+
+  it('stores a running session as left, so it goes on when they are back within the grace window', async () => {
+    const tree = await openFocus();
+    press(tree, 'Başlat');
+    jest.setSystemTime(Date.now() + 5 * 60_000 + 20_000);
+    takeAway(tree);
+
+    expect(await getJson(StorageKeys.focusSession)).toMatchObject({
+      status: 'paused',
+      accumulatedMs: 5 * 60_000 + 20_000,
+      segmentStartedAt: null,
+    });
+
+    jest.setSystemTime(Date.now() + 4_000);
+    const again = await openFocus();
+    expect(rendered(again)).toContain('Elini telefondan çek');
+    expect(rendered(again)).not.toContain('Seans yandı');
+  });
+
+  it('burns it later with its whole minutes to save', async () => {
+    const tree = await openFocus();
+    press(tree, 'Başlat');
+    jest.setSystemTime(Date.now() + 7 * 60_000 + 30_000);
+    takeAway(tree);
+
+    jest.setSystemTime(Date.now() + 60_000);
+    const again = await openFocus();
+    expect(rendered(again)).toContain('Seans yandı');
+    expect(findWith(again, 'title', '7dk kaydet', 'onPress')).toBeTruthy();
+  });
+
+  it('stores it as left when the web page goes away with the screen still on', async () => {
+    const os = jest.replaceProperty(Platform, 'OS', 'web');
+    // the test runtime's window has no events; a browser's does
+    const page = new EventTarget();
+    const shim = window as unknown as Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
+    shim.addEventListener = page.addEventListener.bind(page);
+    shim.removeEventListener = page.removeEventListener.bind(page);
+    let tree: ReactTestRenderer | null = null;
+    try {
+      tree = await openFocus();
+      press(tree, 'Başlat');
+      jest.setSystemTime(Date.now() + 3 * 60_000);
+      // a reload: nothing renders again before the page is gone
+      page.dispatchEvent(new Event('pagehide'));
+
+      expect(await getJson(StorageKeys.focusSession)).toMatchObject({ status: 'paused', accumulatedMs: 3 * 60_000 });
+    } finally {
+      // gone while the events are there: the query client's focus watch takes its listener off them
+      if (tree) takeAway(tree);
+      os.restore();
+      delete (shim as Partial<typeof shim>).addEventListener;
+      delete (shim as Partial<typeof shim>).removeEventListener;
+    }
+  });
+
+  it('brings back nothing that Vazgeç burnt and the screen let go', async () => {
+    const tree = await openFocus();
+    press(tree, 'Başlat');
+    jest.setSystemTime(Date.now() + 2 * 60_000);
+    press(tree, 'Vazgeç');
+    press(tree, 'Evet, vazgeçtim');
+    expect(rendered(tree)).toContain('Seans yandı');
+    press(tree, 'Çelınca dön');
+    takeAway(tree);
+
+    expect(await getJson(StorageKeys.focusSession)).toBeNull();
+  });
+
+  it('writes nothing back once the account signed out', async () => {
+    const tree = await openFocus();
+    press(tree, 'Başlat');
+    jest.setSystemTime(Date.now() + 2 * 60_000);
+    // the logout took the stored session with it before the screen went
+    mockSignedIn.value = false;
+    await act(async () => {
+      await saveSession(null);
+    });
+    takeAway(tree);
+
+    expect(await getJson(StorageKeys.focusSession)).toBeNull();
   });
 });
 
