@@ -2330,6 +2330,8 @@ describe('POST /challenges/:id/poke', () => {
     });
     expect(fromBehind.statusCode).toBe(403);
     expect(fromBehind.json().error.code).toBe('not_ahead');
+    // the app shows it as it is, Nazik included: "dürt", never the innuendo's "sok"
+    expect(fromBehind.json().error.message).toBe('Önde olan konuşur. Önce öne geç, sonra dürt.');
     expect(listByType(harness.db, ali.me.id, 'poke')).toHaveLength(0);
 
     const fromFront = await authed(harness.app, ali.token)({

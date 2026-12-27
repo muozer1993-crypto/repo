@@ -2697,6 +2697,11 @@ function PokeSection({
         {rivals.map((rival) => {
           const until = blocked[rival.user.id] ?? 0;
           const coolingNow = until > now || cooling.has(rival.user.id);
+          // level 1 reads "dürt" all over this card ("Dürt", "Gitti"), never the innuendo's "sok"
+          const coolingText =
+            until > now
+              ? `${byLevel(level, 'Tekrar dürtmek', 'Tekrar sokmak', 'Tekrar sokmak')} için ${formatRemaining(until - now)}`
+              : byLevel(level, 'Az önce dürttün, biraz bekle', 'Az önce soktun, biraz beklet', 'Az önce soktun, biraz beklet');
           return (
             <View key={rival.user.id} style={styles.pokeRow}>
               <Avatar emoji={rival.user.avatarEmoji} name={rival.user.displayName} size={34} />
@@ -2705,11 +2710,7 @@ function PokeSection({
                   {rival.user.displayName}
                 </Text>
                 <Text variant="tiny" faint numberOfLines={1}>
-                  {coolingNow
-                    ? until > now
-                      ? `Tekrar sokmak için ${formatRemaining(until - now)}`
-                      : 'Az önce soktun, biraz beklet'
-                    : `${scoreText(rival.score)} · ${rival.rank}. sırada`}
+                  {coolingNow ? coolingText : `${scoreText(rival.score)} · ${rival.rank}. sırada`}
                 </Text>
               </View>
               <Button

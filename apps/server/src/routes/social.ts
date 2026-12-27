@@ -374,7 +374,9 @@ export default async function socialRoutes(app: FastifyInstance): Promise<void> 
     // actually ahead of. The client hides the button, but the rule lives here.
     const allowed = pokeTargetList(db, challenge, me.id, app.now());
     if (!allowed.some((entry) => entry.toUserId === target.id)) {
-      throw forbidden('not_ahead', 'Önde olan konuşur. Önce geç, sonra sok.');
+      // shown as it is at every level, so in level 1's words ("dürt", as the
+      // other refusals here say), not the innuendo's "sok"
+      throw forbidden('not_ahead', 'Önde olan konuşur. Önce öne geç, sonra dürt.');
     }
     const result = sendPoke(db, {
       challenge,

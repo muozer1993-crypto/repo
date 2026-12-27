@@ -704,6 +704,47 @@ describe('the "laf sok" note in a group çelınc', () => {
     expect(text).not.toContain('Öndesin');
   });
 
+  // "Az önce soktun, biraz beklet" under a rival to a reader who chose
+  // Nazik, on a card whose button says "Dürt" and whose toast says "Gitti"
+  it('says a rival is still cooling in the reader\'s own words', async () => {
+    const poked = threeWay([12430, 2], [15000, 1], [4201, 3], []);
+    poked.pokeTargets = [{ toUserId: 'u-3', done: true }];
+    mockLevel.value = 1;
+    let text = await noteFor(poked);
+    expect(text).toContain('Az önce dürttün, biraz bekle');
+    expect(text).not.toContain('soktun');
+
+    mockLevel.value = 2;
+    text = await noteFor(poked);
+    expect(text).toContain('Az önce soktun, biraz beklet');
+  });
+
+  it('counts down to the next poke in the reader\'s own words', async () => {
+    mockLevel.value = 1;
+    api.poke = jest.fn(async () => ({ ok: true }));
+    searchParams.id = 'c-1';
+    api.challenge = jest.fn(async () => threeWay([12430, 2], [15000, 1], [4201, 3], ['u-3']));
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+
+    press(tree, 'Dürt');
+    const [sheet] = tree.root.findAll((node) => node.props.title === "Veli'ye ne diyelim?");
+    // the lines on offer: pressables styled by their own pressed state
+    const [line] = sheet!.findAll(
+      (node) => node.props.disabled === false && typeof node.props.style === 'function' && typeof node.props.onPress === 'function'
+    );
+    await act(async () => {
+      line!.props.onPress();
+    });
+    await settle();
+
+    expect(api.poke).toHaveBeenCalledTimes(1);
+    const text = rendered(tree);
+    expect(text).toMatch(/Tekrar dürtmek için \d/);
+    expect(text).not.toContain('sokmak');
+  });
+
   it('does not tell a co-leader "öndesin" under "başa baş"', async () => {
     // level with Ali at the top, both ahead of Veli
     const text = await noteFor(threeWay([12430, 1], [12430, 1], [4201, 3], ['u-3']));
