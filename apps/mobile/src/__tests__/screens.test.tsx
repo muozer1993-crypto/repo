@@ -3018,7 +3018,20 @@ describe('a proof photo over the upload limit', () => {
     const text = rendered(tree);
     expect(text).toContain('Fotoğraf çok büyük');
     expect(text).toContain("Bu fotoğraf 5 MB'tan büyük, sunucu almaz.");
+    expect(text).toContain('Kamerayla yeniden çek');
     expect(text).not.toContain('Fotoğraf telefonda');
+  });
+
+  // the browser has no Kamera button to point at
+  it('asks the web for a smaller photo, not for the camera', async () => {
+    os = jest.replaceProperty(Platform, 'OS', 'web');
+    const tree = await pickFromGallery();
+
+    expect(api.uploadPhoto).not.toHaveBeenCalled();
+    const text = rendered(tree);
+    expect(text).toContain('Fotoğraf çok büyük');
+    expect(text).toContain('Daha küçük bir fotoğraf seç ya da bunun ekran görüntüsünü alıp onu seç.');
+    expect(text).not.toContain('Kamera');
   });
 
   it("goes up on Android, where the picker reports the original's size from before it shrank the photo", async () => {

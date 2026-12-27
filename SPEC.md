@@ -1226,7 +1226,7 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             previewed with "henüz gitmedi"), counts as the required proof for Kaydet, and goes up with the entry:
                             right then if the connection is back, else from the offline queue (`proofLocalUri`). The feed's
                             "Kanıt ekle" stays online-only. Both turn away a photo whose `fileSize` is over `LIMITS.UPLOAD_MAX_BYTES`
-                            before uploading it ("Fotoğraf çok büyük"), except on Android, where expo-image-picker reports the
+                            before uploading it ("Fotoğraf çok büyük"; the advice is "Kamerayla yeniden çek ya da …" on a phone, "Daha küçük bir fotoğraf seç ya da …" on the web, which has no Kamera button and whose picker hands over the original file), except on Android, where expo-image-picker reports the
                             original's size from before its own quality 0.6 pass (there the server's 413 says it). The gallery asks iOS
                             for the compatible representation (JPEG): its default passes a HEIC photo that is not a Live Photo through
                             unconverted, which /uploads refuses. A failed refetch keeps the form and what was typed, with a

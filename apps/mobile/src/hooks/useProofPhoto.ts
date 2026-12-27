@@ -103,7 +103,12 @@ export function useProofPhoto(options: { keepOffline?: boolean } = {}) {
       if (overUploadLimit(asset)) {
         toast({
           title: 'Fotoğraf çok büyük',
-          body: "Bu fotoğraf 5 MB'tan büyük, sunucu almaz. Kamerayla yeniden çek ya da fotoğrafın ekran görüntüsünü alıp onu seç.",
+          // the browser has no Kamera button, and its picker hands over the
+          // original file: a smaller one, or a screenshot of it, is the way
+          body:
+            Platform.OS === 'web'
+              ? "Bu fotoğraf 5 MB'tan büyük, sunucu almaz. Daha küçük bir fotoğraf seç ya da bunun ekran görüntüsünü alıp onu seç."
+              : "Bu fotoğraf 5 MB'tan büyük, sunucu almaz. Kamerayla yeniden çek ya da fotoğrafın ekran görüntüsünü alıp onu seç.",
           kind: 'danger',
         });
         return null;
