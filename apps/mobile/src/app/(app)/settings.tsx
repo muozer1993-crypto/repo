@@ -1025,6 +1025,16 @@ export default function SettingsScreen() {
   const nudgesOn = prefOverride.nudgesEnabled ?? me?.nudgesEnabled ?? true;
   const recapOn = prefOverride.recapEnabled ?? me?.recapEnabled ?? true;
 
+  const hourChips = HOURS.map((hour) => (
+    <Chip
+      key={hour === null ? 'off' : hour}
+      label={hour === null ? 'kapalı' : `${String(hour).padStart(2, '0')}:00`}
+      color={hour === null ? Colors.textMuted : Colors.yellow}
+      selected={(me?.reminderHour ?? null) === hour}
+      onPress={() => chooseHour(hour)}
+    />
+  ));
+
   return (
     <Screen scroll safeBottom contentStyle={styles.content}>
       <View style={styles.header}>
@@ -1071,23 +1081,15 @@ export default function SettingsScreen() {
         <Text variant="tiny" muted>
           Skorun sıfırsa seni dürtelim mi, kaçta?
         </Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.hours}>
-          {HOURS.map((hour) => {
-            const selected = (me?.reminderHour ?? null) === hour;
-            return (
-              <Chip
-                key={hour === null ? 'off' : hour}
-                label={hour === null ? 'kapalı' : `${String(hour).padStart(2, '0')}:00`}
-                color={hour === null ? Colors.textMuted : Colors.yellow}
-                selected={selected}
-                onPress={() => chooseHour(hour)}
-              />
-            );
-          })}
-        </ScrollView>
+        {Platform.OS === 'web' ? (
+          // A mouse cannot drag a row sideways and the browser hides its bar:
+          // 07:00 on sat past the card's edge, 20:00 (the default) with them
+          <View style={[styles.hours, styles.hoursWrap]}>{hourChips}</View>
+        ) : (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hours}>
+            {hourChips}
+          </ScrollView>
+        )}
         <PrefRow
           title="Geride kalınca dürt beni"
           detail={byLevel(
@@ -1446,6 +1448,7 @@ const styles = StyleSheet.create({
   },
   rowText: { flex: 1, gap: 2 },
   hours: { gap: Spacing.sm, paddingVertical: Spacing.sm, paddingRight: Spacing.lg },
+  hoursWrap: { flexDirection: 'row', flexWrap: 'wrap', paddingRight: 0 },
   prefRow: {
     flexDirection: 'row',
     alignItems: 'center',

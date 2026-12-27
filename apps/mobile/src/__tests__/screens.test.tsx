@@ -7193,6 +7193,39 @@ describe('settings notification preferences', () => {
     expect(mockReminders.set).not.toHaveBeenCalled();
   });
 
+  // On the web a mouse cannot drag the strip sideways and the browser hides its
+  // bar: 07:00 on sat past the card's edge, 20:00 (the default) with them.
+  it('lays the reminder hours out in rows on the web, and still sets one with a tap', async () => {
+    const { Platform } = require('react-native') as typeof import('react-native');
+    const hourStrip = (tree: ReactTestRenderer) => {
+      let node = findWith(tree, 'label', '20:00', 'onPress').parent;
+      while (node && node.type !== ScrollView) node = node.parent;
+      return node;
+    };
+    api.updateMe = jest.fn(async (body: Partial<Me>) => ({ ...ME, ...body }));
+    const SettingsScreen = require('@/app/(app)/settings').default;
+
+    // a phone keeps its strip
+    expect(hourStrip(renderScreen(<SettingsScreen />))?.props.horizontal).toBe(true);
+
+    const os = jest.replaceProperty(Platform, 'OS', 'web');
+    try {
+      const tree = renderScreen(<SettingsScreen />);
+      await settle();
+      expect(hourStrip(tree)?.props.horizontal).not.toBe(true);
+      const row = findWith(tree, 'label', '07:00', 'onPress').parent?.parent;
+      expect(StyleSheet.flatten(row?.props.style)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+
+      await act(async () => {
+        findWith(tree, 'label', '20:00', 'onPress').props.onPress();
+      });
+      await settle();
+      expect(api.updateMe).toHaveBeenLastCalledWith({ reminderHour: 20 });
+    } finally {
+      os.restore();
+    }
+  });
+
   it('keeps the deadline alerts on the phone: stores the switch and clears them, without the server', async () => {
     api.updateMe = jest.fn();
     const SettingsScreen = require('@/app/(app)/settings').default;
