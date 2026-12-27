@@ -381,7 +381,8 @@ export function NotificationBridge() {
     // anything logged while offline goes out as soon as we can reach the server
     const drain = async () => {
       try {
-        const result = await flushQueue(makeClient());
+        const client = makeClient();
+        const result = await flushQueue(client);
         if (result.sent > 0) {
           void queryClient.invalidateQueries({ queryKey: ['challenges'] });
           void queryClient.invalidateQueries({ queryKey: ['challenge'] });
@@ -399,19 +400,17 @@ export function NotificationBridge() {
         // headless background task), and the user still has to hear about it.
         // Only this account's: another account's refusal waits, failed, for its
         // owner. Told to whoever had the phone next, it showed them somebody
-        // else's çelınc and was cleared before its owner ever heard. So the
-        // account is the one signed in now, not the one this flush set out
-        // for: a photo's upload outlasts a sign-out and the next sign-in. With
-        // nobody signed in, nobody is told.
-        const tokenNow = useAuth.getState().token;
-        if (!tokenNow) return;
-        const owner = await ownerOfToken(tokenNow);
+        // else's çelınc and was cleared before its owner ever heard.
+        const owner = await ownerOfToken(client.token);
         const failed = (await readQueue()).filter(
           (item) => item.failedReason && (!item.ownerId || item.ownerId === owner)
         );
         const [first] = failed;
-        // (and still signed in after those two reads of storage)
-        if (first && useAuth.getState().token === tokenNow) {
+        // Not once the session this drain set out with has ended: a photo's
+        // upload outlasts a sign-out and the next sign-in, and whoever held
+        // the phone by then was told. The refusal waits for its owner's next
+        // drain; a new session's own drain tells that account's.
+        if (first && useAuth.getState().token === client.token) {
           // the server refused these for good; say so once, then stop holding them
           const title = first.challengeTitle ?? cachedChallengeTitle(queryClient, first.challengeId);
           // "Bugün" as that çelınc counts it, the day the entry was written for
