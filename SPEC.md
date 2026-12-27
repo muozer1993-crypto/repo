@@ -878,7 +878,9 @@ module is isolated behind `src/services/*.native.ts` / `*.web.ts` pairs or `Plat
 
 name `KOYDUM`, slug `koydum`, scheme `koydum`, `ios.bundleIdentifier` `com.koydum.app`, `android.package` `com.koydum.app`,
 `userInterfaceStyle: 'dark'`, icons/splash generated in `assets/brand/` (dark background `#0B0B0F`, accent `#FF3D71`,
-secondary `#FFD400`). Plugins: expo-router, expo-splash-screen, expo-notifications (icon, color, defaultChannel `koydum`),
+secondary `#FFD400`). Plugins: expo-router (`sitemap: false`: its own `/_sitemap` page, a developer's list of the routes in
+English and outside the root layout, is not built, and that address lands on `+not-found.tsx` like any other that matches
+nothing; `__tests__/appConfig.test.ts` guards it), expo-splash-screen, expo-notifications (icon, color, defaultChannel `koydum`),
 expo-secure-store, expo-image-picker (camera + photos Turkish permission strings), expo-sensors (`motionPermission` Turkish),
 expo-task-manager, expo-background-task, expo-localization, expo-web-browser, react-native-health-connect,
 `./modules/koydum-screen-time/app.plugin.js` (3.2), expo-build-properties (android minSdkVersion 26, compile/target 36,
@@ -955,6 +957,11 @@ _layout.tsx                 providers (QueryClientProvider, GestureHandlerRootVi
                             is read too, so every static page has it (expo-router turns React Navigation's titles off)
 +html.tsx                   the web build's page (static output only): the default root with `<html lang="tr">`, so a screen
                             reader reads the app in Turkish
++not-found.tsx              an address that matches no screen (a link typed wrong, or an older app's), signed in or not:
+                            "Burada bir şey yok", "Bu bağlantı hiçbir ekrana çıkmıyor. Yanlış yazılmış ya da eskimiş olabilir.",
+                            "Ana ekrana dön" (signed in `leaveForTab` home, as the invite link leaves the root stack; signed
+                            out → /(auth)/login). Without the file expo-router draws its own "Unmatched Route" in English,
+                            outside this layout: no toast over it, and on the web the one page without the title
 (auth)/login.tsx            username/password, link to register, forgot-password hint (ask the server's owner), "Sunucu adresi" link; after a 401 logout shows the server's reason once (store `sessionEndReason`, e.g. "Şifren değişti, bu telefondaki oturum kapandı. Yeni şifreyle gir."), or "Oturumun düşmüş, bir daha gir." when it gave none (store `sessionEnded`, both cleared on mount); ChooseServerCard on top while no server is chosen (3.2)
 (auth)/register.tsx         + display name (the username field folds as typed: "Şeyma" shows as seyma), vulgarity level picker (with live preview of a taunt at that level); ChooseServerCard like login. A 409 `username_taken` for the very name and password of an earlier try that got no answer (status 0 or `server_down`) signs in with them through POST /auth/login and goes on as after a sign-up (onboarding): that try made the account, and the friend used to sign up as zeynep2 beside an empty zeynep. A wrong password there keeps "kapılmış"; no answer again says so
 (auth)/server.tsx           edit server URL or paste an invite link (parsePastedInvite; a code in it is parked as the pending invite on "Kaydet"), "Bağlantıyı test et" → GET /health; "Tahminimi kullan" hidden on a phone when the guess is loopback
