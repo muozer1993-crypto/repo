@@ -23,7 +23,8 @@ function walk(dir: string, out: string[] = []): string[] {
 /** `(app)/(tabs)/index.tsx` → `/`, `(app)/challenge/[id]/entry.tsx` → `/challenge/[id]/entry` */
 function routeOf(file: string): string | null {
   const rel = path.relative(APP_DIR, file).split(path.sep).join('/');
-  if (rel.endsWith('_layout.tsx')) return null;
+  // a layout, or the web build's page around the app (+html.tsx): neither is a screen
+  if (rel.endsWith('_layout.tsx') || rel === '+html.tsx') return null;
   const noExt = rel.replace(/\.tsx?$/, '');
   const segments = noExt
     .split('/')
