@@ -25,8 +25,17 @@ function isVowel(ch: string): boolean {
 const SOFT_L_NAMES = new Set([
   'kemal', 'cemal', 'celal', 'bilal', 'hilal', 'nihal', 'ikbal', 'iclal',
   // "sevval" is Şevval typed without Turkish letters
-  'şevval', 'sevval', 'zülal', 'hayal', 'visal',
+  'şevval', 'sevval', 'zülal', 'hayal', 'visal', 'resul',
 ]);
+
+/**
+ * Whether a name's last word is one of SOFT_L_NAMES. An "I" typed on a
+ * keyboard without Turkish letters is read as "ı" ("IRMAK'a"), so "Ikbal" or
+ * "HILAL" is looked up with its "ı" as "i" too; no name in the list has an "ı".
+ */
+function softL(lastWord: string): boolean {
+  return SOFT_L_NAMES.has(lastWord) || SOFT_L_NAMES.has(lastWord.replace(/ı/g, 'i'));
+}
 
 /**
  * A name in the dative, "kime?": Can'a, Gül'e, Ali'ye, Mustafa'ya.
@@ -49,6 +58,6 @@ export function dativeTr(name: string): string | null {
   // the last word's own vowel: "Ahmet Y" must not borrow the "e" of Ahmet
   const vowel = [...lastWord].reverse().find(isVowel);
   if (!vowel) return null;
-  const suffix = BACK_VOWELS.includes(vowel) && !SOFT_L_NAMES.has(lastWord) ? 'a' : 'e';
+  const suffix = BACK_VOWELS.includes(vowel) && !softL(lastWord) ? 'a' : 'e';
   return `${trimmed}'${isVowel(last) ? 'y' : ''}${suffix}`;
 }
