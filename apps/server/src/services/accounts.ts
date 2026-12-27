@@ -241,11 +241,14 @@ export function softDeleteUser(
 function takeTraces(db: Database, userId?: string): { cleared: number; photos: Set<string> } {
   const traces = db
     .prepare(
-      `SELECT e.id, e.proof_url FROM entries e
-         JOIN users u ON u.id = e.user_id
+      // From the deleted accounts to their entries (CROSS JOIN keeps that
+      // order): the scheduler runs this every pass, and read the other way it
+      // went over every entry of every account to find none.
+      `SELECT e.id, e.proof_url FROM users u
+         CROSS JOIN entries e ON e.user_id = u.id
          JOIN challenges c ON c.id = e.challenge_id
         WHERE u.deleted_at IS NOT NULL
-          AND (@userId IS NULL OR e.user_id = @userId)
+          AND (@userId IS NULL OR u.id = @userId)
           AND (e.proof_url IS NOT NULL OR e.note IS NOT NULL)
           AND NOT (
             c.status IN ('pending', 'active')
@@ -289,7 +292,8 @@ function dropDeviceHistory(db: Database, userId?: string): void {
  * still being decided when the account went, after that çelınc finishes or is
  * cancelled, and those of every account deleted before deleting cleared them at
  * all (the first pass after the upgrade). The scheduler runs it on every pass;
- * with nothing left to clear it is three queries. Returns how many entries it
+ * with nothing left to clear it is three queries, each led by the deleted
+ * accounts (a look at `users`, not at every entry). Returns how many entries it
  * cleared.
  */
 export function clearDeletedTraces(db: Database, uploadDir?: string): number {
@@ -325,9 +329,19 @@ function removeUnusedPhotos(db: Database, urls: Iterable<string>, uploadDir: str
     const name = UPLOADED_PHOTO.exec(url)?.[1];
     if (name) names.add(name);
   }
-  const stillShown = db.prepare("SELECT 1 FROM entries WHERE proof_url LIKE '%/uploads/' || ? LIMIT 1");
+  if (names.size === 0) return;
+  // One read of the addresses still on an entry, not a scan of the table for
+  // every name: DELETE /me waited names × entries, and a few thousand made-up
+  // proofs held the whole server for seconds. Lowercased, as the LIKE this
+  // replaces matched: on Windows "/uploads/ABC….JPG" opens the same file.
+  const shown = new Set<string>();
+  const rows = db.prepare('SELECT proof_url FROM entries WHERE proof_url IS NOT NULL').all() as { proof_url: string }[];
+  for (const { proof_url: url } of rows) {
+    const name = UPLOADED_PHOTO.exec(url.toLowerCase())?.[1];
+    if (name) shown.add(name);
+  }
   for (const name of names) {
-    if (stillShown.get(name)) continue;
+    if (shown.has(name)) continue;
     try {
       fs.rmSync(path.join(uploadDir, name), { force: true });
     } catch {

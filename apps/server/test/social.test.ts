@@ -644,6 +644,34 @@ describe('DELETE /me', () => {
     expect((await h.app.inject({ method: 'GET', url: photo.url })).statusCode).toBe(200);
   });
 
+  // checked in one read of every entry's address now, not one LIKE per name:
+  // that LIKE matched without regard to case, and on Windows the capital
+  // spelling opens the same file
+  it('keeps a photo file that somebody else’s entry shows under capitals', async () => {
+    const h = await boot();
+    const user = await registerUser(h.app, 'mustafa');
+    const rival = await registerUser(h.app, 'kemal');
+    const finished = insertChallenge(h, {
+      creatorId: rival.me.id,
+      accepted: [rival.me.id, user.me.id],
+      startsAt: '2025-12-01T00:00:00.000Z',
+      endsAt: '2025-12-08T00:00:00.000Z',
+      status: 'finished',
+    });
+    const photo = await uploadPhoto(h, user.token);
+    const other = await uploadPhoto(h, user.token);
+    insertEntry(h, finished, user.me.id, { dayKey: '2025-12-02', value: 12_000, proofUrl: photo.url });
+    insertEntry(h, finished, user.me.id, { dayKey: '2025-12-03', value: 9_000, proofUrl: other.url });
+    const shouted = photo.url.replace(/[^/]+$/, (name) => name.toUpperCase());
+    insertEntry(h, finished, rival.me.id, { dayKey: '2025-12-02', value: 8_000, proofUrl: `https://eski.adres${shouted}` });
+
+    expect((await authed(h.app, user.token)({ method: 'DELETE', url: '/me' })).statusCode).toBe(200);
+
+    expect(fs.existsSync(photo.file)).toBe(true);
+    // and the one nobody else shows still goes
+    expect(fs.existsSync(other.file)).toBe(false);
+  });
+
   it('keeps the proof in a çelınc that is over but still being decided', async () => {
     const h = await boot();
     const user = await registerUser(h.app, 'mustafa');
