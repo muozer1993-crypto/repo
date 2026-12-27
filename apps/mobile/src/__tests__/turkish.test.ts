@@ -32,6 +32,11 @@ describe('dativeTr', () => {
     expect(dativeTr('Zülal')).toBe("Zülal'e");
     expect(dativeTr('Hayal')).toBe("Hayal'e");
     expect(dativeTr('Visal')).toBe("Visal'e");
+    expect(dativeTr('Resul')).toBe("Resul'e");
+    // typed without Turkish letters: the "I" of İkbal, İclal and HİLAL
+    expect(dativeTr('Ikbal')).toBe("Ikbal'e");
+    expect(dativeTr('Iclal')).toBe("Iclal'e");
+    expect(dativeTr('HILAL')).toBe("HILAL'e");
     // only the last word counts
     expect(dativeTr('Şevval Nur')).toBe("Şevval Nur'a");
     // a Turkish "l" stays back

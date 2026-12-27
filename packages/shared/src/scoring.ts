@@ -58,6 +58,15 @@ export const LIMITS = {
    * stays far below: a glass at a time is 30 rows, half a glass 60.
    */
   COUNT_ENTRIES_PER_DAY_MAX: 100,
+  /**
+   * Çelınclar one account may be in at once, pending or active: its own and
+   * the ones it said yes to (an invite waiting for an answer does not count).
+   * A "Hemen" çelınc is active from the moment it is made, and the scheduler
+   * scores every active one on every pass, so a stranger with the server's
+   * address made thousands and froze it for a second every 30 s. Honest use
+   * stays far below.
+   */
+  OPEN_CHALLENGES_MAX: 30,
   POKE_COOLDOWN_MS: 2 * 60 * 60 * 1000,
   /** Accepting an invite is allowed while now < endsAt - this. */
   ACCEPT_CUTOFF_MS: 60 * 60 * 1000,

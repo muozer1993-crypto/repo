@@ -293,7 +293,8 @@ function recordLine(recap: WeeklyRecap, level: VulgarityLevel, week: WeekWords):
 
   if (level === 1) {
     const parts = [`${wins} galibiyet`, `${losses} mağlubiyet`];
-    if (ties > 0) parts.push(`${ties} berabere`);
+    // the noun next to "galibiyet" and "mağlubiyet": "2 beraberlik", not "2 berabere"
+    if (ties > 0) parts.push(`${ties} beraberlik`);
     return `${when} ${finished} çelınc bitti: ${parts.join(', ')}.${running}`;
   }
 
@@ -302,7 +303,7 @@ function recordLine(recap: WeeklyRecap, level: VulgarityLevel, week: WeekWords):
   else if (wins === 0 && losses > 0) line = `${when} ${losses} kere yedin, bir kere bile koyamadın`;
   else if (wins > 0) line = `${when} ${wins} kere koydun, ${losses} kere yedin`;
   else line = `${when} ${ties} çelınc berabere bitti`;
-  if (ties > 0 && (wins > 0 || losses > 0)) line += `, ${ties} berabere`;
+  if (ties > 0 && (wins > 0 || losses > 0)) line += `, ${ties} kere berabere kaldın`;
   return `${line}${level === 3 ? ' 🍆' : '.'}${running}`;
 }
 

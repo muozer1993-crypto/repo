@@ -25,8 +25,11 @@ import { UPLOADED_PHOTO } from './accounts.js';
  */
 export const UNUSED_PHOTO_GRACE_MS = 7 * 24 * 60 * 60_000;
 
-/** The names `POST /uploads` gives. Anything else in the folder (a `.tmp`, a file the owner put there) is not ours to delete. */
-const PHOTO_NAME = /^[0-9a-f-]{36}\.(?:jpg|png|webp)$/;
+/**
+ * The names `POST /uploads` gives. Anything else in the folder (a `.tmp`, a
+ * file the owner put there) is not ours to delete, nor to serve (app.ts).
+ */
+export const PHOTO_NAME = /^[0-9a-f-]{36}\.(?:jpg|png|webp)$/;
 
 /** What `restoreBackup` calls the database it moves aside (services/backup.ts). */
 const SET_ASIDE = /^koydum-onceki-.+\.db$/;

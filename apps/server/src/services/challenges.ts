@@ -60,6 +60,7 @@ import {
   type ParticipantRow,
   type UserRow,
 } from '../db/index.js';
+import { conflict } from '../errors.js';
 import { asVulgarityLevel, toPublicUser } from '../serialize.js';
 import { DEVICE_SOURCES, disputeAwaitingAnswer, isDeviceSource, resolveDisputes } from './entries.js';
 import { isBlockedBetween } from './friends.js';
@@ -105,6 +106,27 @@ export function participantRows(db: Database, challengeId: string): ParticipantR
   return db
     .prepare('SELECT * FROM challenge_participants WHERE challenge_id = ? ORDER BY invited_at ASC, rowid ASC')
     .all(challengeId) as ParticipantRow[];
+}
+
+/**
+ * Refuses one more open çelınc to an account already in
+ * `LIMITS.OPEN_CHALLENGES_MAX` of them (pending or active, `accepted` in it):
+ * creating one, a rematch and a yes each add one. The message stands alone,
+ * as older apps show only that. Call it inside the write's transaction.
+ */
+export function assertRoomForAnotherChallenge(db: Database, userId: string): void {
+  const open = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM challenge_participants p JOIN challenges c ON c.id = p.challenge_id
+        WHERE p.user_id = ? AND p.status = 'accepted' AND c.status IN ('pending', 'active')`,
+    )
+    .get(userId) as { n: number };
+  if (open.n >= LIMITS.OPEN_CHALLENGES_MAX) {
+    throw conflict(
+      'too_many_open',
+      `Aynı anda en çok ${LIMITS.OPEN_CHALLENGES_MAX} çelıncta olabilirsin. Biri bitince yenisine gir.`,
+    );
+  }
 }
 
 export function acceptedParticipants(db: Database, challengeId: string): ParticipantRow[] {
@@ -1978,7 +2000,17 @@ interface NudgeCandidate {
  */
 export function sendNudges(db: Database, now: Date = new Date()): number {
   const iso = nowIso(now);
-  const active = db.prepare(`SELECT * FROM challenges WHERE status = 'active'`).all() as ChallengeRow[];
+  // Only a çelınc with two players in it can have somebody behind somebody:
+  // a "Hemen" one nobody joined is active too, and scoring each of those on
+  // every pass is what thousands of them froze the server with.
+  const active = db
+    .prepare(
+      `SELECT c.* FROM challenges c
+        WHERE c.status = 'active'
+          AND (SELECT COUNT(*) FROM challenge_participants p
+                WHERE p.challenge_id = c.id AND p.status = 'accepted') >= 2`,
+    )
+    .all() as ChallengeRow[];
 
   const candidates = new Map<string, NudgeCandidate[]>();
   const loggedOn = db.prepare(
@@ -1991,14 +2023,28 @@ export function sendNudges(db: Database, now: Date = new Date()): number {
     // the final hour has its own warning on the device; do not pile on
     if (Date.parse(challenge.ends_at) - now.getTime() < 60 * 60_000) continue;
 
-    const standings = computeStandings(db, challenge, now);
-    if (standings.length < 2) continue;
-    const leader = standings[0];
-
     const participants = new Map(
       acceptedParticipants(db, challenge.id).map((row) => [row.user_id, row]),
     );
-    const users = userMap(db, standings.map((view) => view.user.id));
+    const users = userMap(db, [...participants.keys()]);
+    // The checks below that need no standings, asked first: when they rule out
+    // every player, the çelınc is not scored at all (most of them, most of the
+    // day: before noon and after 22:00 everywhere, nobody is nudged).
+    const anyoneToNudge = [...participants.values()].some((row) => {
+      const user = users.get(row.user_id);
+      if (!user || user.deleted_at || user.nudges_enabled === 0) return false;
+      try {
+        const hour = localHour(now, participantTimezone(row, user));
+        return hour >= NUDGE_FROM_HOUR && hour < NUDGE_UNTIL_HOUR;
+      } catch {
+        return false;
+      }
+    });
+    if (!anyoneToNudge) continue;
+
+    const standings = computeStandings(db, challenge, now);
+    if (standings.length < 2) continue;
+    const leader = standings[0];
 
     for (const view of standings) {
       // invited / declined / left rows ride along at rank 0 — not players to nudge

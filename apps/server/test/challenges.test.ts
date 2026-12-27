@@ -4615,3 +4615,67 @@ describe('dev routes', () => {
     expect(response.statusCode).toBe(404);
   });
 });
+
+// A "Hemen" çelınc is active from the moment it is made, and the scheduler
+// scores every active one on every pass: a stranger with the address made
+// thousands and froze the server for a second every 30 s.
+describe('how many çelınclar one account may be in at once', () => {
+  const finalize = (h: TestApp, id: string) => h.app.inject({ method: 'POST', url: `/dev/finalize/${id}` });
+
+  async function fill(h: TestApp, who: RegisteredUser, rivalId: string, count: number): Promise<string[]> {
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const made = await createChallenge(h, who, { title: `Çelınc ${i + 1}`, participantIds: [rivalId] });
+      expect(made.statusCode, `çelınc ${i + 1}`).toBe(201);
+      ids.push(made.json<Challenge>().id);
+    }
+    return ids;
+  }
+
+  it(`refuses a ${LIMITS.OPEN_CHALLENGES_MAX + 1}st, still answers a retry of the last one, and counts no invite waiting for an answer`, async () => {
+    harness = await makeApp({ now: NOW });
+    const ali = await registerUser(harness.app, 'ali', { displayName: 'Ali' });
+    const veli = await registerUser(harness.app, 'veli', { displayName: 'Veli' });
+    befriend(harness.app, ali.me.id, veli.me.id);
+    // Veli's invite, not answered yet: not one of Ali's
+    const invite = (await createChallenge(harness, veli, { title: 'Veli çağırdı', participantIds: [ali.me.id] })).json<Challenge>().id;
+
+    const ids = await fill(harness, ali, veli.me.id, LIMITS.OPEN_CHALLENGES_MAX - 1);
+    const lastPayload = { title: 'Sonuncu', participantIds: [veli.me.id] };
+    const last = await createChallenge(harness, ali, lastPayload);
+    expect(last.statusCode).toBe(201);
+    // the answer to the one that filled the last place got lost: the retry still gets it
+    const retry = await createChallenge(harness, ali, lastPayload);
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json<Challenge>().id).toBe(last.json<Challenge>().id);
+
+    const over = await createChallenge(harness, ali, { title: 'Bir tane daha', participantIds: [veli.me.id] });
+    expect(over.statusCode).toBe(409);
+    expect(over.json().error).toEqual({
+      code: 'too_many_open',
+      message: `Aynı anda en çok ${LIMITS.OPEN_CHALLENGES_MAX} çelıncta olabilirsin. Biri bitince yenisine gir.`,
+    });
+    const yes = await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${invite}/accept` });
+    expect(yes.statusCode).toBe(409);
+    expect(yes.json().error.code).toBe('too_many_open');
+    expect(getParticipant(harness.db, invite, ali.me.id)?.status).toBe('invited');
+
+    // one of them over: the yes goes through
+    expect((await finalize(harness, ids[0]!)).statusCode).toBe(200);
+    expect((await authed(harness.app, ali.token)({ method: 'POST', url: `/challenges/${invite}/accept` })).statusCode).toBe(200);
+  });
+
+  it('refuses a rematch to an account already in as many as it may be', async () => {
+    harness = await makeApp({ now: NOW });
+    const { ali, veli, challengeId } = await finishedChallenge(harness);
+    const ids = await fill(harness, ali, veli.me.id, LIMITS.OPEN_CHALLENGES_MAX);
+
+    const rematch = () => authed(harness!.app, ali.token)({ method: 'POST', url: `/challenges/${challengeId}/rematch` });
+    const refused = await rematch();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.code).toBe('too_many_open');
+
+    expect((await finalize(harness, ids[0]!)).statusCode).toBe(200);
+    expect((await rematch()).statusCode).toBe(201);
+  });
+});

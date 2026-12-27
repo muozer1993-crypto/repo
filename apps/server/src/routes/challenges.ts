@@ -54,6 +54,7 @@ import {
 import {
   acceptedParticipants,
   activateDueChallenges,
+  assertRoomForAnotherChallenge,
   cancelIfAbandoned,
   checkinDaysShort,
   creatorTimezone,
@@ -519,6 +520,8 @@ export default async function challengeRoutes(app: FastifyInstance): Promise<voi
     const run = db.transaction((): ChallengeRow | undefined => {
       const twin = retryTwin(db, me.id, fields, body.participantIds, now);
       if (twin) return twin;
+      // after the twin: a retry of the one that filled the last place still gets it
+      assertRoomForAnotherChallenge(db, me.id);
 
       insertChallenge.run({
         ...fields,
@@ -671,6 +674,7 @@ export default async function challengeRoutes(app: FastifyInstance): Promise<voi
 
     const iso = nowIso(now);
     const run = db.transaction(() => {
+      assertRoomForAnotherChallenge(db, me.id);
       db.prepare(
         "UPDATE challenge_participants SET status = 'accepted', joined_at = ?, timezone = ? WHERE challenge_id = ? AND user_id = ?",
       ).run(iso, me.row.timezone, challenge.id, me.id);

@@ -39,6 +39,7 @@ import { badRequest, conflict, forbidden, notFound, parseBody, type HttpError } 
 import { newId, nowIso, type ChallengeRow, type Database, type ParticipantRow, type UserRow } from '../db/index.js';
 import { toPublicUser, toTaunt } from '../serialize.js';
 import {
+  assertRoomForAnotherChallenge,
   challengeWindow,
   checkinDaysShort,
   computeStandings,
@@ -498,6 +499,7 @@ export default async function socialRoutes(app: FastifyInstance): Promise<void> 
     }
 
     const run = db.transaction(() => {
+      assertRoomForAnotherChallenge(db, me.id);
       db.prepare(
         `INSERT INTO challenges (id, creator_id, type_key, metric_type, direction, unit, title, starts_at, ends_at,
                                  status, reward_text, penalty_text, deadline_time, daily_target, proof_required,

@@ -496,6 +496,15 @@ const PARTICIPANT_FINAL_DAYS = `
 ALTER TABLE challenge_participants ADD COLUMN final_days INTEGER;
 `;
 
+/**
+ * A player's pokes, counted for `pokesSent` (services/stats.ts) on every GET
+ * /me, every entry write and once per kanka in GET /leaderboard. The only
+ * other index on pokes leads with the çelınc, so the count read all of it.
+ */
+const POKES_FROM = `
+CREATE INDEX IF NOT EXISTS idx_pokes_from ON pokes(from_user_id);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { id: '001_init', sql: INIT },
   { id: '002_indexes', sql: INDEXES },
@@ -518,4 +527,5 @@ export const MIGRATIONS: Migration[] = [
   { id: '019_unchecked_invites', sql: UNCHECKED_INVITES },
   { id: '020_whole_window_results', sql: WHOLE_WINDOW_RESULTS },
   { id: '021_participant_final_days', sql: PARTICIPANT_FINAL_DAYS },
+  { id: '022_pokes_from', sql: POKES_FROM },
 ];
