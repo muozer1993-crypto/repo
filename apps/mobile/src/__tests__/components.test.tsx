@@ -790,6 +790,62 @@ describe('a toast and a screen reader', () => {
     expect(shows('Kopyalandı')).toBe(false);
   });
 
+  /** The toast's own frame (the host view the toast's touch setting lands on) and its button. */
+  const toastFrame = () =>
+    tree!.root.findAll((node) => typeof node.type === 'string' && typeof node.props.pointerEvents === 'string')[0]!;
+  const toastButton = () =>
+    toastFrame().findAll((node) => typeof node.type !== 'string' && node.props.accessibilityRole === 'button')[0]!;
+
+  // VoiceOver answers a double-tap by tapping the middle of what it has in
+  // focus: "Geri" under a toast held a minute ran the toast's action and opened
+  // the phone's settings instead of going back
+  it('takes no touch while a screen reader is on, and holds its minute below the header', async () => {
+    jest.useFakeTimers();
+    screenReaderOn.mockResolvedValueOnce(true);
+    render({ label: 'İzin ver', options: SETTINGS_TOAST });
+    act(() => press('İzin ver'));
+    await act(async () => {});
+
+    expect(toastFrame().props.pointerEvents).toBe('none');
+    expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Layout.headerHeight + Spacing.sm);
+  });
+
+  it('runs its action on its own double-tap and goes on the escape scrub, without a touch', async () => {
+    jest.useFakeTimers();
+    const onPress = jest.fn();
+    screenReaderOn.mockImplementation(() => Promise.resolve(true));
+    try {
+      render({ label: 'İzin ver', options: { ...SETTINGS_TOAST, onPress } }, { label: 'Kopyala', options: { title: 'Kopyalandı', kind: 'success' } });
+      act(() => press('İzin ver'));
+      await act(async () => {});
+      act(() => toastButton().props.onAccessibilityTap());
+      expect(onPress).toHaveBeenCalledTimes(1);
+      act(() => jest.advanceTimersByTime(500));
+      expect(shows('Adım izni verilmedi')).toBe(false);
+
+      // a toast without an action takes no touch either, and keeps its place and time
+      act(() => press('Kopyala'));
+      await act(async () => {});
+      expect(toastFrame().props.pointerEvents).toBe('none');
+      expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Spacing.sm);
+      act(() => toastButton().props.onAccessibilityEscape());
+      act(() => jest.advanceTimersByTime(500));
+      expect(shows('Kopyalandı')).toBe(false);
+    } finally {
+      screenReaderOn.mockImplementation(() => Promise.resolve(false));
+    }
+  });
+
+  it('takes its own touch, at the top, while none is on', async () => {
+    jest.useFakeTimers();
+    render({ label: 'İzin ver', options: SETTINGS_TOAST });
+    act(() => press('İzin ver'));
+    await act(async () => {});
+
+    expect(toastFrame().props.pointerEvents).toBe('box-none');
+    expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Spacing.sm);
+  });
+
   // A push that came in while the app is open: the phone shows it as a banner
   // too and reads that out, so Ali's poke was heard twice, and the toast then
   // sat over the back circle for a minute although the phone's list has it.
