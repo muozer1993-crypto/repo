@@ -60,6 +60,7 @@ import {
   type ParticipantRow,
   type UserRow,
 } from '../db/index.js';
+import { conflict } from '../errors.js';
 import { asVulgarityLevel, toPublicUser } from '../serialize.js';
 import { DEVICE_SOURCES, disputeAwaitingAnswer, isDeviceSource, resolveDisputes } from './entries.js';
 import { isBlockedBetween } from './friends.js';
@@ -105,6 +106,27 @@ export function participantRows(db: Database, challengeId: string): ParticipantR
   return db
     .prepare('SELECT * FROM challenge_participants WHERE challenge_id = ? ORDER BY invited_at ASC, rowid ASC')
     .all(challengeId) as ParticipantRow[];
+}
+
+/**
+ * Refuses one more open çelınc to an account already in
+ * `LIMITS.OPEN_CHALLENGES_MAX` of them (pending or active, `accepted` in it):
+ * creating one, a rematch and a yes each add one. The message stands alone,
+ * as older apps show only that. Call it inside the write's transaction.
+ */
+export function assertRoomForAnotherChallenge(db: Database, userId: string): void {
+  const open = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM challenge_participants p JOIN challenges c ON c.id = p.challenge_id
+        WHERE p.user_id = ? AND p.status = 'accepted' AND c.status IN ('pending', 'active')`,
+    )
+    .get(userId) as { n: number };
+  if (open.n >= LIMITS.OPEN_CHALLENGES_MAX) {
+    throw conflict(
+      'too_many_open',
+      `Aynı anda en çok ${LIMITS.OPEN_CHALLENGES_MAX} çelıncta olabilirsin. Biri bitince yenisine gir.`,
+    );
+  }
 }
 
 export function acceptedParticipants(db: Database, challengeId: string): ParticipantRow[] {
@@ -1978,7 +2000,17 @@ interface NudgeCandidate {
  */
 export function sendNudges(db: Database, now: Date = new Date()): number {
   const iso = nowIso(now);
-  const active = db.prepare(`SELECT * FROM challenges WHERE status = 'active'`).all() as ChallengeRow[];
+  // Only a çelınc with two players in it can have somebody behind somebody:
+  // a "Hemen" one nobody joined is active too, and scoring each of those on
+  // every pass is what thousands of them froze the server with.
+  const active = db
+    .prepare(
+      `SELECT c.* FROM challenges c
+        WHERE c.status = 'active'
+          AND (SELECT COUNT(*) FROM challenge_participants p
+                WHERE p.challenge_id = c.id AND p.status = 'accepted') >= 2`,
+    )
+    .all() as ChallengeRow[];
 
   const candidates = new Map<string, NudgeCandidate[]>();
   const loggedOn = db.prepare(
@@ -1986,23 +2018,42 @@ export function sendNudges(db: Database, now: Date = new Date()): number {
       WHERE challenge_id = ? AND user_id = ? AND day_key = ? AND status <> 'rejected'`,
   );
 
-  for (const challenge of active) {
-    if (challenge.metric_type === 'checkin_deadline') continue;
-    // the final hour has its own warning on the device; do not pile on
-    if (Date.parse(challenge.ends_at) - now.getTime() < 60 * 60_000) continue;
+  const nudgedToday = db.prepare('SELECT 1 FROM nudges_sent WHERE user_id = ? AND day_key = ? LIMIT 1');
+  // read once a pass: the same few people play in many çelınclar
+  const readUser = db.prepare('SELECT * FROM users WHERE id = ?');
+  const userRows = new Map<string, UserRow | undefined>();
+  const userOf = (id: string): UserRow | undefined => {
+    if (!userRows.has(id)) userRows.set(id, readUser.get(id) as UserRow | undefined);
+    return userRows.get(id);
+  };
+  // a zone's hour and day, once a pass; null for one the runtime cannot read
+  const clocks = new Map<string, { hour: number; dayKey: string } | null>();
+  const clockIn = (timezone: string): { hour: number; dayKey: string } | null => {
+    if (!clocks.has(timezone)) {
+      try {
+        clocks.set(timezone, { hour: localHour(now, timezone), dayKey: todayKey(timezone, now) });
+      } catch {
+        clocks.set(timezone, null);
+      }
+    }
+    return clocks.get(timezone) ?? null;
+  };
 
+  // People with a candidate on a day already used (in that çelınc's zone): the
+  // check below sends them nothing, whatever else they have, so their other
+  // çelınclar need not be gone through for them.
+  const spent = new Set<string>();
+
+  /** Adds the nudges `challenge` has for its players to `candidates`. */
+  const collect = (challenge: ChallengeRow, participants: Map<string, ParticipantRow>): void => {
     const standings = computeStandings(db, challenge, now);
-    if (standings.length < 2) continue;
+    if (standings.length < 2) return;
     const leader = standings[0];
-
-    const participants = new Map(
-      acceptedParticipants(db, challenge.id).map((row) => [row.user_id, row]),
-    );
-    const users = userMap(db, standings.map((view) => view.user.id));
 
     for (const view of standings) {
       // invited / declined / left rows ride along at rank 0 — not players to nudge
       if (view.status !== 'accepted') continue;
+      if (spent.has(view.user.id)) continue;
       // the leader, and whoever shares first place with them, has nobody ahead
       if (leader.rank >= view.rank) continue;
       // On screen time a player with nothing reported sits at the missing-day
@@ -2022,21 +2073,16 @@ export function sendNudges(db: Database, now: Date = new Date()): number {
       const reference = Math.abs(ahead.score) || Math.abs(view.score);
       if (reference > 0 && gap / reference < NUDGE_MIN_RELATIVE_GAP) continue;
 
-      const user = users.get(view.user.id);
+      const user = userOf(view.user.id);
       if (!user || user.deleted_at) continue;
       // switched off in Ayarlar; checked before the claim, so switching it back
       // on the same afternoon still gets today's nudge
       if (user.nudges_enabled === 0) continue;
 
       const timezone = participantTimezone(participants.get(user.id), user);
-      let hour: number;
-      let dayKey: string;
-      try {
-        hour = localHour(now, timezone);
-        dayKey = todayKey(timezone, now);
-      } catch {
-        continue;
-      }
+      const clock = clockIn(timezone);
+      if (!clock) continue;
+      const { hour, dayKey } = clock;
       if (hour < NUDGE_FROM_HOUR || hour >= NUDGE_UNTIL_HOUR) continue;
       // The sliver of a day `scoringWindow` leaves out of their yes/no or
       // screen-time days: "Bugünü kaçırma" would send them to a day the server
@@ -2075,10 +2121,50 @@ export function sendNudges(db: Database, now: Date = new Date()): number {
         logged,
       });
       candidates.set(user.id, mine);
+      if (nudgedToday.get(user.id, dayKey)) spent.add(user.id);
     }
+  };
+
+  /**
+   * Çelınclar in which everybody who could hear a nudge now has already had
+   * the day's, in that çelınc's day: scored, they could only add a candidate
+   * the day's check below throws out, with all the rest of that person's. Most
+   * afternoons that is nearly all of them, so they are scored only for a player
+   * with a candidate somewhere else, whom one here would still stop (pinned to
+   * another zone there: somebody who moved between the two joins).
+   */
+  const heldBack: { challenge: ChallengeRow; participants: Map<string, ParticipantRow>; players: string[] }[] = [];
+
+  for (const challenge of active) {
+    if (challenge.metric_type === 'checkin_deadline') continue;
+    // the final hour has its own warning on the device; do not pile on
+    if (Date.parse(challenge.ends_at) - now.getTime() < 60 * 60_000) continue;
+
+    const participants = new Map(
+      acceptedParticipants(db, challenge.id).map((row) => [row.user_id, row]),
+    );
+    // The checks below that need no standings, asked first: when they rule out
+    // every player, the çelınc is not scored at all (most of them, most of the
+    // day: before noon and after 22:00 everywhere, nobody is nudged).
+    const reachable: { userId: string; dayKey: string }[] = [];
+    for (const row of participants.values()) {
+      const user = userOf(row.user_id);
+      if (!user || user.deleted_at || user.nudges_enabled === 0) continue;
+      const clock = clockIn(participantTimezone(row, user));
+      if (!clock || clock.hour < NUDGE_FROM_HOUR || clock.hour >= NUDGE_UNTIL_HOUR) continue;
+      reachable.push({ userId: user.id, dayKey: clock.dayKey });
+    }
+    if (reachable.length === 0) continue;
+    if (reachable.every(({ userId, dayKey }) => nudgedToday.get(userId, dayKey))) {
+      heldBack.push({ challenge, participants, players: reachable.map(({ userId }) => userId) });
+      continue;
+    }
+    collect(challenge, participants);
+  }
+  for (const held of heldBack) {
+    if (held.players.some((id) => candidates.has(id) && !spent.has(id))) collect(held.challenge, held.participants);
   }
 
-  const nudgedToday = db.prepare('SELECT 1 FROM nudges_sent WHERE user_id = ? AND day_key = ? LIMIT 1');
   const claim = db.prepare(
     'INSERT OR IGNORE INTO nudges_sent (challenge_id, user_id, day_key) VALUES (?, ?, ?)',
   );

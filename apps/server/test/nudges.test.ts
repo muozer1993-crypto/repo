@@ -722,3 +722,45 @@ describe('mid-day nudges across a block', () => {
     expect(nudgesOf(harness, can.me.id)[0]!.body).toContain('Ali sana 4 bardak');
   });
 });
+
+// A çelınc whose players who could hear a nudge have all had the day's is not
+// scored any more (most of them, most afternoons). One of them can still
+// matter: a player pinned to another zone in another çelınc (somebody who moved
+// between the two joins) has a candidate there, and the day used here stops it.
+describe('mid-day nudges for a player pinned to two zones', () => {
+  // 07:30 UTC on 6 January: 21:30 of the 5th in Honolulu, 12:30 of the 6th in Karachi
+  const NOW = '2026-01-06T07:30:00.000Z';
+
+  it('still lets the day already used in one çelınc stop the nudge of the other', async () => {
+    harness = await makeApp({ now: NOW });
+    const app = harness.app;
+    const ali = await registerUser(app, 'ali', { displayName: 'Ali' });
+    const veli = await registerUser(app, 'veli', { displayName: 'Veli' });
+    const can = await registerUser(app, 'can', { displayName: 'Can' });
+    const window = { startsAt: '2026-01-01T00:00:00.000Z', endsAt: '2026-01-10T00:00:00.000Z' };
+    const inHonolulu = seedActive(app, { creatorId: veli.me.id, accepted: [veli.me.id, ali.me.id], ...window });
+    const inKarachi = seedActive(app, { creatorId: can.me.id, accepted: [can.me.id, ali.me.id], ...window });
+    const pin = app.db.prepare('UPDATE challenge_participants SET timezone = ? WHERE challenge_id = ?');
+    pin.run('Pacific/Honolulu', inHonolulu);
+    pin.run('Asia/Karachi', inKarachi);
+    // Ali is far behind in both
+    addSteps(app, inHonolulu, veli.me.id, '2026-01-05', 12_000);
+    addSteps(app, inHonolulu, ali.me.id, '2026-01-05', 1_000);
+    addSteps(app, inKarachi, can.me.id, '2026-01-06', 12_000);
+    addSteps(app, inKarachi, ali.me.id, '2026-01-06', 1_000);
+    // Honolulu's 5 January is used, Ali's and Veli's: nobody there to nudge now
+    const used = app.db.prepare('INSERT INTO nudges_sent (challenge_id, user_id, day_key) VALUES (?, ?, ?)');
+    used.run(inHonolulu, ali.me.id, '2026-01-05');
+    used.run(inHonolulu, veli.me.id, '2026-01-05');
+
+    // Ali is behind in Honolulu on a day already used: that holds back the
+    // whole nudge, the Karachi one with it, as it always did
+    expect(sendNudges(app.db, app.now())).toBe(0);
+    expect(nudgesOf(harness, ali.me.id)).toHaveLength(0);
+
+    // with Ali's Honolulu day free again, the same afternoon has one for Ali
+    app.db.prepare('DELETE FROM nudges_sent WHERE user_id = ?').run(ali.me.id);
+    expect(sendNudges(app.db, app.now())).toBe(1);
+    expect(nudgesOf(harness, ali.me.id)).toHaveLength(1);
+  });
+});
