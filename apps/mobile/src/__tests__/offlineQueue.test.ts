@@ -7,10 +7,13 @@ import {
   dropParked,
   enqueueEntry,
   flushQueue,
+  ownerOfToken,
   pendingForChallenge,
   readQueue,
   removeFromQueue,
+  tokenOwnerId,
 } from '@/services/offlineQueue';
+import { toBase64Url, utf8 } from '@/utils/hmac';
 
 const body = (dayKey: string, value: number) => ({
   dayKey,
@@ -552,6 +555,70 @@ describe('two accounts on one phone', () => {
       'c1:2026-09-07:checkin:',
       'ali/c1:2026-09-08:checkin:',
     ]);
+  });
+});
+
+/** A session token as our server signs it: `{ sub, ver }`. */
+function tokenFor(userId: string): string {
+  const part = (value: object) => toBase64Url(utf8(JSON.stringify(value)));
+  return `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: userId, ver: 0, iat: 1798000000 })}.c2lnbmF0dXJl`;
+}
+
+describe('the account a token is for', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+  });
+
+  it('is the sub the server signed into it', () => {
+    expect(tokenOwnerId(tokenFor('user-ayla'))).toBe('user-ayla');
+    expect(tokenOwnerId(null)).toBeNull();
+    expect(tokenOwnerId('tok')).toBeNull();
+    expect(tokenOwnerId('a.b@d.c')).toBeNull();
+    expect(tokenOwnerId(`x.${toBase64Url(utf8('{"ver":0}'))}.y`)).toBeNull();
+    expect(tokenOwnerId(`x.${toBase64Url(utf8('[1]'))}.y`)).toBeNull();
+    expect(tokenOwnerId(`x.${toBase64Url(utf8('null'))}.y`)).toBeNull();
+  });
+
+  it("is the stored profile's for a token that names nobody", async () => {
+    await setJson(StorageKeys.me, { id: 'ali' });
+    expect(await ownerOfToken('tok')).toBe('ali');
+    expect(await ownerOfToken(tokenFor('veli'))).toBe('veli');
+  });
+});
+
+// On the web every tab of the browser shares the stored profile: the one
+// there may be another tab's account, and its parked entries went up with
+// this tab's token (Cem's tab sent Ayla's 7 bardak as Cem's).
+describe('two accounts in two tabs of one browser', () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+  });
+
+  it("sends with a tab's token only that account's parked entries, whoever's profile is stored", async () => {
+    await setJson(StorageKeys.me, { id: 'ayla' });
+    await enqueueEntry('c1', body('2026-09-08', 7), 'c1:2026-09-08:manual:', undefined, 'Su', 'ayla');
+    await enqueueEntry('c1', body('2026-09-08', 3), 'c1:2026-09-08:manual:', undefined, 'Su', 'cem');
+
+    // Cem's tab drains while Ayla's tab stored her profile last
+    const addEntry = jest.fn().mockResolvedValue({});
+    const cem = { addEntry, token: tokenFor('cem') } as unknown as Parameters<typeof flushQueue>[0];
+    const result = await flushQueue(cem);
+
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith('c1', body('2026-09-08', 3));
+    expect(result).toEqual({ sent: 1, dropped: 0, remaining: 0 });
+    expect((await readQueue()).map((item) => [item.ownerId, item.body.value])).toEqual([['ayla', 7]]);
+  });
+
+  it("finds a tab's own parked check-in, not the stored profile's", async () => {
+    const checkin = { dayKey: '2026-09-08', value: 1, source: 'checkin', clientTime: '2026-09-08T20:10:00.000Z' };
+    await setJson(StorageKeys.me, { id: 'ayla' });
+    await enqueueEntry('c1', checkin, 'c1:2026-09-08:checkin:', undefined, 'Erken', 'cem');
+
+    expect((await pendingForChallenge('c1', tokenFor('cem'))).map((item) => item.id)).toEqual([
+      'cem/c1:2026-09-08:checkin:',
+    ]);
+    expect(await pendingForChallenge('c1', tokenFor('ayla'))).toEqual([]);
   });
 });
 

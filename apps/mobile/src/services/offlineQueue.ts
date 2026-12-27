@@ -1,6 +1,7 @@
 import { StorageKeys, getJson, setJson } from '@/lib/storage';
 import type { ApiClient } from '@/lib/api';
 import { ApiError } from '@/lib/api';
+import { fromBase64Url } from '@/utils/hmac';
 
 /**
  * A phone loses its connection in a stairwell, on the metro, in the gym
@@ -91,6 +92,34 @@ const PHOTO_HOLD_MS = 60 * 60 * 1000;
 export async function currentOwnerId(): Promise<string | null> {
   const me = await getJson<{ id?: unknown }>(StorageKeys.me);
   return me && typeof me.id === 'string' ? me.id : null;
+}
+
+/**
+ * The account a session token is for: the `sub` our server signs into it
+ * (`{ sub, ver }`). Null without a token, or for one that is not a JWT naming
+ * an account.
+ */
+export function tokenOwnerId(token: string | null | undefined): string | null {
+  const payload = token?.split('.')[1];
+  const bytes = payload ? fromBase64Url(payload) : null;
+  if (!bytes) return null;
+  try {
+    const claims = JSON.parse(String.fromCharCode(...bytes)) as { sub?: unknown } | null;
+    return typeof claims?.sub === 'string' && claims.sub ? claims.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The account whose parked entries go with `token`: the one the token is for.
+ * Not the stored profile: on the web every tab of the browser shares it, and
+ * the one there may be another tab's account, whose entries then went up with
+ * this tab's token. A token that names nobody falls back to it (the
+ * background task's stored token and profile are one pair).
+ */
+export async function ownerOfToken(token: string | null | undefined): Promise<string | null> {
+  return tokenOwnerId(token) ?? (await currentOwnerId());
 }
 
 /**
@@ -332,8 +361,9 @@ async function sendQueuedPhoto(client: ApiClient, uri: string): Promise<PhotoOut
   }
 }
 
-export async function pendingForChallenge(challengeId: string): Promise<PendingEntry[]> {
-  const [queue, owner] = await Promise.all([readQueue(), currentOwnerId()]);
+/** This çelınc's parked entries of the account `token` is for (`ownerOfToken`). */
+export async function pendingForChallenge(challengeId: string, token?: string | null): Promise<PendingEntry[]> {
+  const [queue, owner] = await Promise.all([readQueue(), ownerOfToken(token)]);
   // another account's entries wait for it: its parked "Geldim" is not this account's tap
   return queue.filter(
     (item) =>
@@ -380,8 +410,8 @@ export function flushQueue(client: ApiClient): Promise<FlushResult> {
 }
 
 async function runFlush(client: ApiClient): Promise<FlushResult> {
-  const [all, ownerNow] = await Promise.all([readQueue(), currentOwnerId()]);
-  // the client carries the account logged in now: another account's entries wait for it
+  const [all, ownerNow] = await Promise.all([readQueue(), ownerOfToken(client.token)]);
+  // only the entries of the account the client's token is for: another account's wait for it
   const mine = (item: PendingEntry) => !item.ownerId || item.ownerId === ownerNow;
   const queue = all.filter(mine);
   if (queue.length === 0) return { sent: 0, dropped: 0, remaining: 0 };

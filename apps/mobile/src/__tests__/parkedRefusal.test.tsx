@@ -18,6 +18,7 @@ import { StorageKeys, setJson } from '@/lib/storage';
 import { enqueueEntry, flushQueue, readQueue } from '@/services/offlineQueue';
 import { useAuth } from '@/store/auth';
 import { safeTodayKey } from '@/utils/datetime';
+import { toBase64Url, utf8 } from '@/utils/hmac';
 
 jest.mock('expo-router', () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => false },
@@ -307,6 +308,81 @@ describe('an entry written while a Wi-Fi login page answers for the server', () 
       const [item] = await readQueue();
       expect(item?.challengeId).toBe('c3');
       expect(item?.challengeTitle).toBe('Sabah koşusu');
+      act(() => {
+        tree.unmount();
+      });
+      client.clear();
+    } finally {
+      (global as unknown as { fetch: unknown }).fetch = realFetch;
+    }
+  });
+});
+
+// On the web every tab of the browser shares the stored profile, and the one
+// there may be another tab's account: this tab's parked entries and refusals
+// are the ones of the account its token is for.
+describe('two accounts in two tabs of one browser', () => {
+  const AYLA = { ...ME, id: 'u-ayla', username: 'ayla', displayName: 'Ayla' } as Me;
+  const CEM = { ...ME, id: 'u-cem', username: 'cem', displayName: 'Cem' } as Me;
+  /** A session token as our server signs it: `{ sub, ver }`. */
+  const tokenFor = (me: Me) => {
+    const part = (value: object) => toBase64Url(utf8(JSON.stringify(value)));
+    return `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: me.id, ver: 0 })}.c2lnbmF0dXJl`;
+  };
+
+  it("tells this tab only its own account's refusal, whoever's profile is stored", async () => {
+    appState.currentState = 'active';
+    // Ayla's tab stored her profile last and had an entry refused
+    await setJson(StorageKeys.me, AYLA);
+    const yesterday = addDays(safeTodayKey('Europe/Istanbul'), -1);
+    const day = { dayKey: yesterday, value: 7, source: 'manual', clientTime: new Date().toISOString() };
+    await enqueueEntry('c1', day, 'c1:gun', undefined, 'Ayla su içiyor', AYLA.id);
+    await flushQueue(new ApiClient({ baseUrl: 'http://192.168.1.20:4000', token: tokenFor(AYLA) }));
+    expect((await readQueue()).map((item) => item.failedReason)).toEqual(['Süre bitti, artık giriş yok.']);
+
+    // Cem's tab comes to the front
+    useAuth.setState({ token: tokenFor(CEM), me: CEM });
+    const tree = render();
+    await settle();
+
+    expect(texts(tree).filter((text) => text.includes('gönderilemedi') || text.includes('Ayla su içiyor'))).toEqual([]);
+    expect((await readQueue()).map((item) => [item.ownerId, item.failedReason])).toEqual([
+      [AYLA.id, 'Süre bitti, artık giriş yok.'],
+    ]);
+  });
+
+  it("parks this tab's write under the account its token is for", async () => {
+    addEntry.mockRestore();
+    const realFetch = global.fetch;
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(async () => {
+      throw new TypeError('Network request failed');
+    });
+    try {
+      await setJson(StorageKeys.me, AYLA);
+      useAuth.setState({ token: tokenFor(CEM), me: CEM });
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: 0 } },
+      });
+      const hook: { add: ReturnType<typeof useAddEntry>['mutateAsync'] | null } = { add: null };
+      function Probe() {
+        hook.add = useAddEntry('c3').mutateAsync;
+        return null;
+      }
+      let tree!: ReactTestRenderer;
+      act(() => {
+        tree = create(
+          <QueryClientProvider client={client}>
+            <Probe />
+          </QueryClientProvider>
+        );
+      });
+      let result: AddEntryResult | undefined;
+      await act(async () => {
+        result = await hook.add?.({ dayKey: '2026-09-08', value: 3, source: 'manual', clientTime: '2026-09-08T10:00:00.000Z' });
+      });
+
+      expect(result?.queued).toBe(true);
+      expect((await readQueue()).map((item) => [item.ownerId, item.body.value])).toEqual([[CEM.id, 3]]);
       act(() => {
         tree.unmount();
       });

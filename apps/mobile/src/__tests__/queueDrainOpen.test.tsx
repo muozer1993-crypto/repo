@@ -64,6 +64,8 @@ jest.mock('@/services/offlineQueue', () => ({
   flushQueue: (client: unknown) => mockFlush(client),
   readQueue: async () => mockQueue.items,
   currentOwnerId: async () => 'u1',
+  // the account the bridge's token is for
+  ownerOfToken: async () => 'u1',
   // told, then gone, as the real one does
   clearFailed: async (ids: string[]) => {
     mockQueue.items = mockQueue.items.filter((item) => !ids.includes(item.id));

@@ -18,7 +18,7 @@ import {
   routeForNotificationData,
   type NotificationRoute,
 } from '@/services/notifications';
-import { clearFailed, currentOwnerId, flushQueue, readQueue } from '@/services/offlineQueue';
+import { clearFailed, flushQueue, ownerOfToken, readQueue } from '@/services/offlineQueue';
 import { flushPendingPushClear } from '@/services/pushClear';
 import { refreshReminders } from '@/services/reminders';
 import { startForegroundStepTracking } from '@/services/steps';
@@ -381,7 +381,8 @@ export function NotificationBridge() {
     // anything logged while offline goes out as soon as we can reach the server
     const drain = async () => {
       try {
-        const result = await flushQueue(makeClient());
+        const client = makeClient();
+        const result = await flushQueue(client);
         if (result.sent > 0) {
           void queryClient.invalidateQueries({ queryKey: ['challenges'] });
           void queryClient.invalidateQueries({ queryKey: ['challenge'] });
@@ -400,7 +401,7 @@ export function NotificationBridge() {
         // Only this account's: another account's refusal waits, failed, for its
         // owner. Told to whoever had the phone next, it showed them somebody
         // else's çelınc and was cleared before its owner ever heard.
-        const owner = await currentOwnerId();
+        const owner = await ownerOfToken(client.token);
         const failed = (await readQueue()).filter(
           (item) => item.failedReason && (!item.ownerId || item.ownerId === owner)
         );
@@ -485,7 +486,9 @@ export function NotificationBridge() {
       if (retrying || AppState.currentState !== 'active') return;
       retrying = true;
       try {
-        const [queue, owner] = await Promise.all([readQueue(), currentOwnerId()]);
+        // this tab's account, as the drain's flush sends: on the web the stored
+        // profile may be another tab's
+        const [queue, owner] = await Promise.all([readQueue(), ownerOfToken(makeClient().token)]);
         const waiting = queue.some(
           (item) =>
             !item.failedReason &&

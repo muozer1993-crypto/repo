@@ -65,6 +65,7 @@ jest.mock('@/services/offlineQueue', () => ({
   readQueue: async () => [],
   clearFailed: async () => {},
   currentOwnerId: async () => 'me-1',
+  ownerOfToken: async () => 'me-1',
 }));
 jest.mock('@/services/inboxNotifier', () => ({
   deliverNewInbox: async () => ({ surface: 'in-app', items: [] }),

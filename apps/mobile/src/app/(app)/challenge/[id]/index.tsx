@@ -1377,7 +1377,7 @@ function CheckinAction({ id, detail, level, today, tz, dayKeys }: ActionProps) {
       // Another tap while the first one waits replaces it in the queue but keeps
       // its time: that is when "Geldim" was pressed, and what a server that
       // slept through it goes by.
-      const parked = (await pendingForChallenge(id)).find(
+      const parked = (await pendingForChallenge(id, useAuth.getState().token)).find(
         (item) => item.body.source === 'checkin' && item.body.dayKey === today
       );
       const response = await addEntry.mutateAsync({

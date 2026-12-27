@@ -21,11 +21,11 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClie
 import { ApiError, type ApiClient } from '@/lib/api';
 import { qk } from '@/lib/query';
 import {
-  currentOwnerId,
   dropParked,
   enqueueEntry,
   flushQueue,
   holdParked,
+  ownerOfToken,
   releaseParked,
   uploadLocalPhoto,
 } from '@/services/offlineQueue';
@@ -469,10 +469,10 @@ export function useAddEntry(id: string, options: { append?: boolean } = {}) {
     mutationFn: async ({ proofLocalUri, ...body }) => {
       const key = `${id}:${body.dayKey}:${body.source}:${body.sessionId ?? ''}${append ? `:${body.clientTime}` : ''}`;
       // The account that tapped, once, as the queue reads it everywhere else:
-      // the request goes with its token, and a logout while it is out (the
-      // form closes, the write runs on) must not park, drop or drain it under
-      // whoever is logged in when it answers.
-      const owner = await currentOwnerId();
+      // the one this client's token is for, since the request goes with it.
+      // A logout while it is out (the form closes, the write runs on) must not
+      // park, drop or drain it under whoever is logged in when it answers.
+      const owner = await ownerOfToken(api.token);
       // a page from a Wi-Fi portal or a proxy is not our server saying no (lib/api.ts).
       // A 507 is: the server's disk is full, or too full for the photo, the
       // connection is fine, and the form shows its message (remove the photo, or
@@ -501,7 +501,7 @@ export function useAddEntry(id: string, options: { append?: boolean } = {}) {
         await dropParked(key, owner).catch(() => {});
         // a successful write is a good moment to drain anything parked earlier,
         // while the same account is logged in: this client carries its token
-        if ((await currentOwnerId()) === owner) void flushQueue(api).catch(() => {});
+        if ((await ownerOfToken(useAuth.getState().token)) === owner) void flushQueue(api).catch(() => {});
         return { ...result, queued: false };
       } catch (error) {
         if (parkable(error)) {
