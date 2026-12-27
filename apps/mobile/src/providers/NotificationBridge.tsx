@@ -410,7 +410,8 @@ export function NotificationBridge() {
           (item) => item.failedReason && (!item.ownerId || item.ownerId === owner)
         );
         const [first] = failed;
-        if (first) {
+        // (and still signed in after those two reads of storage)
+        if (first && useAuth.getState().token === tokenNow) {
           // the server refused these for good; say so once, then stop holding them
           const title = first.challengeTitle ?? cachedChallengeTitle(queryClient, first.challengeId);
           // "Bugün" as that çelınc counts it, the day the entry was written for

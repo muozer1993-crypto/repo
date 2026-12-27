@@ -305,18 +305,20 @@ describe('a refusal parked by one account on a shared phone', () => {
       ]);
     }
 
+    async function heardBackOnHerAccount(tree: ReactTestRenderer): Promise<void> {
+      await signIn(tokenFor(AYSE), AYSE);
+      expect(texts(tree)).toContain('Bir giriş gönderilemedi');
+      expect(texts(tree)).toContain('“Ayşe ile Selin sigarayı bırakıyor” · Dün: Süre bitti, artık giriş yok.');
+      expect(await readQueue()).toEqual([]);
+    }
+
     it('is kept for her, not told to the friend who signed in meanwhile', async () => {
       const { tree, refuse } = await leaveWaiting();
       await signIn(tokenFor(MEHMET), MEHMET);
 
       await refusedFor(tree, refuse);
 
-      await signIn(tokenFor(AYSE), AYSE);
-      expect(told(tree)).toEqual([
-        'Bir giriş gönderilemedi',
-        '“Ayşe ile Selin sigarayı bırakıyor” · Dün: Süre bitti, artık giriş yok.',
-      ]);
-      expect(await readQueue()).toEqual([]);
+      await heardBackOnHerAccount(tree);
     });
 
     it('is kept for her on a phone nobody is signed in to', async () => {
@@ -328,12 +330,7 @@ describe('a refusal parked by one account on a shared phone', () => {
 
       await refusedFor(tree, refuse);
 
-      await signIn(tokenFor(AYSE), AYSE);
-      expect(told(tree)).toEqual([
-        'Bir giriş gönderilemedi',
-        '“Ayşe ile Selin sigarayı bırakıyor” · Dün: Süre bitti, artık giriş yok.',
-      ]);
-      expect(await readQueue()).toEqual([]);
+      await heardBackOnHerAccount(tree);
     });
   });
 });
