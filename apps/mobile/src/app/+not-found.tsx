@@ -1,5 +1,4 @@
-import { router, useIsFocused } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router } from 'expo-router';
 import { StyleSheet } from 'react-native';
 
 import { EmptyState } from '@/components/EmptyState';
@@ -19,24 +18,9 @@ import { leaveForTab } from '@/utils/navigation';
  * it was.
  */
 export default function NotFoundScreen() {
-  const signedIn = useAuth((s) => !!s.token);
-  const focused = useIsFocused();
-
-  // The session ended with this screen in the stack: a 401 while it shows, or
-  // "Çıkış yap" in Ayarlar, which the offline strip opens over any screen. The
-  // guard takes the app away and this is what is left, where the login
-  // belongs. Only once it is in front again, and on the next tick: in this one
-  // the root stack is still losing the app.
-  const [cameSignedIn] = useState(signedIn);
-  const sessionEnded = cameSignedIn && !signedIn;
-  useEffect(() => {
-    if (!sessionEnded || !focused) return;
-    const timer = setTimeout(() => router.replace('/(auth)/login'), 0);
-    return () => clearTimeout(timer);
-  }, [sessionEnded, focused]);
-
+  const token = useAuth((s) => s.token);
   const leave = () => {
-    if (signedIn) leaveForTab('/(app)/(tabs)');
+    if (token) leaveForTab('/(app)/(tabs)');
     // Signed out, a link that came with the app open lies over the login or
     // the sign-up form: a replace put a second login on them, and back from
     // it showed the first again.

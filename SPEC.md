@@ -882,7 +882,7 @@ secondary `#FFD400`). Plugins: expo-router (`sitemap: false`: its own `/_sitemap
 English and outside the root layout, is not built, and that address lands on `+not-found.tsx` like any other that matches
 nothing; `__tests__/appConfig.test.ts` guards it. On the web the app config is written into the bundle when Metro transforms
 expo-constants, and Metro's cache does not know app.json changed: an export from a cache older than the change keeps the old
-setting, so after a change to app.json the web export takes `--clear`, which `npm run export:web` passes),
+setting, so after a change to app.json the web export takes `--clear`, as e2e/smoke.mjs always passes),
 expo-splash-screen, expo-notifications (icon, color, defaultChannel `koydum`),
 expo-secure-store, expo-image-picker (camera + photos Turkish permission strings), expo-sensors (`motionPermission` Turkish),
 expo-task-manager, expo-background-task, expo-localization, expo-web-browser, react-native-health-connect,
@@ -966,11 +966,9 @@ _layout.tsx                 providers (QueryClientProvider, GestureHandlerRootVi
                             button leaves that as it was: signed in `leaveForTab` home, as the invite link leaves the root
                             stack (over the welcome slides only back down to them); signed out back to the login or the
                             sign-up form under it (`canGoBack`), and a `replace` to /(auth)/login only on a cold start (a
-                            replace over them stacked a second login). When the session ends with the screen up (a 401,
-                            or "Çıkış yap" in Ayarlar, which the offline strip opens over it) the guard takes the app and
-                            leaves this screen: once in front (`useIsFocused`) it replaces itself with the login, on the
-                            next tick. Without the file expo-router draws its own "Unmatched Route" in English,
-                            outside this layout: no toast over it, and on the web the one page without the title
+                            replace over them stacked a second login). Without the file expo-router draws its own
+                            "Unmatched Route" in English, outside this layout: no toast over it, and on the web the one
+                            page without the title
 (auth)/login.tsx            username/password, link to register, forgot-password hint (ask the server's owner), "Sunucu adresi" link; after a 401 logout shows the server's reason once (store `sessionEndReason`, e.g. "Şifren değişti, bu telefondaki oturum kapandı. Yeni şifreyle gir."), or "Oturumun düşmüş, bir daha gir." when it gave none (store `sessionEnded`, both cleared on mount); ChooseServerCard on top while no server is chosen (3.2)
 (auth)/register.tsx         + display name (the username field folds as typed: "Şeyma" shows as seyma), vulgarity level picker (with live preview of a taunt at that level); ChooseServerCard like login. A 409 `username_taken` for the very name and password of an earlier try that got no answer (status 0 or `server_down`) signs in with them through POST /auth/login and goes on as after a sign-up (onboarding): that try made the account, and the friend used to sign up as zeynep2 beside an empty zeynep. A wrong password there keeps "kapılmış"; no answer again says so
 (auth)/server.tsx           edit server URL or paste an invite link (parsePastedInvite; a code in it is parked as the pending invite on "Kaydet"), "Bağlantıyı test et" → GET /health; "Tahminimi kullan" hidden on a phone when the guess is loopback

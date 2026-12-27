@@ -11,5 +11,5 @@ bölüm 3.
   `npx expo export --platform web`. Bunlardan kökteki `npm test` yalnızca jest testlerini,
   `npm run typecheck` tsc kontrolünü, `npm run lint` de `expo lint`'i çalıştırır; web derlemesini
   (`npx expo export --platform web`) kökte çalıştıran bir komut yok, onu burada ayrıca dene.
-  `app.json` değiştiyse web derlemesini `--clear` ile al (`npm run export:web` öyle alır): Metro'nun
-  önbelleği eski ayarı paketin içinde tutar.
+  `app.json` değiştiyse web derlemesini sonuna `--clear` ekleyerek al: Metro'nun önbelleği eski
+  ayarı paketin içinde tutar.

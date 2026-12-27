@@ -67,7 +67,7 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "export:web": "expo export --platform web --clear"
+    "export:web": "expo export --platform web"
   },
   "private": true,
   "jest": {

@@ -8,8 +8,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import NotFoundScreen from '@/app/+not-found';
 
 const mockRouter = { replace: jest.fn(), back: jest.fn(), dismissAll: jest.fn(), navigate: jest.fn() };
-/** whether anything lies under the screen on the root stack, and whether the screen is the one in front */
-const mockStack = { under: false, focused: true };
+/** whether anything lies under the screen on the root stack */
+const mockStack = { under: false };
 
 jest.mock('expo-router', () => ({
   router: {
@@ -20,7 +20,6 @@ jest.mock('expo-router', () => ({
     dismissAll: () => mockRouter.dismissAll(),
     navigate: (href: string) => mockRouter.navigate(href),
   },
-  useIsFocused: () => mockStack.focused,
 }));
 
 const mockAuth: { token: string | null; onboarding: boolean } = { token: null, onboarding: false };
@@ -33,22 +32,18 @@ jest.mock('@/store/auth', () => ({
 
 let tree: ReactTestRenderer | null = null;
 
-const app = () => (
-  <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
-    <NotFoundScreen />
-  </SafeAreaProvider>
-);
-
 function render(): ReactTestRenderer {
   act(() => {
-    tree = create(app());
+    tree = create(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } }}>
+        <NotFoundScreen />
+      </SafeAreaProvider>
+    );
   });
   return tree!;
 }
 
-/** The store or the stack changed under the screen: it draws again, as the hooks would have it. */
-const redraw = () => act(() => tree!.update(app()));
-/** The tick after: what the screen put off until the root stack had settled. */
+/** The tick after: leaveForTab goes to the tab once the root stack is off the link. */
 const nextTick = () => act(() => jest.advanceTimersByTime(0));
 
 /** Every string drawn on screen. */
@@ -70,7 +65,6 @@ afterEach(() => {
   mockAuth.token = null;
   mockAuth.onboarding = false;
   mockStack.under = false;
-  mockStack.focused = true;
 });
 
 describe('an address that leads to no screen', () => {
@@ -130,69 +124,6 @@ describe('an address that leads to no screen', () => {
     expect(mockRouter.dismissAll).toHaveBeenCalledTimes(1);
     nextTick();
     expect(mockRouter.navigate).not.toHaveBeenCalled();
-    expect(mockRouter.replace).not.toHaveBeenCalled();
-  });
-});
-
-describe('an address that leads to no screen, when the session ends with it up', () => {
-  // A 401 while it shows: the guard takes the app away and this screen is what
-  // is left, where every other screen gives way to the login
-  it('gives way to the login', () => {
-    mockAuth.token = 'tok';
-    render();
-    mockAuth.token = null;
-    redraw();
-    // not in the tick the root stack is losing the app in
-    expect(mockRouter.replace).not.toHaveBeenCalled();
-    nextTick();
-    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
-    expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login');
-  });
-
-  // "Çıkış yap" in Ayarlar, which the offline strip opened over it: the screen
-  // came back to the front with nobody signed in
-  it('gives way once it is in front again, not from under another screen', () => {
-    mockAuth.token = 'tok';
-    render();
-    mockStack.focused = false;
-    redraw();
-    mockAuth.token = null;
-    redraw();
-    nextTick();
-    // a replace from under it would take the screen in front away instead
-    expect(mockRouter.replace).not.toHaveBeenCalled();
-
-    mockStack.focused = true;
-    redraw();
-    nextTick();
-    expect(mockRouter.replace).toHaveBeenCalledTimes(1);
-    expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/login');
-  });
-
-  it('stays for a reader who came signed out, and through a renewed token', () => {
-    render();
-    redraw();
-    nextTick();
-    expect(mockRouter.replace).not.toHaveBeenCalled();
-    act(() => tree!.unmount());
-
-    mockAuth.token = 'tok';
-    render();
-    // services/session swaps the token string, not the person
-    mockAuth.token = 'tok-renewed';
-    redraw();
-    nextTick();
-    expect(mockRouter.replace).not.toHaveBeenCalled();
-  });
-
-  it('does not leave for the login after it is gone', () => {
-    mockAuth.token = 'tok';
-    render();
-    mockAuth.token = null;
-    redraw();
-    act(() => tree!.unmount());
-    tree = null;
-    nextTick();
     expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 });
