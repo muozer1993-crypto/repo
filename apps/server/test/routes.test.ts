@@ -195,9 +195,11 @@ describe('SPEC 2.2 route table', () => {
 
   it('serves uploaded proof photos from the static mount', async () => {
     harness = await makeApp();
-    fs.writeFileSync(path.join(harness.config.uploadDir, 'kanit.txt'), 'koydum');
+    // a name as POST /uploads gives it
+    const name = '0f8b6f2e-4c1a-4d3b-9e7f-5a6b7c8d9e0f.jpg';
+    fs.writeFileSync(path.join(harness.config.uploadDir, name), 'koydum');
 
-    const response = await harness.app.inject({ method: 'GET', url: '/uploads/kanit.txt' });
+    const response = await harness.app.inject({ method: 'GET', url: `/uploads/${name}` });
     expect(response.statusCode).toBe(200);
     expect(response.body).toBe('koydum');
     // a name is never reused, so a phone may keep the photo for good
@@ -206,6 +208,30 @@ describe('SPEC 2.2 route table', () => {
     // and a browser treats it as what its extension says, with nothing allowed to run
     expect(response.headers['x-content-type-options']).toBe('nosniff');
     expect(response.headers['content-security-policy']).toContain('sandbox');
+  });
+
+  // UPLOAD_DIR set to the data folder, to keep everything in one place: the
+  // mount served the JWT secret and the database to anyone who asked by name
+  it('serves nothing from the uploads folder but the names POST /uploads gives', async () => {
+    harness = await makeApp();
+    const dir = harness.config.uploadDir;
+    fs.writeFileSync(path.join(dir, 'secret'), 'jwt');
+    fs.writeFileSync(path.join(dir, 'koydum.db'), 'SQLite format 3');
+    fs.writeFileSync(path.join(dir, '.hidden'), 'x');
+    fs.writeFileSync(path.join(dir, 'kanit.txt'), 'x');
+    fs.mkdirSync(path.join(dir, 'backups'));
+    fs.writeFileSync(path.join(dir, 'backups', 'koydum.db'), 'SQLite format 3');
+    const photo = '0f8b6f2e-4c1a-4d3b-9e7f-5a6b7c8d9e0f.png';
+    fs.writeFileSync(path.join(dir, photo), 'png');
+    fs.writeFileSync(path.join(dir, `${photo}.123.tmp`), 'half');
+
+    for (const name of ['secret', 'koydum.db', '.hidden', 'kanit.txt', 'backups/koydum.db', `${photo}.123.tmp`]) {
+      const response = await harness.app.inject({ method: 'GET', url: `/uploads/${name}` });
+      expect(response.statusCode, name).toBe(404);
+      expect(response.body, name).not.toContain('SQLite');
+    }
+    expect((await harness.app.inject({ method: 'GET', url: `/uploads/${photo}` })).statusCode).toBe(200);
+    expect((await harness.app.inject({ method: 'GET', url: `/uploads/${photo}?v=2` })).statusCode).toBe(200);
   });
 
   it('mounts the dev routes only when they are enabled', async () => {

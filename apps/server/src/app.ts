@@ -22,6 +22,7 @@ import { loadConfig, type Config } from './config.js';
 import { openDb, type Database } from './db/index.js';
 import { errorHandler, notFoundHandler } from './errors.js';
 import { registerAuth } from './plugins/auth.js';
+import { PHOTO_NAME } from './services/photos.js';
 
 import healthRoutes from './routes/health.js';
 import inviteRoutes from './routes/invites.js';
@@ -235,6 +236,10 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<BuiltApp> {
       // feed thumb again.
       maxAge: '365d',
       immutable: true,
+      // Only the names `POST /uploads` gives. The folder is whatever UPLOAD_DIR
+      // says, and set to the data folder (or above it) it served the JWT
+      // secret, the database and its backups to anyone who asked by name.
+      allowedPath: (pathName) => PHOTO_NAME.test(pathName.slice(1)),
       // Served as an image and nothing else: no sniffing a "photo" into HTML, and
       // opened on its own in a browser it can run nothing.
       setHeaders: (reply) => {
