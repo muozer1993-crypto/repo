@@ -75,6 +75,21 @@ describe('the Android permissions in app.json', () => {
 });
 
 /**
+ * expo-router builds a page of its own at /_sitemap: every route listed, in
+ * English, drawn outside the root layout (on the web, the one page left
+ * without the app's title). Nothing in the app links to it. Switched off,
+ * that address lands on the app's own "Burada bir şey yok"
+ * (src/app/+not-found.tsx), like any other that matches no screen.
+ */
+describe("expo-router's own pages in app.json", () => {
+  it('builds no sitemap page', () => {
+    const plugins: (string | [string, { sitemap?: boolean }])[] = require('../../app.json').expo.plugins;
+    const entry = plugins.find((plugin) => (Array.isArray(plugin) ? plugin[0] : plugin) === 'expo-router');
+    expect(Array.isArray(entry) ? entry[1].sitemap : undefined).toBe(false);
+  });
+});
+
+/**
  * 1.1.1 is a new APK whose changes are native (the screen-time module below,
  * Health Connect's background permission), so it stays on 1.1.0's update
  * stream: `eas update` keeps reaching the 1.1.0 phones that have not installed

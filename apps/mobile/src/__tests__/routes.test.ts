@@ -110,6 +110,8 @@ describe('route tree', () => {
   it('exposes every screen the SPEC lists', () => {
     expect([...ROUTES].sort()).toEqual([
       '/',
+      // an address that matches none of the others
+      '/+not-found',
       '/challenge/[id]',
       '/challenge/[id]/entry',
       '/challenge/[id]/results',
