@@ -25,9 +25,11 @@ const mockReplace = jest.fn();
  * link over it. A tab route navigated to from a screen over the tab bar stacks
  * a second tab bar; `replace` puts a whole new app in the link's place. What
  * `canDismiss` and `dismissAll` go by is the root as of the last tick, and a
- * `dismissAll` with nothing left there to pop throws, as it does in dev.
+ * `dismissAll` with nothing left there to pop throws, as it does in dev. The
+ * welcome slides are a screen of the root too, and a tab route navigated to
+ * from them stacks the app over them.
  */
-type MockRootEntry = { link: true } | { app: string[] };
+type MockRootEntry = { link: true } | { slides: true } | { app: string[] };
 const mockRoot: { live: MockRootEntry[]; seen: MockRootEntry[] } = { live: [], seen: [] };
 const mockClone = (root: MockRootEntry[]) => root.map((entry) => ('app' in entry ? { app: [...entry.app] } : entry));
 function mockSettleLater(): void {
@@ -50,6 +52,11 @@ const mockRouter = {
   },
   navigate: (href: string) => {
     const top = mockRoot.live[mockRoot.live.length - 1];
+    if (top && 'slides' in top) {
+      mockRoot.live.push({ app: [mockTab(href)] });
+      mockSettleLater();
+      return;
+    }
     if (!top || !('app' in top)) throw new Error(`navigate ${href} from the link`);
     const front = top.app[top.app.length - 1]!;
     if (front.startsWith('(tabs)')) top.app[top.app.length - 1] = mockTab(href);
@@ -121,6 +128,8 @@ const mockRequestFriend = jest.fn(async () => ({ status: 'accepted' as const }))
 const mockLevel: { value: 1 | 2 | 3 } = { value: 2 };
 const mockAuth = {
   token: null as string | null,
+  /** the welcome slides are up (store `onboarding`) */
+  onboarding: false,
   me: { id: 'me-1' },
   serverUrl: 'http://192.168.1.142:4000',
   serverId: null as string | null,
@@ -216,6 +225,7 @@ beforeEach(async () => {
   const AsyncStorage = require('@react-native-async-storage/async-storage');
   await AsyncStorage.clear();
   mockAuth.token = TOKEN;
+  mockAuth.onboarding = false;
   mockLevel.value = 2;
   mockAuth.serverUrl = 'http://192.168.1.142:4000';
   mockAuth.serverId = null;
@@ -322,6 +332,33 @@ describe('invite screen, leaving for the app', () => {
 
     expect(mockReplace).toHaveBeenCalledWith('/(app)/(tabs)/friends');
     expect(mockRoot.live).toEqual([{ app: ['(tabs) /friends'] }]);
+  });
+
+  // A link opened by somebody who has just signed up lies over the welcome
+  // slides. The app opened over them left them mounted: their cleanup never
+  // ended onboarding, and push registration, steps and reminders stayed off
+  // until a restart
+  it('only goes back down to the welcome slides when the link came over them', async () => {
+    for (const leave of ['Vazgeç', 'Kankalara git']) {
+      mockRoot.live = [{ slides: true }, { link: true }];
+      mockRoot.seen = mockClone(mockRoot.live);
+      mockAuth.onboarding = true;
+      const tree = render(<Screen />);
+      await settle();
+      if (leave === 'Kankalara git') {
+        pressButton(tree, 'Kanka isteği gönder');
+        await settle();
+      }
+      pressButton(tree, leave);
+      await settle();
+
+      expect(mockRoot.live).toEqual([{ slides: true }]);
+      expect(mockReplace).not.toHaveBeenCalled();
+      act(() => {
+        tree.unmount();
+      });
+      mounted.splice(mounted.indexOf(tree), 1);
+    }
   });
 });
 
