@@ -74,6 +74,12 @@ const ME = {
   timezone: 'Europe/Istanbul',
 } as Me;
 
+/** A session token as our server signs it: `{ sub, ver }`. */
+function tokenFor(me: Me): string {
+  const part = (value: object) => toBase64Url(utf8(JSON.stringify(value)));
+  return `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: me.id, ver: 0 })}.c2lnbmF0dXJl`;
+}
+
 const mounted: { tree: ReactTestRenderer; client: QueryClient }[] = [];
 
 function render(client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })): ReactTestRenderer {
@@ -254,6 +260,82 @@ describe('a refusal parked by one account on a shared phone', () => {
     expect(texts(tree)).toContain('“Ayşe ile Selin sigarayı bırakıyor” · Dün: Süre bitti, artık giriş yok.');
     expect(await readQueue()).toEqual([]);
   });
+
+  // The flush that carries her entry can outlast her session (a photo going
+  // up through the tunnel takes minutes): the drain that started it told the
+  // answer to whoever held the phone by then, and cleared it.
+  describe('whose answer comes only after she signed out', () => {
+    const told = (tree: ReactTestRenderer) =>
+      texts(tree).filter((text) => text.includes('gönderilemedi') || text.includes('Ayşe ile Selin'));
+
+    /** Ayşe signed in, her entry on its way, the server slow to answer it. */
+    async function leaveWaiting(): Promise<{ tree: ReactTestRenderer; refuse: () => void }> {
+      appState.currentState = 'active';
+      await signIn(tokenFor(AYSE), AYSE);
+      const yesterday = addDays(safeTodayKey('Europe/Istanbul'), -1);
+      await enqueueEntry(
+        'c1',
+        { dayKey: yesterday, value: 3, source: 'manual', clientTime: new Date().toISOString() },
+        'c1:gun',
+        undefined,
+        'Ayşe ile Selin sigarayı bırakıyor',
+        AYSE.id
+      );
+      const answer: { refuse: (() => void) | null } = { refuse: null };
+      addEntry.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            answer.refuse = () => reject(new ApiError('too_late', 'Süre bitti, artık giriş yok.', 400));
+          })
+      );
+      const tree = render();
+      await settle();
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      return { tree, refuse: () => answer.refuse?.() };
+    }
+
+    async function refusedFor(tree: ReactTestRenderer, refuse: () => void): Promise<void> {
+      await act(async () => {
+        refuse();
+      });
+      await settle();
+      expect(told(tree)).toEqual([]);
+      expect((await readQueue()).map((item) => [item.ownerId, item.failedReason])).toEqual([
+        [AYSE.id, 'Süre bitti, artık giriş yok.'],
+      ]);
+    }
+
+    it('is kept for her, not told to the friend who signed in meanwhile', async () => {
+      const { tree, refuse } = await leaveWaiting();
+      await signIn(tokenFor(MEHMET), MEHMET);
+
+      await refusedFor(tree, refuse);
+
+      await signIn(tokenFor(AYSE), AYSE);
+      expect(told(tree)).toEqual([
+        'Bir giriş gönderilemedi',
+        '“Ayşe ile Selin sigarayı bırakıyor” · Dün: Süre bitti, artık giriş yok.',
+      ]);
+      expect(await readQueue()).toEqual([]);
+    });
+
+    it('is kept for her on a phone nobody is signed in to', async () => {
+      const { tree, refuse } = await leaveWaiting();
+      await act(async () => {
+        await useAuth.getState().logout();
+      });
+      await settle();
+
+      await refusedFor(tree, refuse);
+
+      await signIn(tokenFor(AYSE), AYSE);
+      expect(told(tree)).toEqual([
+        'Bir giriş gönderilemedi',
+        '“Ayşe ile Selin sigarayı bırakıyor” · Dün: Süre bitti, artık giriş yok.',
+      ]);
+      expect(await readQueue()).toEqual([]);
+    });
+  });
 });
 
 describe('a parked check-in that gets through', () => {
@@ -324,11 +406,6 @@ describe('an entry written while a Wi-Fi login page answers for the server', () 
 describe('two accounts in two tabs of one browser', () => {
   const AYLA = { ...ME, id: 'u-ayla', username: 'ayla', displayName: 'Ayla' } as Me;
   const CEM = { ...ME, id: 'u-cem', username: 'cem', displayName: 'Cem' } as Me;
-  /** A session token as our server signs it: `{ sub, ver }`. */
-  const tokenFor = (me: Me) => {
-    const part = (value: object) => toBase64Url(utf8(JSON.stringify(value)));
-    return `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ sub: me.id, ver: 0 })}.c2lnbmF0dXJl`;
-  };
 
   it("tells this tab only its own account's refusal, whoever's profile is stored", async () => {
     appState.currentState = 'active';
