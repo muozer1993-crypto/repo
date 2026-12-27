@@ -1,5 +1,7 @@
 import { router } from 'expo-router';
 
+import { useAuth } from '@/store/auth';
+
 /** The tabs a tap can send somebody to from anywhere in the app (the first is home). */
 export type TabHref = '/(app)/(tabs)' | '/(app)/(tabs)/inbox' | '/(app)/(tabs)/friends';
 
@@ -19,8 +21,8 @@ export function goToTab(href: TabHref): void {
 }
 
 /**
- * Leaves a screen on the root stack, outside the app (the invite link), for a
- * tab.
+ * Leaves a screen on the root stack, outside the app (the invite link, an
+ * address that leads nowhere), for a tab.
  *
  * A link opened while the app runs lands over it: the root holds the app (with
  * whatever çelınc was open) and the link. A replace from there put a second
@@ -30,6 +32,11 @@ export function goToTab(href: TabHref): void {
  * still answers for the link, and a navigate then stacked a tab bar over the
  * çelınc. On a cold start from the link nothing is under it, and a replace is
  * what builds the app.
+ *
+ * Over the welcome slides it only goes down to them, and they lead home when
+ * they are done. The app opened over them left them mounted: their cleanup
+ * never ended onboarding, and push registration, steps and reminders stayed
+ * off until a restart (NotificationBridge).
  */
 export function leaveForTab(href: TabHref): void {
   if (!router.canDismiss()) {
@@ -37,5 +44,6 @@ export function leaveForTab(href: TabHref): void {
     return;
   }
   router.dismissAll();
+  if (useAuth.getState().onboarding) return;
   setTimeout(() => goToTab(href), 0);
 }
