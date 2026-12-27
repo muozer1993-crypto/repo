@@ -26,7 +26,7 @@ export interface ToastOptions {
 
 interface ToastState extends ToastOptions {
   id: number;
-  /** VoiceOver or TalkBack is on (show): the toast then takes no touch (ToastView) */
+  /** VoiceOver or TalkBack is on (show): under VoiceOver the toast then takes no touch (ToastView) */
   screenReader?: boolean;
   /** kept up at least a minute for the screen reader (show) */
   held?: boolean;
@@ -45,9 +45,27 @@ interface ToastStateValue {
   hide: () => void;
   /** the real status-bar inset, read above the offline strip's override (OfflineFrame) */
   topInset: number;
+  /** where the routes begin: that inset, or the lower edge of what takes the top above them (useToastRoutesTop) */
+  routesTop: number;
 }
 
 const ToastStateContext = createContext<ToastStateValue | null>(null);
+
+const ToastRoutesTopContext = createContext<(top: number) => void>(() => {});
+
+/**
+ * Tells the toast where the routes begin while something above them takes the
+ * top: the offline strip pushes every header down by its own height, and a
+ * toast held for a screen reader, placed by the status bar alone, sat on the
+ * back circle it is there to keep clear of. 0 while nothing takes it.
+ */
+export function useToastRoutesTop(top: number): void {
+  const report = useContext(ToastRoutesTopContext);
+  useEffect(() => {
+    report(top);
+    return () => report(0);
+  }, [report, top]);
+}
 
 /**
  * The open Sheets, in the order they opened. A Sheet is an RN Modal: its own
@@ -103,6 +121,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const nextId = useRef(0);
   // which way the running fade goes, so it can be picked up again (below)
   const fading = useRef<'in' | 'out'>('in');
+  // how long the toast now held for a screen reader would have stayed by itself
+  const ownTime = useRef<number | null>(null);
+  const [routesTop, setRoutesTop] = useState(0);
   const [layers, setLayers] = useState<string[]>([]);
   // Made once: each open Sheet's effect depends on these, and a new pair per
   // render would pop and re-push every open Sheet, reshuffling which is on top.
@@ -112,6 +133,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }));
 
   const hide = useCallback(() => {
+    ownTime.current = null;
     fading.current = 'out';
     Animated.timing(opacity, { toValue: 0, duration: 180, useNativeDriver: USE_NATIVE_DRIVER }).start(
       ({ finished }) => {
@@ -127,6 +149,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (options: ToastOptions) => {
       nextId.current += 1;
       const id = nextId.current;
+      ownTime.current = null;
       setToast({ ...options, id });
       fading.current = 'in';
       opacity.setValue(0);
@@ -149,6 +172,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           if (!held) return;
           if (timer.current) clearTimeout(timer.current);
           timer.current = setTimeout(hide, Math.max(duration, SCREEN_READER_ACTION_MS));
+          ownTime.current = duration;
         },
         () => {}
       );
@@ -167,6 +191,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Switched off with a toast up (a friend who sees takes the phone over): it
+  // took no touch and had its minute for a reader that is gone, and a tap on
+  // it went to whatever lay under it. It takes its touch again, back in its
+  // place and on its own time.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', (on) => {
+      if (on) return;
+      setToast((current) => (current?.screenReader ? { ...current, screenReader: false, held: false } : current));
+      if (ownTime.current === null) return;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(hide, ownTime.current);
+      ownTime.current = null;
+    });
+    return () => subscription.remove();
+  }, [hide]);
+
   const top = layers[layers.length - 1] ?? null;
   const showing = toast !== null;
 
@@ -182,11 +223,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext.Provider value={value}>
-      <ToastStateContext.Provider value={{ toast, opacity, hide, topInset: insets.top }}>
-        <ToastLayerContext.Provider value={{ push, pop, top }}>
-          {children}
-          {layers.length === 0 ? <ToastView /> : null}
-        </ToastLayerContext.Provider>
+      <ToastStateContext.Provider
+        value={{ toast, opacity, hide, topInset: insets.top, routesTop: Math.max(insets.top, routesTop) }}>
+        <ToastRoutesTopContext.Provider value={setRoutesTop}>
+          <ToastLayerContext.Provider value={{ push, pop, top }}>
+            {children}
+            {layers.length === 0 ? <ToastView /> : null}
+          </ToastLayerContext.Provider>
+        </ToastRoutesTopContext.Provider>
       </ToastStateContext.Provider>
     </ToastContext.Provider>
   );
@@ -199,7 +243,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 export function ToastView() {
   const state = useContext(ToastStateContext);
   if (!state?.toast) return null;
-  const { toast, opacity, hide, topInset } = state;
+  const { toast, opacity, hide, topInset, routesTop } = state;
   const activate = () => {
     toast.onPress?.();
     hide();
@@ -208,11 +252,15 @@ export function ToastView() {
     <Animated.View
       // VoiceOver answers a double-tap by tapping the middle of what it has
       // in focus, and the toast on top took that tap: "Geri" under it opened
-      // the phone's settings. With a screen reader on it takes no touch, and
-      // its own double-tap and escape scrub reach it without one (below).
-      pointerEvents={toast.screenReader ? 'none' : 'box-none'}
+      // the phone's settings. With VoiceOver on it takes no touch, and its
+      // own double-tap and escape scrub reach it without one (below). Not
+      // under TalkBack: that presses the view in focus through the view's own
+      // click, with no touch for a toast to take, and finds what is under a
+      // finger by a hover that a view taking no touch is never asked about,
+      // so the toast could only be swiped to.
+      pointerEvents={toast.screenReader && Platform.OS === 'ios' ? 'none' : 'box-none'}
       // held a minute, it waits below the header's band instead of on it
-      style={[styles.wrap, { top: topInset + (toast.held ? Layout.headerHeight : 0) + Spacing.sm, opacity }]}>
+      style={[styles.wrap, { top: (toast.held ? routesTop + Layout.headerHeight : topInset) + Spacing.sm, opacity }]}>
       <Pressable
         accessibilityRole="button"
         onPress={activate}

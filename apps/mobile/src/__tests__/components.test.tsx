@@ -846,6 +846,130 @@ describe('a toast and a screen reader', () => {
     expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Spacing.sm);
   });
 
+  // TalkBack presses the view in focus through that view's own click, with no
+  // touch for a toast to take, and finds what is under a finger by a hover a
+  // view that takes no touch is never asked about: there the toast could only
+  // be swiped to, and nothing was gained for "Geri"
+  it('still takes its touch under TalkBack, and holds its minute below the header', async () => {
+    jest.useFakeTimers();
+    const os = jest.replaceProperty(Platform, 'OS', 'android');
+    const onPress = jest.fn();
+    screenReaderOn.mockResolvedValueOnce(true);
+    try {
+      render({ label: 'İzin ver', options: { ...SETTINGS_TOAST, onPress } });
+      act(() => press('İzin ver'));
+      await act(async () => {});
+
+      expect(toastFrame().props.pointerEvents).toBe('box-none');
+      expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Layout.headerHeight + Spacing.sm);
+      act(() => jest.advanceTimersByTime(30_000));
+      expect(shows('Adım izni verilmedi')).toBe(true);
+      // its double-tap arrives as the button's own press
+      act(() => toastButton().props.onPress());
+      expect(onPress).toHaveBeenCalledTimes(1);
+    } finally {
+      os.restore();
+    }
+  });
+
+  /** Switches the screen reader, as the provider drawn last hears of it. */
+  const switchScreenReader = (on: boolean) => {
+    const listening = (AccessibilityInfo.addEventListener as jest.Mock).mock.calls.filter(
+      ([event]) => event === 'screenReaderChanged'
+    ) as [string, (on: boolean) => void][];
+    listening[listening.length - 1]![1](on);
+  };
+
+  // A friend who sees takes the phone over and switches VoiceOver off: the
+  // toast took no touch for a reader that was gone, and for the rest of its
+  // minute a tap on it went to whatever lay under it
+  it('takes its touch again, in its place and on its own time, once the screen reader is switched off', async () => {
+    jest.useFakeTimers();
+    screenReaderOn.mockResolvedValueOnce(true);
+    render({ label: 'İzin ver', options: SETTINGS_TOAST });
+    act(() => press('İzin ver'));
+    await act(async () => {});
+    act(() => jest.advanceTimersByTime(20_000));
+    expect(toastFrame().props.pointerEvents).toBe('none');
+
+    act(() => switchScreenReader(false));
+    expect(toastFrame().props.pointerEvents).toBe('box-none');
+    expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Spacing.sm);
+    act(() => jest.advanceTimersByTime(7_500));
+    expect(shows('Adım izni verilmedi')).toBe(true);
+    act(() => jest.advanceTimersByTime(1_000));
+    expect(shows('Adım izni verilmedi')).toBe(false);
+  });
+
+  it('leaves a toast alone when the screen reader is switched on, or off with none held', async () => {
+    jest.useFakeTimers();
+    render({ label: 'İzin ver', options: SETTINGS_TOAST });
+    act(() => press('İzin ver'));
+    await act(async () => {});
+    act(() => jest.advanceTimersByTime(5_000));
+
+    act(() => switchScreenReader(true));
+    act(() => switchScreenReader(false));
+    expect(toastFrame().props.pointerEvents).toBe('box-none');
+    // still its own 8 s from when it came up
+    act(() => jest.advanceTimersByTime(2_500));
+    expect(shows('Adım izni verilmedi')).toBe(true);
+    act(() => jest.advanceTimersByTime(1_000));
+    expect(shows('Adım izni verilmedi')).toBe(false);
+  });
+
+  it('stops listening for the screen reader once it is gone', () => {
+    const remove = jest.fn();
+    const listen = AccessibilityInfo.addEventListener as jest.Mock;
+    listen.mockImplementation((event: string) => ({ remove: event === 'screenReaderChanged' ? remove : jest.fn() }));
+    try {
+      render({ label: 'Kopyala', options: { title: 'Kopyalandı', kind: 'success' } });
+      expect(remove).not.toHaveBeenCalled();
+      act(() => tree?.unmount());
+      tree = null;
+      expect(remove).toHaveBeenCalledTimes(1);
+    } finally {
+      listen.mockImplementation(() => ({ remove: jest.fn() }));
+    }
+  });
+
+  // The offline strip pushes every header down by its own height, and the
+  // toast, placed by the status bar alone, sat on the back circle it waits
+  // lower to keep clear of
+  it('waits below the header where the offline strip has pushed it', async () => {
+    jest.useFakeTimers();
+    mockConnection.online = false;
+    screenReaderOn.mockResolvedValueOnce(true);
+    const app = () => (
+      <SafeAreaProvider initialMetrics={SAFE_AREA}>
+        <ToastProvider>
+          <OfflineFrame>
+            <Raise label="İzin ver" options={SETTINGS_TOAST} />
+          </OfflineFrame>
+        </ToastProvider>
+      </SafeAreaProvider>
+    );
+    try {
+      act(() => {
+        tree = create(app());
+      });
+      const [strip] = tree!.root.findAll(
+        (node) => typeof node.type === 'string' && node.props.accessibilityRole === 'button' && !!node.props.onLayout
+      );
+      act(() => strip!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 65 } } }));
+      act(() => press('İzin ver'));
+      await act(async () => {});
+      expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(65 + Layout.headerHeight + Spacing.sm);
+
+      // the strip gone, the headers are back under the status bar
+      mockConnection.online = true;
+      act(() => tree!.update(app()));
+      expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Layout.headerHeight + Spacing.sm);
+    } finally {
+      mockConnection.online = true;
+    }
+  });
+
   // A push that came in while the app is open: the phone shows it as a banner
   // too and reads that out, so Ali's poke was heard twice, and the toast then
   // sat over the back circle for a minute although the phone's list has it.
