@@ -406,7 +406,11 @@ export function NotificationBridge() {
           (item) => item.failedReason && (!item.ownerId || item.ownerId === owner)
         );
         const [first] = failed;
-        if (first) {
+        // Not once the session this drain set out with has ended: a photo's
+        // upload outlasts a sign-out and the next sign-in, and whoever held
+        // the phone by then was told. The refusal waits for its owner's next
+        // drain; a new session's own drain tells that account's.
+        if (first && useAuth.getState().token === client.token) {
           // the server refused these for good; say so once, then stop holding them
           const title = first.challengeTitle ?? cachedChallengeTitle(queryClient, first.challengeId);
           // "Bugün" as that çelınc counts it, the day the entry was written for
