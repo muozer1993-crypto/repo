@@ -112,6 +112,38 @@ const KIND_COLOR: Record<ToastKind, string> = {
  */
 const SCREEN_READER_ACTION_MS = 60_000;
 
+/** The toast now up, as the screen reader's coming and going needs it. */
+interface Raised {
+  id: number;
+  /** how long it stays by itself */
+  duration: number;
+  /** it has an action and is no banner's double: a screen reader gets the minute for it */
+  holdable: boolean;
+  held: boolean;
+}
+
+/**
+ * A screen reader is on as the toast comes up, or comes on or goes off with it
+ * up. On: the toast is the reader's (ToastView), and one with an action gets
+ * its minute from now. Off: it is anybody's again, on its own time from now.
+ */
+function followScreenReader(
+  on: boolean,
+  up: Raised,
+  timer: { current: ReturnType<typeof setTimeout> | null },
+  setToast: (update: (current: ToastState | null) => ToastState | null) => void,
+  hide: () => void
+): void {
+  const { id, duration } = up;
+  const held = on && up.holdable;
+  setToast((current) => (current?.id === id ? { ...current, screenReader: on, held } : current));
+  // only being held, or no longer, changes the time it has left
+  if (held === up.held) return;
+  up.held = held;
+  if (timer.current) clearTimeout(timer.current);
+  timer.current = setTimeout(hide, held ? Math.max(duration, SCREEN_READER_ACTION_MS) : duration);
+}
+
 /** In-app banner used for events that arrive while the app is open. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -121,8 +153,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const nextId = useRef(0);
   // which way the running fade goes, so it can be picked up again (below)
   const fading = useRef<'in' | 'out'>('in');
-  // how long the toast now held for a screen reader would have stayed by itself
-  const ownTime = useRef<number | null>(null);
+  // none once it is on its way out (hide)
+  const raised = useRef<Raised | null>(null);
   const [routesTop, setRoutesTop] = useState(0);
   const [layers, setLayers] = useState<string[]>([]);
   // Made once: each open Sheet's effect depends on these, and a new pair per
@@ -133,7 +165,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }));
 
   const hide = useCallback(() => {
-    ownTime.current = null;
+    raised.current = null;
     fading.current = 'out';
     Animated.timing(opacity, { toValue: 0, duration: 180, useNativeDriver: USE_NATIVE_DRIVER }).start(
       ({ finished }) => {
@@ -149,7 +181,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (options: ToastOptions) => {
       nextId.current += 1;
       const id = nextId.current;
-      ownTime.current = null;
       setToast({ ...options, id });
       fading.current = 'in';
       opacity.setValue(0);
@@ -157,6 +188,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (timer.current) clearTimeout(timer.current);
       const duration = options.durationMs ?? 4200;
       timer.current = setTimeout(hide, duration);
+      raised.current = { id, duration, holdable: !!options.onPress && !options.mirrorsBanner, held: false };
       // A screen reader does not notice a view that appears where its focus
       // is not: "Yazıldı" or "Sıraya alındı" after "Kaydet" went unheard. The
       // phone reads its own banner out, and keeps the notification in its list.
@@ -165,14 +197,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       if (Platform.OS === 'web') return;
       void AccessibilityInfo.isScreenReaderEnabled().then(
         (on) => {
-          // a newer toast keeps its own time
-          if (!on || nextId.current !== id) return;
-          const held = !!options.onPress && !options.mirrorsBanner;
-          setToast((current) => (current?.id === id ? { ...current, screenReader: true, held } : current));
-          if (!held) return;
-          if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(hide, Math.max(duration, SCREEN_READER_ACTION_MS));
-          ownTime.current = duration;
+          const up = raised.current;
+          // a newer toast keeps its own time, and one on its way out goes
+          if (on && up?.id === id) followScreenReader(true, up, timer, setToast, hide);
         },
         () => {}
       );
@@ -194,16 +221,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   // Switched off with a toast up (a friend who sees takes the phone over): it
   // took no touch and had its minute for a reader that is gone, and a tap on
   // it went to whatever lay under it. It takes its touch again, back in its
-  // place and on its own time.
+  // place and on its own time. Switched on with one up (or back on, a slip
+  // undone): the toast lay over "Geri" taking touches again, the very thing
+  // it must not do under VoiceOver. It is treated as one that came up with
+  // the reader on.
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const subscription = AccessibilityInfo.addEventListener('screenReaderChanged', (on) => {
-      if (on) return;
-      setToast((current) => (current?.screenReader ? { ...current, screenReader: false, held: false } : current));
-      if (ownTime.current === null) return;
-      if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(hide, ownTime.current);
-      ownTime.current = null;
+      const up = raised.current;
+      if (up) followScreenReader(on, up, timer, setToast, hide);
     });
     return () => subscription.remove();
   }, [hide]);

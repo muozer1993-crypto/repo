@@ -901,14 +901,106 @@ describe('a toast and a screen reader', () => {
     expect(shows('Adım izni verilmedi')).toBe(false);
   });
 
-  it('leaves a toast alone when the screen reader is switched on, or off with none held', async () => {
+  // Switched on with the toast already up: it lay at the top over "Geri" and
+  // took touches for what was left of its 8 s, the very thing it must not do
+  // under VoiceOver
+  it('is the screen reader\'s from the moment one is switched on with it up', async () => {
+    jest.useFakeTimers();
+    render({ label: 'İzin ver', options: SETTINGS_TOAST });
+    act(() => press('İzin ver'));
+    await act(async () => {});
+    act(() => jest.advanceTimersByTime(5_000));
+    expect(toastFrame().props.pointerEvents).toBe('box-none');
+
+    act(() => switchScreenReader(true));
+    expect(toastFrame().props.pointerEvents).toBe('none');
+    expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Layout.headerHeight + Spacing.sm);
+    // its minute, from now
+    act(() => jest.advanceTimersByTime(59_500));
+    expect(shows('Adım izni verilmedi')).toBe(true);
+    act(() => jest.advanceTimersByTime(1_000));
+    expect(shows('Adım izni verilmedi')).toBe(false);
+  });
+
+  // a slip undone: off, and on again inside the toast's own 8 s
+  it('is the screen reader\'s again when one is switched off and back on', async () => {
+    jest.useFakeTimers();
+    screenReaderOn.mockResolvedValueOnce(true);
+    render({ label: 'İzin ver', options: SETTINGS_TOAST });
+    act(() => press('İzin ver'));
+    await act(async () => {});
+    act(() => jest.advanceTimersByTime(20_000));
+
+    act(() => switchScreenReader(false));
+    act(() => jest.advanceTimersByTime(3_000));
+    act(() => switchScreenReader(true));
+    expect(toastFrame().props.pointerEvents).toBe('none');
+    expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Layout.headerHeight + Spacing.sm);
+    // not gone with what was left of its own 8 s
+    act(() => jest.advanceTimersByTime(30_000));
+    expect(shows('Adım izni verilmedi')).toBe(true);
+    act(() => jest.advanceTimersByTime(30_500));
+    expect(shows('Adım izni verilmedi')).toBe(false);
+  });
+
+  it('gives a toast without an action no minute when one is switched on, only no touch', async () => {
+    jest.useFakeTimers();
+    render({ label: 'Kopyala', options: { title: 'Kopyalandı', kind: 'success' } });
+    act(() => press('Kopyala'));
+    await act(async () => {});
+    act(() => jest.advanceTimersByTime(1_000));
+
+    act(() => switchScreenReader(true));
+    expect(toastFrame().props.pointerEvents).toBe('none');
+    expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Spacing.sm);
+    // its own 4.2 s from when it came up
+    act(() => jest.advanceTimersByTime(3_000));
+    expect(shows('Kopyalandı')).toBe(true);
+    act(() => jest.advanceTimersByTime(700));
+    expect(shows('Kopyalandı')).toBe(false);
+  });
+
+  it('holds its minute under TalkBack too when that is switched on with it up, and keeps its touch', async () => {
+    jest.useFakeTimers();
+    const os = jest.replaceProperty(Platform, 'OS', 'android');
+    try {
+      render({ label: 'İzin ver', options: SETTINGS_TOAST });
+      act(() => press('İzin ver'));
+      await act(async () => {});
+      act(() => jest.advanceTimersByTime(5_000));
+
+      act(() => switchScreenReader(true));
+      expect(toastFrame().props.pointerEvents).toBe('box-none');
+      expect(StyleSheet.flatten(toastFrame().props.style).top).toBe(SAFE_AREA.insets.top + Layout.headerHeight + Spacing.sm);
+      act(() => jest.advanceTimersByTime(30_000));
+      expect(shows('Adım izni verilmedi')).toBe(true);
+    } finally {
+      os.restore();
+    }
+  });
+
+  it('does not start the minute over when the screen reader says twice that it is on', async () => {
+    jest.useFakeTimers();
+    screenReaderOn.mockResolvedValueOnce(true);
+    render({ label: 'İzin ver', options: SETTINGS_TOAST });
+    act(() => press('İzin ver'));
+    await act(async () => {});
+    act(() => jest.advanceTimersByTime(40_000));
+
+    act(() => switchScreenReader(true));
+    act(() => jest.advanceTimersByTime(19_500));
+    expect(shows('Adım izni verilmedi')).toBe(true);
+    act(() => jest.advanceTimersByTime(1_000));
+    expect(shows('Adım izni verilmedi')).toBe(false);
+  });
+
+  it('leaves a toast its time when the screen reader goes off with none held', async () => {
     jest.useFakeTimers();
     render({ label: 'İzin ver', options: SETTINGS_TOAST });
     act(() => press('İzin ver'));
     await act(async () => {});
     act(() => jest.advanceTimersByTime(5_000));
 
-    act(() => switchScreenReader(true));
     act(() => switchScreenReader(false));
     expect(toastFrame().props.pointerEvents).toBe('box-none');
     // still its own 8 s from when it came up
@@ -916,6 +1008,31 @@ describe('a toast and a screen reader', () => {
     expect(shows('Adım izni verilmedi')).toBe(true);
     act(() => jest.advanceTimersByTime(1_000));
     expect(shows('Adım izni verilmedi')).toBe(false);
+  });
+
+  // what the screen reader's going changes is the toast now up, not the held one it came over
+  it('leaves a toast raised over a held one its own time when the screen reader goes off', async () => {
+    jest.useFakeTimers();
+    screenReaderOn.mockImplementation(() => Promise.resolve(true));
+    try {
+      render({ label: 'İzin ver', options: SETTINGS_TOAST }, { label: 'Kopyala', options: { title: 'Kopyalandı', kind: 'success' } });
+      act(() => press('İzin ver'));
+      await act(async () => {});
+      act(() => jest.advanceTimersByTime(10_000));
+      act(() => press('Kopyala'));
+      await act(async () => {});
+      act(() => jest.advanceTimersByTime(1_000));
+
+      act(() => switchScreenReader(false));
+      expect(toastFrame().props.pointerEvents).toBe('box-none');
+      // not the first one's 8 s from now: its own 4.2 s from when it came up
+      act(() => jest.advanceTimersByTime(3_000));
+      expect(shows('Kopyalandı')).toBe(true);
+      act(() => jest.advanceTimersByTime(700));
+      expect(shows('Kopyalandı')).toBe(false);
+    } finally {
+      screenReaderOn.mockImplementation(() => Promise.resolve(false));
+    }
   });
 
   it('stops listening for the screen reader once it is gone', () => {
