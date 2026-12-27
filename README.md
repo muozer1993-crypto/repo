@@ -1291,7 +1291,7 @@ npm test              # bütün testler
 npm test -w packages/shared
 npm test -w apps/server
 cd apps/mobile && npx jest
-cd apps/mobile && npx expo export --platform web   # tarayıcıda hızlı deneme
+cd apps/mobile && npx expo export --platform web   # tarayıcıda hızlı deneme (app.json değiştiyse sonuna --clear ekle)
 ```
 
 ---
