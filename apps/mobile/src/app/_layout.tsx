@@ -1,5 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
+import Head from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -57,8 +58,24 @@ export default function RootLayout() {
     if (hydrated) SplashScreen.hideAsync().catch(() => {});
   }, [hydrated]);
 
+  // The browser tab's name; nothing else names it (expo-router turns React
+  // Navigation's titles off). Drawn before the session is read too, so the
+  // static page has it. Web only: on iOS this head makes a Handoff/Spotlight
+  // activity of every route.
+  const pageTitle =
+    Platform.OS === 'web' ? (
+      <Head>
+        <title>KOYDUM</title>
+      </Head>
+    ) : null;
+
   if (!hydrated) {
-    return <View style={styles.splash} />;
+    return (
+      <>
+        {pageTitle}
+        <View style={styles.splash} />
+      </>
+    );
   }
 
   return (
@@ -67,6 +84,7 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <ToastProvider>
             <StatusBar style="light" />
+            {pageTitle}
             <NotificationBridge />
             {/* Inside ToastProvider on purpose: while the offline strip shows,
                 the screens see the top inset as taken, and toasts keep the real one */}
