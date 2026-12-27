@@ -195,6 +195,7 @@ describe('migrations', () => {
       '019_unchecked_invites',
       '020_whole_window_results',
       '021_participant_final_days',
+      '022_pokes_from',
     ]);
     // the first start of the new version writes the pause from here
     expect(readLastBeat(db)?.toISOString()).toBe('2026-11-16T20:19:00.000Z');
