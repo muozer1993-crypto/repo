@@ -927,8 +927,8 @@ Rozetler de buna uyar: "Nazik" seçen ilk galibiyetinde "🍆 Çırak Saplamacı
 görür, kankasının profilindeki rozetleri de kendi seviyesinde okur. Uygulamanın kendi yazıları da
 öyle: "Nazik"te biten çelıncın kartı "KOYDUN / YEDİN" değil "KAZANDIN / KAYBETTİN" der, geçmiş
 "Kazandıklarım / Kaybettiklerim" diye ayırır, profildeki sıralama da "en çok koyanlar" değil
-"en çok kazananlar" olur. Yeni hesabın ilk avatarı da sadece "Ağır Abi" seçene 🍆 olur,
-diğerlerine sakin bir yüz düşer; profilden istediğin zaman değişir.
+"en çok kazananlar" olur. Uygulamada herkesin resmi, adının baş harfini taşıyan ve kişiye özel
+rengi olan bir yuvarlaktır; patlıcan artık kimsenin yüzü değil, profilde surat seçimi de yok.
 
 | Seviye | Kimin için | Örnek |
 |---|---|---|
