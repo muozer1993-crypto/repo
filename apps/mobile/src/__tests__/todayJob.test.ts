@@ -13,6 +13,7 @@ import {
   typedToday,
   yesNoDay,
   type DayContext,
+  type PhoneCounts,
 } from '@/utils/todayJob';
 
 const TZ = 'Europe/Istanbul';
@@ -39,7 +40,7 @@ function entry(overrides: Partial<Entry> = {}): Entry {
     source: 'manual',
     note: null,
     proofUrl: null,
-    status: 'approved',
+    status: 'ok',
     createdAt: at('06:30').toISOString(),
     ...overrides,
   };
@@ -58,7 +59,7 @@ function ctx(typeKey: string, overrides: Partial<DayContext> = {}): DayContext {
   };
 }
 
-const PHONE = { steps: true, screenTime: true } as const;
+const PHONE: PhoneCounts = { steps: true, screenTime: true };
 
 describe('jobKind', () => {
   it('reads what each kind of çelınc wants from the hands', () => {
@@ -119,6 +120,11 @@ describe('checkinToday', () => {
     // an older server left the flag out: a check-in worth nothing is a late one
     const unflagged = entry({ value: 0 });
     expect(checkinToday(ctx('erken_kus', { myEntries: [unflagged], now: at('07:30') })).state).toBe('late');
+  });
+
+  it('still counts a check-in friends are disputing, until they uphold it', () => {
+    const disputed = entry({ value: 1, status: 'disputed' });
+    expect(checkinToday(ctx('erken_kus', { myEntries: [disputed] })).state).toBe('done');
   });
 
   it('is rejected when friends upheld an itiraz, whatever it was worth', () => {
@@ -264,7 +270,7 @@ describe('typedToday and focusToday', () => {
 });
 
 describe('what is owed today', () => {
-  const job = (typeKey: string, overrides: Partial<DayContext> = {}, phone = PHONE) => todayJob(ctx(typeKey, overrides), phone);
+  const job = (typeKey: string, overrides: Partial<DayContext> = {}, phone: PhoneCounts = PHONE) => todayJob(ctx(typeKey, overrides), phone);
 
   it('counts an unanswered day, and stops once it is answered', () => {
     expect(isOwedToday(job('sekersiz_gun'))).toBe(true);

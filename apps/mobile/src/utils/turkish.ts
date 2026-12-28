@@ -66,11 +66,12 @@ export function dativeTr(name: string): string | null {
  * How a number's last word takes -de / -den: 'da' | 'de' | 'ta' | 'te', the
  * ablative is the same with an "n". Indexed by what the word is.
  */
-const UNIT_SUFFIX = ['da', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da'] as const; // sıfır bir iki üç dört beş altı yedi sekiz dokuz
-const TENS_SUFFIX = ['da', 'da', 'de', 'da', 'ta', 'de'] as const; // (sıfır) on yirmi otuz kırk elli
+type TimeSuffix = 'da' | 'de' | 'ta' | 'te';
+const UNIT_SUFFIX: readonly TimeSuffix[] = ['da', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da']; // sıfır bir iki üç dört beş altı yedi sekiz dokuz
+const TENS_SUFFIX: readonly TimeSuffix[] = ['da', 'da', 'de', 'da', 'ta', 'de']; // (sıfır) on yirmi otuz kırk elli
 
 /** The -de of the last word a clock time is read with: 07.00 is "yedi", 06.45 "altı kırk beş", 22.30 "yirmi iki otuz". */
-function timeSuffix(hhmm: string): (typeof UNIT_SUFFIX)[number] | null {
+function timeSuffix(hhmm: string): TimeSuffix | null {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
   if (!match) return null;
   const hour = Number(match[1]);
