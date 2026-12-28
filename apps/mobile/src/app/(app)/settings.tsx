@@ -122,6 +122,19 @@ const PUSH_REASONS: Record<NonNullable<PushRegistration['reason']>, string> = {
   error: 'Bildirim servisi hata verdi.',
 };
 
+/**
+ * Whether another tap on "Tekrar dene" could end differently. A build without
+ * Firebase (or a browser, a simulator, Expo Go) answers the same every time, so
+ * there the button did nothing at all to look at; a phone already registered
+ * has nothing to retry. A push slot the server said nothing about (`null`, an
+ * older one) keeps it.
+ */
+function pushRetryHelps(push: PushRegistration | null, slotHere: boolean | null): boolean {
+  if (!push) return false;
+  if (push.token) return slotHere !== true;
+  return push.reason === undefined || push.reason === 'denied' || push.reason === 'error';
+}
+
 const STEP_REASONS: Record<
   Extract<StepAvailability, { available: false }>['reason'],
   string
@@ -605,34 +618,75 @@ export default function SettingsScreen() {
   /**
    * `askAgain: false` only looks (see registerForPush), and then sends the token
    * only when the server needs it (`pushTokenNeedsSending`); "Tekrar dene" is a
-   * tap, asks, and sends it whatever the server holds.
+   * tap, asks, and sends it whatever the server holds. Answers what came of it,
+   * null when the session ended meanwhile: the tap says it out loud (`retryPush`).
    */
-  const refreshPush = async (options: { askAgain?: boolean } = {}) => {
+  const refreshPush = async (
+    options: { askAgain?: boolean } = {}
+  ): Promise<{ result: PushRegistration; sendFailed: boolean } | null> => {
+    let sendFailed = false;
     const signedInAs = useAuth.getState().me?.id;
     setPushBusy(true);
     try {
       const result = await registerForPush(options);
       setPush(result);
-      if (!result.token) return;
+      if (!result.token) return { result, sendFailed };
       const tap = options.askAgain !== false;
       const fresh = tap ? null : await readPushSlot(result.token);
-      if (!stillSignedInAs(signedInAs)) return;
+      if (!stillSignedInAs(signedInAs)) return null;
       if (tap || (await pushTokenNeedsSending(result.token, fresh ? fresh.hasPushToken : me?.hasPushToken))) {
         try {
-          if (!stillSignedInAs(signedInAs)) return;
+          if (!stillSignedInAs(signedInAs)) return null;
           await api.setPushToken({ token: result.token, platform: PLATFORM });
-          if (!stillSignedInAs(signedInAs)) return;
+          if (!stillSignedInAs(signedInAs)) return null;
           // as the bridge does: logout clears only the token stored here
           await setItem(StorageKeys.pushToken, result.token);
           setSlotHere(true);
         } catch {
           // the inbox still works without a registered token
+          sendFailed = true;
         }
       } else {
         setSlotHere(slotIsHere(fresh));
       }
+      return { result, sendFailed };
     } finally {
       setPushBusy(false);
+    }
+  };
+
+  // The same answer twice leaves the card as it was, so the tap looked dead:
+  // every one ends in a toast.
+  const retryPush = async () => {
+    const outcome = await refreshPush();
+    if (!outcome) return;
+    const { result, sendFailed } = outcome;
+    if (sendFailed) {
+      toast({
+        title: 'Sunucuya haber veremedim',
+        body: 'Bağlantın gelince bir daha bas.',
+        kind: 'danger',
+      });
+    } else if (result.reason === 'denied') {
+      // after the second no Android stops showing the dialog
+      toast({
+        title: 'İzin verilmedi',
+        body: 'Dokun, ayarları açayım: KOYDUM’un bildirimlerini aç.',
+        kind: 'danger',
+        durationMs: 8000,
+        onPress: () => void openPushSettings(),
+      });
+    } else if (result.token) {
+      toast({ title: 'Tamamdır', body: 'Bildirimler artık bu telefona geliyor.', kind: 'success' });
+    } else if (result.granted) {
+      // allowed, but this build has no instant push: the card says the rest
+      toast({ title: 'İzin alındı', kind: 'success' });
+    } else {
+      toast({
+        title: 'Yine olmadı',
+        body: 'Bildirim servisi cevap vermiyor. Biraz sonra bir daha dene.',
+        kind: 'danger',
+      });
     }
   };
 
@@ -1239,13 +1293,15 @@ export default function SettingsScreen() {
           {push?.reason === 'denied' ? (
             <Button title="Ayarları aç" size="sm" onPress={() => void openPushSettings()} />
           ) : null}
-          <Button
-            title="Tekrar dene"
-            variant="secondary"
-            size="sm"
-            loading={pushBusy}
-            onPress={() => void refreshPush()}
-          />
+          {pushRetryHelps(push, slotHere) ? (
+            <Button
+              title="Tekrar dene"
+              variant="secondary"
+              size="sm"
+              loading={pushBusy}
+              onPress={() => void retryPush()}
+            />
+          ) : null}
         </View>
       </Card>
 

@@ -7740,6 +7740,60 @@ describe('a permission the phone said no to', () => {
     }
   });
 
+  it.each(['no-fcm', 'no-project-id', 'unavailable', 'expo-go-android', 'simulator', 'web'])(
+    'Ayarlar offers no "Tekrar dene" where another try cannot change the answer (%s)',
+    async (reason) => {
+      notifications().registerForPush.mockResolvedValue({ token: null, granted: reason !== 'web', reason });
+      try {
+        const SettingsScreen = require('@/app/(app)/settings').default;
+        const tree = renderScreen(<SettingsScreen />);
+        await settle();
+        expect(() => findWith(tree, 'title', 'Tekrar dene', 'onPress')).toThrow();
+        // the card itself still says why
+        if (reason === 'no-fcm') expect(rendered(tree)).toContain('Bildirimler yine geliyor');
+      } finally {
+        notifications().registerForPush.mockResolvedValue({ token: null, reason: 'web' });
+      }
+    }
+  );
+
+  // the same answer twice leaves the card as it was: without a word the tap looked dead
+  it('every "Tekrar dene" ends in a word, whatever came of it', async () => {
+    const { StorageKeys, removeItem } = storage();
+    notifications().registerForPush.mockResolvedValue({ token: null, granted: false, reason: 'error', detail: 'x' });
+    api.setPushToken = jest.fn(async () => ({ ok: true }));
+    try {
+      const SettingsScreen = require('@/app/(app)/settings').default;
+      const tree = renderScreen(<SettingsScreen />);
+      await settle();
+      press(tree, 'Tekrar dene');
+      await settle();
+      expect(rendered(tree)).toContain('Yine olmadı');
+
+      notifications().registerForPush.mockResolvedValue({ token: null, granted: false, reason: 'denied' });
+      press(tree, 'Tekrar dene');
+      await settle();
+      tapToast(tree, 'Dokun, ayarları açayım: KOYDUM’un bildirimlerini aç.');
+      await settle();
+      expect(mockDeviceHealth.openSettings).toHaveBeenCalledTimes(1);
+
+      notifications().registerForPush.mockResolvedValue({ token: 'ExponentPushToken[yeni]', granted: true });
+      api.setPushToken.mockRejectedValueOnce(new Error('offline'));
+      press(tree, 'Tekrar dene');
+      await settle();
+      expect(rendered(tree)).toContain('Sunucuya haber veremedim');
+
+      press(tree, 'Tekrar dene');
+      await settle();
+      expect(rendered(tree)).toContain('Bildirimler artık bu telefona geliyor.');
+      // registered now, so there is nothing left to try
+      expect(() => findWith(tree, 'title', 'Tekrar dene', 'onPress')).toThrow();
+    } finally {
+      notifications().registerForPush.mockResolvedValue({ token: null, reason: 'web' });
+      await removeItem(StorageKeys.pushToken);
+    }
+  });
+
   it('Ayarlar does not take the push slot back for a token this phone already sent, but "Tekrar dene" does', async () => {
     const { StorageKeys, setItem, removeItem } = storage();
     notifications().registerForPush.mockResolvedValue({ token: 'ExponentPushToken[eski]', granted: true });
