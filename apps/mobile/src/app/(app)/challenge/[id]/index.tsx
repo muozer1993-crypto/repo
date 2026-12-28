@@ -30,6 +30,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Avatar } from '@/components/Avatar';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
+import { PeopleBoard } from '@/components/challenge/PeopleBoard';
 import { TodayCard } from '@/components/challenge/TodayCard';
 import { ChallengeRules } from '@/components/ChallengeRules';
 import { Chip } from '@/components/Chip';
@@ -40,7 +41,6 @@ import { Input } from '@/components/Input';
 import { Loading, Skeleton } from '@/components/Loading';
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
-import { Standings } from '@/components/Standings';
 import { Text } from '@/components/Text';
 import { useToast } from '@/components/Toast';
 import {
@@ -535,8 +535,8 @@ export default function ChallengeDetailScreen() {
         <Text variant="label" style={styles.sectionLabel}>
           Sıralama
         </Text>
-        <Standings
-          participants={participants}
+        <PeopleBoard
+          detail={detail}
           type={type}
           meId={meId}
           finished={challenge.status === 'finished'}
