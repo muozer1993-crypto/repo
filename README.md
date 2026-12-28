@@ -1,13 +1,13 @@
 # KOYDUM 🍆
 
-**Arkadaşına koy. Sapır sapır.**
+**Konuşmak bedava. Skorunu görelim.**
 
 Arkadaşlar arası "çelınc" uygulaması. Bir yarışma açarsın (3 günlük adım yarışı, bir haftalık
 odak seansı, sabah 07:00'den önce kalkma...), herkesin skoru sayılır, süre bitince kazanan
 **"KOYDUM MU?"** deme hakkını kazanır. Kaybedenlerin telefonuna bildirim düşer:
 
 > **KOYDUM MU?**
-> Mustafa sana sapır sapır sapladı 🍆 12.430 adım karşısında 4.201 adım. Yedin Ali.
+> Mustafa çatır çutur sapladı Ali. 12.430 - 4.201 🍆
 
 Ödül kısmı bahane. Asıl mesele laf hakkı. Ve o laf hakkı insanı gerçekten yürütüyor.
 
@@ -384,7 +384,7 @@ kısmını ona göre genişletiriz.)
 
 Kankalar sekmesindeki **Paylaş** artık bir bağlantı gönderir: `http://<sunucu>/davet/ABC123`.
 Mesaj senin mesajın olduğu için senin seviyende yazılır: "Nazik"te "KOYDUM'da yarışalım mı? 🤝",
-"Delikanlı"da "KOYDUM'da kanka olalım 🍆", "Ağır Abi"de bir de "bakalım kim kime saplıyor".
+"Delikanlı"da "KOYDUM'a gel. Çok konuşuyodun, görelim 🍆", "Ağır Abi"de bir de "bakalım kim kime saplıyor".
 Arkadaşın bağlantıya dokununca sunucunun kendi sayfası açılır:
 
 * "Mustafa seni KOYDUM'a çağırıyor" yazar (WhatsApp önizlemesinde de görünür); altındaki cümle de
@@ -511,7 +511,7 @@ kod istediği için yeni APK ile gelir; eski APK'da Ayarlar'da hiç görünmez.
 Gün ortası dürtme kişi başına günde en fazla bir kere gelir: birkaç çelıncta birden geride
 kalan, en çok geride olduğu çelıncı duyar, gerisi aynı bildirimde sayılır ("2 çelıncta daha
 gerideysin"). Dürtme, önündekilerden arana engel girmemiş en iyisini söyler; önündekilerin
-hepsiyle aranda engel varsa yine gelir ama isim vermez ("Bir rakibin sana 9 bardak fark koymuş").
+hepsiyle aranda engel varsa yine gelir ama isim vermez ("Bir rakibin 9 bardak öne geçmiş").
 Evet/hayır çelıncında o günü işaretlediysen, cevabın ne olursa olsun, o çelınc için dürtme gelmez;
 o gün yapacağın bir şey kalmadı. Sayı girilen çelıncta bugün bir şey girdiysen "girişini unutma"
 demez, "biraz daha" ister; günlük sınırı doldurduysan o çelınc için hiç gelmez. Odak çelıncında
@@ -523,7 +523,7 @@ adımların gitti ama Şekersiz Günler'i işaretlemediysen hatırlatma o çelı
 onu açar. Adımlarını telefonun zaten gönderdiği adım yarışı için ayrıca hatırlatmaz.
 
 Bazı bildirimler fazla geliyorsa kanalı kapatma, uygulamada **Ayarlar → Bildirim tercihleri**'ne
-gir: gün ortası dürtmeyi ("sana fark koymuş"), pazar akşamı haftalık özeti ve telefonun kendi
+gir: gün ortası dürtmeyi ("öne geçmiş"), pazar akşamı haftalık özeti ve telefonun kendi
 kurduğu saatli uyarıları (check-in'e yarım saat kala, çelıncın son saati, adım çelıncı bittikten
 iki dakika sonra) ayrı ayrı kapatabilirsin.
 Saatli uyarılar ayarı sadece o telefonda geçerli. Check-in uyarısı sadece katıldığın çelınclarda,
@@ -573,7 +573,7 @@ pazar 20:00, İstanbul'da pazartesi 04:00), telafi özeti onu gece uyandırması
 olarak görünür, dokununca profildeki sıralamaya gider.
 
 **Laf sokmayı unutan kazanan:** çelınc bittikten 2 saat sonra kazanan kaybedenlerden birine
-hâlâ laf sokmadıysa ona bir kere "Koymayacak mısın? Veli ağzını açmanı bekliyor." düşer,
+hâlâ laf sokmadıysa ona bir kere "Bir şey demeyecek misin? Veli ağzını açmanı bekliyor." düşer,
 dokununca sonuç ekranı açılır. Gece gitmez: kazananın saatiyle 12:00–22:00 arasında gelir, yani
 gece yarısı biten çelıncın hatırlatması ertesi öğlen gelir. İki gün geçtiyse hiç gitmez.
 Kazananın adına otomatik laf atılmaz. Kaybeden taraf bir gün boyunca laf gelmezse sonuç
@@ -932,9 +932,9 @@ diğerlerine sakin bir yüz düşer; profilden istediğin zaman değişir.
 
 | Seviye | Kimin için | Örnek |
 |---|---|---|
-| **1 — Nazik** | Kırmaz, dalga geçmez. Aile grubu, iş arkadaşı | *"Mustafa kazandı. 12.430 - 4.201 adım. Rövanş düğmesi hemen altta."* |
-| **2 — Delikanlı** | Laf sokar, küfretmez. Kanka muhabbeti (varsayılan) | *"Mustafa koydu: 12.430 adım karşısında 4.201. Afiyet olsun Ali."* |
-| **3 — Ağır Abi** | Ağzı bozuk, yumuşatmaz. Kaldırabilenler | *"Mustafa sana sapır sapır sapladı 🍆 ... Yedin Ali."* |
+| **1 — Nazik** | Kibar takılır, kırmaz. Aile grubu, iş arkadaşı | *"Mustafa kazandı, 12.430 - 4.201. Rövanş düğmesi aşağıda, küsmek yok."* |
+| **2 — Delikanlı** | Laf sokar, küfretmez. Kanka muhabbeti (varsayılan) | *"Mustafa kazandı, 12.430 - 4.201. Kötü haber bu. İyi haber yok."* |
+| **3 — Ağır Abi** | Ağzı bozuk, yumuşatmaz. Kaldırabilenler | *"Mustafa çatır çutur sapladı Ali. 12.430 - 4.201 🍆"* |
 
 Ne yaparsan yap uygulamanın üretmediği şeyler: etnik, dini, cinsiyet, cinsel yönelim veya
 engellilik temelli hakaret; tehdit; aile fertlerine küfür. Kullanıcının kendi yazdıkları da bu

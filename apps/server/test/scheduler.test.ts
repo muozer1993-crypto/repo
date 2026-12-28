@@ -2435,7 +2435,7 @@ describe("scheduler: the evening reminder and the nudge wait for what the phones
       await beat();
       expect(onTuesday(harness, veli, 'reminder')).toHaveLength(1);
       expect(onTuesday(harness, veli, 'nudge').map((row) => row.body)).toEqual([
-        'Ali sana 1 gün fark koymuş. Bugünü kaçırma.',
+        'Ali 1 gün öne geçmiş. Bugünü kaçırma.',
       ]);
 
       // the claims hold: no second one on the beats after it
@@ -2555,7 +2555,7 @@ describe('scheduler: a winner who never says "KOYDUM MU?"', () => {
     const sent = followups(harness, ali);
     expect(sent).toHaveLength(1);
     expect(dataOf(sent[0])).toEqual({ challengeId, kind: 'taunt_followup' });
-    expect(sent[0]).toMatchObject({ title: 'Koymayacak mısın?', body: 'Veli ağzını açmanı bekliyor.' });
+    expect(sent[0]).toMatchObject({ title: 'Bir şey demeyecek misin?', body: 'Kazandın, susuyosun. Veli meraktan çatladı.' });
     expect(followups(harness, veli)).toHaveLength(0);
 
     // one is all it takes: later passes, the next afternoon too, stay quiet
@@ -2614,7 +2614,7 @@ describe('scheduler: a winner who never says "KOYDUM MU?"', () => {
 
     at(harness, finishedAt, 2 * HOUR);
     expect(tick(harness)).toMatchObject({ tauntFollowups: 1 });
-    expect(followups(harness, ali)[0]?.body).toBe('Ayşe ağzını açmanı bekliyor.');
+    expect(followups(harness, ali)[0]?.body).toBe('Kazandın, susuyosun. Ayşe meraktan çatladı.');
   });
 
   it('talks to the whole queue when several are waiting, at the winner\'s own level', async () => {
@@ -2627,8 +2627,8 @@ describe('scheduler: a winner who never says "KOYDUM MU?"', () => {
     expect(tick(harness)).toMatchObject({ tauntFollowups: 1 });
     // runner-up first
     expect(followups(harness, ali)[0]).toMatchObject({
-      title: 'KOYMADIN DAHA 🍆',
-      body: 'Veli ve Ayşe sırada bekliyor, hadi hepsine koy.',
+      title: 'DİLİNİ Mİ YUTTUN? 🍆',
+      body: 'Kazandın lan. Veli ve Ayşe lafını bekliyo, üşenme.',
     });
   });
 
@@ -2642,7 +2642,7 @@ describe('scheduler: a winner who never says "KOYDUM MU?"', () => {
 
     at(harness, finishedAt, 2 * HOUR);
     expect(tick(harness)).toMatchObject({ tauntFollowups: 1 });
-    expect(followups(harness, ali)[0]?.body).toBe('Ayşe ağzını açmanı bekliyor.');
+    expect(followups(harness, ali)[0]?.body).toBe('Kazandın, susuyosun. Ayşe meraktan çatladı.');
     for (const loser of [veli, ayse]) expect(followups(harness, loser)).toHaveLength(0);
   });
 

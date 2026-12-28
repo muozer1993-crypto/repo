@@ -287,8 +287,8 @@ function recordLine(recap: WeeklyRecap, level: VulgarityLevel, week: WeekWords):
     }
     if (level === 1) return `${when} çelınc yoktu.`;
     // "yattın" next to the reader's own step count would be the bot contradicting itself
-    if (level === 3) return recap.steps > 0 ? `${when} ne koydun ne yedin, sadece yürüdün 🍆` : `${when} ne koydun ne yedin, yattın 🍆`;
-    return `${when} ne koydun ne yedin.`;
+    if (level === 3) return recap.steps > 0 ? `${when} çelınc yoktu, sadece yürüdün 🍆` : `${when} çelınc yoktu, yattın lan 🍆`;
+    return `${when} çelınc yoktu. Dinlendin, yeter.`;
   }
 
   if (level === 1) {
@@ -350,7 +350,7 @@ function walkerLine(recap: WeeklyRecap, readerId: string, level: VulgarityLevel)
 /** The last word, only when the week had a verdict and the reader likes a push. */
 function closerLine(recap: WeeklyRecap, level: VulgarityLevel, week: WeekWords): string | null {
   if (level === 1) return null;
-  if (recap.wins > recap.losses) return level === 3 ? 'Böyle devam, koymaya doyma 🍆' : 'Böyle devam.';
+  if (recap.wins > recap.losses) return level === 3 ? 'Böyle devam, şımarma 🍆' : 'Böyle devam.';
   if (recap.losses > recap.wins) {
     return level === 3 ? `${week.coming} rövanşını al, yoksa yine yersin 🍆` : `${week.coming} rövanş.`;
   }

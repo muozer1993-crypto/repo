@@ -124,11 +124,11 @@ function pastesInviteLink(version: string | null | undefined): boolean {
  * "kaybeden yer". The reader has no account yet, so no level of their own.
  */
 function inviterLead(vulgarityMax: number): string {
-  const opener = 'Kanka olun, çelınc açın. Kim daha çok yürüdü, kim telefonu bıraktı, kim erken kalktı:';
+  const opener = 'Kim çok yürüyor, kim telefonu bırakabiliyor, kim erken kalkıyor, burada belli oluyor:';
   const level = asVulgarityLevel(vulgarityMax);
-  if (level === 1) return `${opener} kazanan belli olur, kaybeden rövanş ister.`;
-  if (level === 3) return `${opener} kazanan saplar, kaybeden yer 🍆`;
-  return `${opener} kazanan koyar, kaybeden yer.`;
+  if (level === 1) return `${opener} kazanan mesaj yazar, kaybeden rövanş ister.`;
+  if (level === 3) return `${opener} kazanan lafı sokar, kaybeden rövanş diye ağlar 🍆`;
+  return `${opener} kazanan laf sokar, kaybeden rövanş ister.`;
 }
 
 /**
@@ -161,7 +161,7 @@ function renderPage(input: PageInput): string {
     ? 'Kod yanlış yazılmış ya da hesap silinmiş olabilir. Uygulamayı yine de indirip arkadaşını kullanıcı adıyla ekleyebilirsin.'
     : name && input.inviter
       ? inviterLead(input.inviter.vulgarity_max)
-      : 'Arkadaşlar arası çelınc uygulaması. Kazanan koyar, kaybeden yer.';
+      : 'Arkadaşlar arası çelınc uygulaması. Kazanan konuşur, kaybeden dinler.';
   const code = input.code ? input.code.toUpperCase() : null;
   const host = input.origin.replace(/^https?:\/\//, '');
   const release = input.release;
@@ -218,7 +218,7 @@ function renderPage(input: PageInput): string {
       <p class="note">Düğme çalışmazsa uygulamada sunucu adresini ve kodu elle yazabilirsin.</p>`
     : '';
 
-  const description = code && name ? `Davet kodu ${code}. Kanka olun, çelınc açın.` : 'Kazanan koyar, kaybeden yer.';
+  const description = code && name ? `Davet kodu ${code}. Kanka olun, çelınc açın.` : 'Kazanan konuşur, kaybeden dinler.';
 
   return `<!doctype html>
 <html lang="tr">

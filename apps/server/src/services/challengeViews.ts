@@ -490,7 +490,7 @@ export function inviteCopy(level: VulgarityLevel, creator: string, title: string
   }
   return {
     title: 'Sana çelınc geldi',
-    body: `Adamlığın yeter mi bilmiyorum ama ${creator} sana "${title}" çelıncı gönderdi.`,
+    body: `${creator} sana "${title}" çelıncı açtı. Kendine çok güveniyo, haberin olsun.`,
   };
 }
 
@@ -524,8 +524,8 @@ export function cancelledByCreatorCopy(level: VulgarityLevel, creator: string | 
  */
 export function declinedCopy(level: VulgarityLevel, who: string, title: string): CopyText {
   if (level === 1) return { title: `${who} daveti reddetti`, body: `${who}, "${title}" çelıncına katılmayacak.` };
-  if (level === 3) return { title: `${who} korktu kaçtı 🐔`, body: `"${title}" davetini görünce yok dedi. Adamlığı yetmedi 🍆` };
-  return { title: `${who} tırstı, reddetti`, body: `"${title}" davetine yok dedi.` };
+  if (level === 3) return { title: `${who} korktu kaçtı 🐔`, body: `"${title}" davetine yok dedi. İşi varmış, inandık 🍆` };
+  return { title: `${who} tırstı, reddetti`, body: `"${title}" davetine yok dedi. Bahanesini sorarsın.` };
 }
 
 /**

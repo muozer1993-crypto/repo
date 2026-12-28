@@ -174,7 +174,7 @@ Sunucu istemcinin gönderdiği saate, tek bir istisna dışında, güvenmez:
   giderse telefonların uyku boyunca beklettiği adımlar sayılmaz, haftanın en çok yürüyeni yanlış çıkar. Telefonlar bekleyenleri ancak bir sonraki
   gidişlerinde gönderir: açık uygulama hemen, cepteki telefon arka plan görevinin bir sonraki
   turunda, en erken 15 dakikada bir. Bilgisayar 10:00-13:00 uyuduğunda uyanışın ilk turu 10:30'da
-  işaretleyen Veli'ye "Bugün hâlâ sıfırdasın" ve "Ali sana 1 gün fark koymuş" gönderiyor, girişi bir
+  işaretleyen Veli'ye "Bugün hâlâ sıfırdasın" ve "Ali 1 gün öne geçmiş" gönderiyor, girişi bir
   dakika sonra geliyordu; günün tek dürtmesi de olmayan bir farka harcanıyordu. İkisi de her şeye
   hak satırından (`reminders_sent`, `nudges_sent`) önce bakar, bu arada hiçbir hak yazılmaz: aradan
   sonraki ilk tur bekleyenler sayılmış haliyle gönderir, hak satırları da ikincisine izin vermez.
@@ -463,7 +463,7 @@ doğru olur. Çelınc sürerken pencere bitmiş günlere kırpılır; ikinci
 günde beş günlük "girilmedi" cezası gösterilmez. Bugün, girişleriyle birlikte, ortalamaya ancak
 yarın girer: Android telefon öğlen yarım günü gönderir (şimdiye kadar 40 dk), iPhone'cu ekran
 süresini gece yazar; yarım gün ortalamaya girse iPhone'cu bütün öğleden sonra geride görünür ve
-"sana fark koymuş" dürtmesi yer. İlk gün öncesinde gün olmadığı için bugün kalır: hiçbir şey
+"öne geçmiş" dürtmesi yer. İlk gün öncesinde gün olmadığı için bugün kalır: hiçbir şey
 girmeyen 0 ile öne geçmez, bugünün cezasıyla (1440 dk) görünür. `ends_at` gelince tam pencere
 uygulanır; gün ortasında biten bir çelıncta girilmeyen son gün de sayılır, çünkü artık
 yazılamaz. Sonradan gelen, yazmaya başlayabildiği günün bir gün öncesinden
@@ -702,7 +702,7 @@ hatırlatma almıyor, yanında oynadığı Şekersiz Günler boş kalıyordu. Ay
 alabilecek bir çelınc gerekir; telefonun saydığı bir çelınc senkron o günü doldurana kadar boş
 sayılır (uygulamayı açmamış iPhone'cuya yine gider, adımlar uygulama açılınca gider). Telefon bugün
 bir şey yazdıysa "Bugün hâlâ sıfırdasın" yalan olur: bildirim boş kalan çelınclardan bitişi en
-yakın olanın adını söyler ("“Şekersiz Günler” bugün boş kaldı. Gir şuraya.") ve dokununca onu açar.
+yakın olanın adını söyler ("“Şekersiz Günler” bugün boş. Gir şuraya bir şey yaz.") ve dokununca onu açar.
 
 Elle bir şey girilip girilmediğine her çelıncın kendi gününde bakılır: katılırken sabitlenen saat
 dilimindeki, girişlerin yazıldığı ve uygulamanın "Bugün" dediği gün. Profildeki saat dilimine
@@ -713,7 +713,7 @@ almıyordu.
 ## Gün ortası dürtme
 
 Arkadaşın seni elle dürtebilir. Asıl mesele kimsenin bakmadığı anda gelen bildirim: zamanlayıcı
-her turda aktif çelınclara bakar ve geride kalana "o ne lan, Mahmut sana 8.229 adım fark koymuş,
+her turda aktif çelınclara bakar ve geride kalana "o ne lan, Mahmut 8.229 adım öne geçmiş,
 kalk da iki dolaş" der. Çelıncı bir skor tablosundan gün içinde peşini bırakmayan bir şeye
 çeviren kısım burasıdır.
 
@@ -722,7 +722,7 @@ Spam olmaması dört kurala bağlı:
 * kişi başına yerel gün başına **bir** dürtme, kaç çelıncta geride olursa olsun. Geride olmak
   olağan hal; üç çelıncı olana her gün öğlen üç bildirim gitseydi tek çaresi Ayarlar'dan dürtmeyi
   kapatmak olurdu. O turda sırası gelen çelınclardan, farkın iki skordan büyüğüne oranı en yüksek
-  olanı söyler, gerisini sayar: "Can sana 9.000 adım fark koymuş. Kalk da iki dolaş. 2 çelıncta
+  olanı söyler, gerisini sayar: "Can 9.000 adım öne geçmiş. Kalk da iki dolaş. 2 çelıncta
   daha gerideysin." Oran liderin skoruna göre değildir: ekran süresinde lider küçük sayıdadır ve
   60 dk'ya karşı 400 dk her seferinde 10.000 adıma karşı sıfır adımı ezerdi. Bahsi geçen her
   çelınc `nudges_sent`'e (`challenge_id`, `user_id`, `day_key`) yazılır; kişinin o gün için
@@ -738,9 +738,9 @@ kaydından **önce** yapılır: kapatıp aynı öğleden sonra yeniden açan o g
 Dürtme engelin öbür tarafındakinin adını taşımaz. Fark, okuyanla arasında (kim kimi engellemiş
 olursa olsun) engel olmayan, önündeki en iyi oyuncuya göre ölçülür; adı yazılan ve `fromUserId`
 olan odur. Önceden hep lidere bakılıyordu: Ali'nin engellediği Veli'nin elle dürtmesi 403
-`blocked` alırken sunucu her öğleden sonra Ali'ye "Veli sana 9 bardak fark koymuş" diyordu.
+`blocked` alırken sunucu her öğleden sonra Ali'ye "Veli 9 bardak öne geçmiş" diyordu.
 Öndekilerin hepsiyle arasında engel varsa yarış yine de sürüyor, dürtme de gelir: liderin farkı
-sayılır ama bildirim kimseyi anmaz ("Bir rakibin sana 9 bardak fark koymuş"), `fromUserId` de
+sayılır ama bildirim kimseyi anmaz ("Bir rakibin 9 bardak öne geçmiş"), `fromUserId` de
 taşımaz.
 
 Ekran süresinde henüz hiçbir gün girmemiş olan da dürtülmez: onun "farkı" girilmeyen günün

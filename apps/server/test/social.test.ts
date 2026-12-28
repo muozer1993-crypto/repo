@@ -1465,7 +1465,7 @@ describe('friends', () => {
     const [news] = (await authed(h.app, asker.token)({ method: 'GET', url: '/me/inbox' })).json<Notification[]>();
     expect(news?.type).toBe('friend_accepted');
     expect(news?.data).toEqual({ userId: target.me.id, friendshipId });
-    expect(news?.body).toBe('Kemal kanka isteğini kabul etti. Aç bir çelınc, koy bakalım.');
+    expect(news?.body).toBe('Kemal kanka isteğini kabul etti. Aç bir çelınc, arkadaşlığınız bitsin.');
   });
 
   it('removes an accepted friendship', async () => {

@@ -901,8 +901,8 @@ function levelOf(user: UserRow): VulgarityLevel {
 
 export function startedCopy(level: VulgarityLevel, title: string): { title: string; body: string } {
   if (level === 1) return { title: '🔔 Çelınc başladı', body: `${title} başladı. Bol şans.` };
-  if (level === 3) return { title: '🍆 ÇELINC BAŞLADI', body: `${title} başladı. Bugün başlamazsan yersin.` };
-  return { title: '🔥 Çelınc başladı', body: `${title} başladı. Hadi bakalım.` };
+  if (level === 3) return { title: '🍆 ÇELINC BAŞLADI', body: `${title} başladı lan. “Yarın başlarım” diyen kaybediyo.` };
+  return { title: '🔥 Çelınc başladı', body: `${title} başladı. Herkes sıfırda, bahane yok.` };
 }
 
 /**
@@ -917,7 +917,7 @@ function finishedTitle(level: VulgarityLevel, role: 'winner' | 'loser'): string 
     return 'KOYDUN! 👑';
   }
   if (level === 1) return 'Bu tur bitti';
-  if (level === 3) return 'YEDİN 🍆';
+  if (level === 3) return 'OTURDU MU? 🍆';
   return 'Yedin lan';
 }
 
@@ -1022,14 +1022,14 @@ function nudgeCopy(
     return { title: 'Fark açılıyor', body: `${leader} önde, aradaki fark ${fark}. ${action}${more}` };
   }
   if (level === 3) {
-    const more = others > 0 ? ` Başka ${count} çelıncta da yiyorsun 🍆` : '';
+    const more = others > 0 ? ` Başka ${count} çelıncta da gerideysin lan.` : '';
     return {
       title: 'O NE LAN 🍆',
-      body: `${leader} sana ${fark} fark koymuş 🍆 ${action}${more}`,
+      body: `${leader} ${fark} öne geçmiş, çayını içiyo 🍆 ${action}${more}`,
     };
   }
   const more = others > 0 ? ` ${others === 1 ? 'Bir' : others} çelıncta daha gerideysin.` : '';
-  return { title: 'O ne lan', body: `${leader} sana ${fark} fark koymuş. ${action}${more}` };
+  return { title: 'O ne lan', body: `${leader} ${fark} öne geçmiş. ${action}${more}` };
 }
 
 function reminderTitle(level: VulgarityLevel): string {
@@ -1046,8 +1046,8 @@ function reminderTitle(level: VulgarityLevel): string {
  */
 function reminderBody(level: VulgarityLevel, title: string): string {
   if (level === 1) return `“${title}” için bugün henüz bir şey girmedin.`;
-  if (level === 3) return `“${title}” bomboş lan. Kankalar bakıyor.`;
-  return `“${title}” bugün boş kaldı. Gir şuraya.`;
+  if (level === 3) return `“${title}” bomboş lan. Ne yatıyon, kalksana.`;
+  return `“${title}” bugün boş. Gir şuraya bir şey yaz.`;
 }
 
 /**
@@ -1067,11 +1067,11 @@ function tauntFollowupCopy(level: VulgarityLevel, losers: string[]): { title: st
   }
   if (level === 3) {
     return {
-      title: 'KOYMADIN DAHA 🍆',
-      body: several ? `${names} sırada bekliyor, hadi hepsine koy.` : `${names} bekliyor, hadi koy şunu.`,
+      title: 'DİLİNİ Mİ YUTTUN? 🍆',
+      body: `Kazandın lan. ${names} lafını bekliyo, üşenme.`,
     };
   }
-  return { title: 'Koymayacak mısın?', body: `${names} ağzını açmanı bekliyor.` };
+  return { title: 'Bir şey demeyecek misin?', body: `Kazandın, susuyosun. ${names} meraktan çatladı.` };
 }
 
 // ---------------------------------------------------------------------------

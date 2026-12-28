@@ -204,19 +204,19 @@ describe('GET /davet/:code', () => {
 
     const nazik = await registerUser(harness.app, 'nazik', { vulgarityMax: 1 });
     const polite = await leadOf(nazik.me.inviteCode);
-    expect(polite).toContain('kazanan belli olur, kaybeden rövanş ister.');
+    expect(polite).toContain('kazanan mesaj yazar, kaybeden rövanş ister.');
     expect(polite).not.toMatch(/koy|yer\b|🍆/);
 
-    // level 2 is everybody's default, and the app's own: "koydu, yedik"
+    // level 2 is everybody's default, and the app's own
     const orta = await registerUser(harness.app, 'orta');
-    expect(await leadOf(orta.me.inviteCode)).toContain('kazanan koyar, kaybeden yer.');
+    expect(await leadOf(orta.me.inviteCode)).toContain('kazanan laf sokar, kaybeden rövanş ister.');
 
     const kaba = await registerUser(harness.app, 'kaba', { vulgarityMax: 3 });
-    expect(await leadOf(kaba.me.inviteCode)).toContain('kazanan saplar, kaybeden yer 🍆');
+    expect(await leadOf(kaba.me.inviteCode)).toContain('kazanan lafı sokar, kaybeden rövanş diye ağlar 🍆');
 
     // without an inviter the page has nobody's register but the app's
     const bare = await harness.app.inject({ method: 'GET', url: '/indir', headers: { host: 'x.test' } });
-    expect(bare.body).toContain('Arkadaşlar arası çelınc uygulaması. Kazanan koyar, kaybeden yer.');
+    expect(bare.body).toContain('Arkadaşlar arası çelınc uygulaması. Kazanan konuşur, kaybeden dinler.');
   });
 });
 

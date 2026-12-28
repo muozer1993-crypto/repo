@@ -290,7 +290,7 @@ describe('weekly recap', () => {
     expect(sendWeeklyRecaps(app.db, new Date('2026-01-12T12:30:00.000Z'))).toBe(1);
     const [forMert] = recapsOf(mert.me.id);
     expect(dataOf(forMert)).toMatchObject({ weekKey: SUNDAY, steps: 11_000 });
-    expect(forMert.body).toContain('Geçen hafta ne koydun ne yedin.');
+    expect(forMert.body).toContain('Geçen hafta çelınc yoktu. Dinlendin, yeter.');
   });
 
   it('counts a çelınc that ends after the recap in the next one, exactly once', async () => {
@@ -359,10 +359,10 @@ describe('weekly recap', () => {
 
     sendWeeklyRecaps(app.db, app.now());
 
-    expect(recapsOf(walker.me.id)[0].body).toContain('ne koydun ne yedin, sadece yürüdün 🍆');
+    expect(recapsOf(walker.me.id)[0].body).toContain('çelınc yoktu, sadece yürüdün 🍆');
     expect(recapsOf(walker.me.id)[0].body).not.toContain('yattın');
     // the friend who did nothing hears who walked, and that they did not
-    expect(recapsOf(sleeper.me.id)[0].body).toContain('yattın 🍆');
+    expect(recapsOf(sleeper.me.id)[0].body).toContain('yattın lan 🍆');
   });
 
   it('stays quiet for somebody with nothing to tell', async () => {
@@ -385,7 +385,7 @@ describe('weekly recap', () => {
     seedActive(app, [racer.me.id, rival.me.id]);
 
     expect(sendWeeklyRecaps(app.db, app.now())).toBe(3);
-    expect(recapsOf(walker.me.id)[0].body).toContain('Bu hafta ne koydun ne yedin.');
+    expect(recapsOf(walker.me.id)[0].body).toContain('Bu hafta çelınc yoktu. Dinlendin, yeter.');
     expect(recapsOf(walker.me.id)[0].body).toContain('7.500 adım');
     expect(recapsOf(racer.me.id)[0].body).toContain('1 çelınc hâlâ sürüyor.');
   });

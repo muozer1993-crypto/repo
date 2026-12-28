@@ -52,9 +52,9 @@ import { AttemptLimiter, retryAfterText } from '../services/throttle.js';
 function requestCopy(level: VulgarityLevel, name: string): { title: string; body: string } {
   if (level === 1) return { title: 'Yeni kanka isteği', body: `${name} seninle kanka olmak istiyor.` };
   if (level === 3) {
-    return { title: '🍆 Kanka isteği', body: `${name} seninle kanka olmak istiyor. Kabul et de kim kime koyuyor görelim.` };
+    return { title: '🍆 Kanka isteği', body: `${name} seninle kanka olmak istiyor. Kabul et de belasını bulsun lan.` };
   }
-  return { title: '👊 Kanka isteği', body: `${name} seni kanka listesine ekledi. Kabul et de çelınc açalım.` };
+  return { title: '👊 Kanka isteği', body: `${name} seninle kanka olmak istiyor. Kabul et, ne hali varsa görsün.` };
 }
 
 interface Copy {
@@ -85,12 +85,12 @@ function acceptedCopy(level: VulgarityLevel, name: string, open?: string): Copy 
   if (level === 3) {
     return {
       title: '🍆 Kanka oldunuz',
-      body: `${name} kabul etti. ${nextStep(level, open, 'Şimdi kime koyacağını seç.')}`,
+      body: `${name} kabul etti. ${nextStep(level, open, 'Muhabbet bitti, çelıncı aç.')}`,
     };
   }
   return {
     title: '🔥 Kanka oldunuz',
-    body: `${name} kanka isteğini kabul etti. ${nextStep(level, open, 'Aç bir çelınc, koy bakalım.')}`,
+    body: `${name} kanka isteğini kabul etti. ${nextStep(level, open, 'Aç bir çelınc, arkadaşlığınız bitsin.')}`,
   };
 }
 
@@ -105,12 +105,12 @@ function joinedByCodeCopy(level: VulgarityLevel, name: string, open?: string): C
   if (level === 3) {
     return {
       title: '🍆 Yeni kurban',
-      body: `${name} davetine kandı, kurban hazır. ${nextStep(level, open, 'Kime koyacağını biliyorsun.')}`,
+      body: `${name} davetine kandı, kurban hazır. ${nextStep(level, open, 'Soğutmadan çelınc aç.')}`,
     };
   }
   return {
     title: '🔥 Yeni kanka',
-    body: `${name} davetinle geldi, artık kankasınız. ${nextStep(level, open, 'Aç bir çelınc, koy bakalım.')}`,
+    body: `${name} davetinle geldi, artık kankasınız. ${nextStep(level, open, 'Aç bir çelınc, hoş geldin de.')}`,
   };
 }
 

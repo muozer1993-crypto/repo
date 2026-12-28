@@ -182,7 +182,7 @@ describe('mid-day nudges', () => {
 
     const nudges = nudgesOf(harness!, veli.me.id);
     expect(nudges).toHaveLength(1);
-    expect(nudges[0].body).toBe('Can sana 9.000 adım fark koymuş. Kalk da iki dolaş. 2 çelıncta daha gerideysin.');
+    expect(nudges[0].body).toBe('Can 9.000 adım öne geçmiş. Kalk da iki dolaş. 2 çelıncta daha gerideysin.');
     expect(JSON.parse(nudges[0].data!)).toEqual({ challengeId: worst, fromUserId: can.me.id, dayKey: TODAY });
     // all three were covered, so none of them comes back later today
     expect(
@@ -223,7 +223,7 @@ describe('mid-day nudges', () => {
 
     // each is behind in one çelınc: one nudge each, and nothing to count
     expect(sendNudges(app.db, app.now())).toBe(2);
-    expect(nudgesOf(harness!, veli.me.id)[0].body).toBe('Mahmut sana 10.000 adım fark koymuş. Kalk da iki dolaş.');
+    expect(nudgesOf(harness!, veli.me.id)[0].body).toBe('Mahmut 10.000 adım öne geçmiş. Kalk da iki dolaş.');
     expect(nudgesOf(harness!, ali.me.id)[0].body).not.toContain('çelıncta');
   });
 
@@ -250,7 +250,7 @@ describe('mid-day nudges', () => {
     expect(sendNudges(app.db, app.now())).toBe(1);
     const nudge = nudgesOf(harness!, veli.me.id)[0];
     expect(JSON.parse(nudge.data!).challengeId).toBe(steps);
-    expect(nudge.body).toBe('Mahmut sana 10.000 adım fark koymuş. Kalk da iki dolaş. Bir çelıncta daha gerideysin.');
+    expect(nudge.body).toBe('Mahmut 10.000 adım öne geçmiş. Kalk da iki dolaş. Bir çelıncta daha gerideysin.');
   });
 
   it('says how many more at every level', async () => {
@@ -272,7 +272,7 @@ describe('mid-day nudges', () => {
       'Mahmut önde, aradaki fark 10.000 adım. Bugün biraz yürüsen kapanır. Başka 2 çelıncta da gerideysin.',
     );
     expect(nudgesOf(harness, loud.me.id)[0].body).toBe(
-      'Mahmut sana 10.000 adım fark koymuş 🍆 Kalk da iki dolaş. Başka 2 çelıncta da yiyorsun 🍆',
+      'Mahmut 10.000 adım öne geçmiş, çayını içiyo 🍆 Kalk da iki dolaş. Başka 2 çelıncta da gerideysin lan.',
     );
   });
 
@@ -434,7 +434,7 @@ describe('mid-day nudges', () => {
     expect(runSchedulerOnce(app.db, app.now(), { bootAt }).nudges).toBe(1);
     expect(nudgesOf(harness!, veli.me.id)).toHaveLength(0);
     expect(nudgesOf(harness!, can.me.id).map((row) => row.body)).toEqual([
-      'Mahmut sana 11.000 adım fark koymuş. Kalk da iki dolaş.',
+      'Mahmut 11.000 adım öne geçmiş. Kalk da iki dolaş.',
     ]);
   });
 });
@@ -593,7 +593,7 @@ describe('mid-day nudges on a day the reader already logged', () => {
     expect(sendNudges(app.db, app.now())).toBe(1);
     const [nudge, ...more] = nudgesOf(harness, veli.me.id);
     expect(more).toHaveLength(0);
-    expect(nudge!.body).toBe('Ali sana 3 bardak fark koymuş. Bir şeyler yap da gir şuraya.');
+    expect(nudge!.body).toBe('Ali 3 bardak öne geçmiş. Bir şeyler yap da gir şuraya.');
     expect(JSON.parse(nudge!.data!)).toEqual({ challengeId: glasses, fromUserId: ali.me.id, dayKey: TUESDAY });
     expect(claimedBy(app, veli.me.id)).toEqual([{ challenge_id: glasses }]);
   });
@@ -666,7 +666,7 @@ describe('mid-day nudges across a block', () => {
 
     const [nudge, ...more] = nudgesOf(harness, ali.me.id);
     expect(more).toHaveLength(0);
-    expect(nudge!.body).toBe('Bir rakibin sana 9 bardak fark koymuş. Biraz daha yap da gir şuraya.');
+    expect(nudge!.body).toBe('Bir rakibin 9 bardak öne geçmiş. Biraz daha yap da gir şuraya.');
     expectClean(nudge!.title);
     // no id of the one blocked rides along either
     expect(JSON.parse(nudge!.data)).toEqual({ challengeId: id, dayKey: TODAY });
@@ -691,8 +691,8 @@ describe('mid-day nudges across a block', () => {
     // each of them typed a glass this morning, so it asks for more, not for today's entry
     expect(bodies).toEqual([
       'Bir rakibin önde, aradaki fark 9 bardak. Biraz daha eklersen fark kapanır.',
-      'Bir rakibin sana 9 bardak fark koymuş. Biraz daha yap da gir şuraya.',
-      'Bir rakibin sana 9 bardak fark koymuş 🍆 Bu kadarla olmaz, biraz daha koy.',
+      'Bir rakibin 9 bardak öne geçmiş. Biraz daha yap da gir şuraya.',
+      'Bir rakibin 9 bardak öne geçmiş, çayını içiyo 🍆 Bu kadarla olmaz, biraz daha koy.',
     ]);
     for (const body of bodies) {
       expect(body).not.toContain('Veli');
@@ -716,10 +716,10 @@ describe('mid-day nudges across a block', () => {
     runSchedulerOnce(harness.db, harness.now());
 
     const [nudge] = nudgesOf(harness, veli.me.id);
-    expect(nudge!.body).toBe('Can sana 5 bardak fark koymuş. Biraz daha yap da gir şuraya.');
+    expect(nudge!.body).toBe('Can 5 bardak öne geçmiş. Biraz daha yap da gir şuraya.');
     expect(JSON.parse(nudge!.data)).toEqual({ challengeId: id, fromUserId: can.me.id, dayKey: TODAY });
     // Can still hears about Ali, with whom nothing is wrong
-    expect(nudgesOf(harness, can.me.id)[0]!.body).toContain('Ali sana 4 bardak');
+    expect(nudgesOf(harness, can.me.id)[0]!.body).toContain('Ali 4 bardak öne geçmiş');
   });
 });
 

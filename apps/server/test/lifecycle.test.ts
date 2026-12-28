@@ -180,8 +180,8 @@ describe('challenge lifecycle', () => {
     const loserNotifications = listByType(db, veli.me.id, 'challenge_finished');
     expect(JSON.parse(loserNotifications[0]!.data)).toEqual({ challengeId, role: 'loser', winnerId: ali.me.id });
     // recipient level 3 copy: a short lock-screen title, the sentence in the body
-    expect(loserNotifications[0]!.title).toBe('YEDİN 🍆');
-    expect(loserNotifications[0]!.body.toLocaleLowerCase('tr')).toContain('yedin');
+    expect(loserNotifications[0]!.title).toBe('OTURDU MU? 🍆');
+    expect(loserNotifications[0]!.body.toLocaleLowerCase('tr')).toContain('kaybettin lan');
 
     expect(computeUserStats(db, ali.me.id, app.now()).wins).toBe(1);
     expect(computeUserStats(db, veli.me.id, app.now()).losses).toBe(1);
@@ -694,11 +694,11 @@ describe('challenge lifecycle', () => {
       expect(eight(h).reminders).toBe(2);
       // "hâlâ sıfırdasın" next to his 4.200 steps would be false; Şekersiz Günler is what he forgot
       expect(reminders(h, ilker)).toEqual([
-        { body: '“Şekersiz Günler” bugün boş kaldı. Gir şuraya.', data: { dayKey: '2026-01-05', challengeId: sugar } },
+        { body: '“Şekersiz Günler” bugün boş. Gir şuraya bir şey yaz.', data: { dayKey: '2026-01-05', challengeId: sugar } },
       ]);
       // nothing at all from Ufuk today: the usual line
       expect(reminders(h, ufuk)).toEqual([
-        { body: 'Bugün hâlâ sıfırdasın. Kalk bir şeyler yap.', data: { dayKey: '2026-01-05' } },
+        { body: 'Bugün hâlâ sıfırdasın. Ne yatıyosun, kalksana.', data: { dayKey: '2026-01-05' } },
       ]);
     });
 
@@ -711,7 +711,7 @@ describe('challenge lifecycle', () => {
 
       expect(eight(h).reminders).toBe(2);
       expect(reminders(h, ilker).map((row) => row.body)).toEqual(['“Şekersiz Günler” için bugün henüz bir şey girmedin.']);
-      expect(reminders(h, ufuk).map((row) => row.body)).toEqual(['“Şekersiz Günler” bomboş lan. Kankalar bakıyor.']);
+      expect(reminders(h, ufuk).map((row) => row.body)).toEqual(['“Şekersiz Günler” bomboş lan. Ne yatıyon, kalksana.']);
     });
 
     it('leaves a step racer whose phone sent today alone, and still reminds one whose phone has not', async () => {
@@ -723,7 +723,7 @@ describe('challenge lifecycle', () => {
       expect(eight(h).reminders).toBe(1);
       expect(reminders(h, ilker)).toEqual([]);
       expect(reminders(h, ufuk)).toEqual([
-        { body: 'Bugün hâlâ sıfırdasın. Kalk bir şeyler yap.', data: { dayKey: '2026-01-05' } },
+        { body: 'Bugün hâlâ sıfırdasın. Ne yatıyosun, kalksana.', data: { dayKey: '2026-01-05' } },
       ]);
     });
 
@@ -803,7 +803,7 @@ describe('challenge lifecycle', () => {
       // Tuesday 21:00 in New York: nothing for Wednesday, the çelınc's today by now
       expect(remindAt('2026-01-07T02:00:30.000Z')).toBe(1);
       expect(reminders()).toEqual([
-        { body: 'Bugün hâlâ sıfırdasın. Kalk bir şeyler yap.', data: { dayKey: '2026-01-06' } },
+        { body: 'Bugün hâlâ sıfırdasın. Ne yatıyosun, kalksana.', data: { dayKey: '2026-01-06' } },
       ]);
     });
   });

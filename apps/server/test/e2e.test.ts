@@ -150,11 +150,11 @@ describe('KOYDUM end to end', () => {
     expect(sent.level).toBe(1);
     // Which level-1 template stands in for the level-3 one is a deterministic pick
     // from the challenge/user ids, so assert what every one of them guarantees:
-    // the winner's name, no leftover placeholders, tr-TR grouped numbers (12.430),
-    // and nothing Veli did not sign up for.
-    expect(sent.body).toContain('Ali');
+    // the winner's name, no leftover placeholders, any big number grouped the tr-TR
+    // way (12.430), and nothing Veli did not sign up for.
+    expect(`${sent.title} ${sent.body}`).toContain('Ali');
     expect(sent.body).not.toMatch(/\{[a-zA-Z]+\}/);
-    expect(sent.body).toMatch(/\d{1,3}\.\d{3}/);
+    expect(sent.body).not.toMatch(/\d{4}/);
     expect(sent.body).not.toContain('🍆');
 
     // Only once per loser.
