@@ -330,7 +330,7 @@ export default function UserProfileScreen() {
       </Pressable>
 
       <View style={styles.hero}>
-        <Avatar emoji={user.avatarEmoji} name={user.displayName} size={92} ring={Colors.accent} />
+        <Avatar id={user.id} name={user.displayName} size={92} ring={Colors.accent} />
         <Text variant="big" center>
           {user.displayName}
         </Text>

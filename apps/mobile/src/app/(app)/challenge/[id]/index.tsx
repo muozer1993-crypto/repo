@@ -2694,7 +2694,7 @@ function PokeSection({
               : byLevel(level, 'Az önce dürttün, biraz bekle', 'Az önce soktun, biraz beklet', 'Az önce soktun, biraz beklet');
           return (
             <View key={rival.user.id} style={styles.pokeRow}>
-              <Avatar emoji={rival.user.avatarEmoji} name={rival.user.displayName} size={34} />
+              <Avatar id={rival.user.id} name={rival.user.displayName} size={34} />
               <View style={styles.pokeBody}>
                 <Text variant="small" bold numberOfLines={1}>
                   {rival.user.displayName}

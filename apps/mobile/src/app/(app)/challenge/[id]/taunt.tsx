@@ -520,7 +520,6 @@ export default function TauntPickerScreen() {
               <Chip
                 key={loser.user.id}
                 label={loser.user.displayName}
-                icon={loser.user.avatarEmoji}
                 color={Colors.accent}
                 selected={!allMode && chosen?.user.id === loser.user.id}
                 onPress={() => {
@@ -542,7 +541,8 @@ export default function TauntPickerScreen() {
         {chosen ? (
           <View style={[styles.targetRow, available.length > 1 && styles.gap]}>
             <Avatar
-              emoji={allMode ? (level === 1 ? '👥' : '🍆') : chosen.user.avatarEmoji}
+              id={chosen.user.id}
+              emoji={allMode ? '👥' : null}
               name={chosen.user.displayName}
               size={40}
               ring={Colors.accent}
@@ -691,7 +691,7 @@ export default function TauntPickerScreen() {
                 title={preview.title}
                 body={preview.body}
                 fromName={myName}
-                fromEmoji={me?.avatarEmoji}
+                fromId={me?.id}
                 timeLabel="şimdi"
               />
             ) : (

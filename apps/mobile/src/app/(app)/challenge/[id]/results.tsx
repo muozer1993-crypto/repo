@@ -603,7 +603,7 @@ export default function ResultsScreen() {
               title={received.title}
               body={received.body}
               fromName={senderOf(received)?.user.displayName ?? winner?.user.displayName}
-              fromEmoji={senderOf(received)?.user.avatarEmoji ?? winner?.user.avatarEmoji}
+              fromId={senderOf(received)?.user.id ?? winner?.user.id}
               timeLabel={relativeTime(received.createdAt, undefined, tz)}
             />
             {myReply ? (
@@ -611,7 +611,7 @@ export default function ResultsScreen() {
                 title={myReply.title}
                 body={myReply.body}
                 fromName={mine?.user.displayName ?? me?.displayName}
-                fromEmoji={mine?.user.avatarEmoji ?? me?.avatarEmoji}
+                fromId={mine?.user.id ?? me?.id}
                 timeLabel={relativeTime(myReply.createdAt, undefined, tz)}
                 style={styles.replyBubble}
               />
@@ -643,7 +643,7 @@ export default function ResultsScreen() {
           title={taunt.title}
           body={taunt.body}
           fromName={senderOf(taunt)?.user.displayName}
-          fromEmoji={senderOf(taunt)?.user.avatarEmoji}
+          fromId={senderOf(taunt)?.user.id}
           timeLabel={relativeTime(taunt.createdAt, undefined, tz)}
         />
       ))}
@@ -694,7 +694,7 @@ export default function ResultsScreen() {
                 return (
                   <View key={loser.user.id} style={styles.loserRow}>
                     <Avatar
-                      emoji={loser.user.avatarEmoji}
+                      id={loser.user.id}
                       name={loser.user.displayName}
                       size={38}
                       ring={done ? Colors.success : Colors.accentDim}
@@ -1059,7 +1059,7 @@ function PodiumColumn({
     <Animated.View style={[styles.column, riseStyle(rise, 40)]}>
       {participant.isWinner ? <Crown animate={!!celebrate} /> : <Text style={styles.medal}>{medal}</Text>}
       <Avatar
-        emoji={participant.user.avatarEmoji}
+        id={participant.user.id}
         name={participant.user.displayName}
         size={PLACE_AVATAR[index] ?? 48}
         ring={color}

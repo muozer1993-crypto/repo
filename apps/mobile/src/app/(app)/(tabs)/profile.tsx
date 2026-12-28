@@ -45,14 +45,6 @@ import { formatNumber } from '@/utils/format';
 /** Coming back to the tab refetches a board older than this (the app's staleTime). */
 const PROFILE_FRESH_MS = 20_000;
 
-/** Curated avatar set — loud, friendly, and safe to show in a group chat. */
-const AVATAR_EMOJI = [
-  '🍆', '🔥', '💀', '👑', '😎', '🤡', '👻', '🥷',
-  '🐐', '🦍', '🐺', '🦅', '🐍', '🦖', '🐓', '🦈',
-  '⚡', '💣', '🎯', '🏆', '🚀', '🧿', '🧠', '💪',
-  '🏃', '🧘', '☕', '🍕', '🥶', '😈', '🤖', '🫡',
-];
-
 const LEVEL_CHIP: Record<VulgarityLevel, { label: string; emoji: string }> = {
   1: { label: 'Nazik', emoji: '🙂' },
   2: { label: 'Delikanlı', emoji: '😏' },
@@ -241,7 +233,6 @@ export default function ProfileScreen() {
     }
   });
 
-  const [emojiOpen, setEmojiOpen] = useState(false);
   const [nameOpen, setNameOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -282,12 +273,6 @@ export default function ProfileScreen() {
           kind: 'danger',
         }),
     });
-  };
-
-  const chooseEmoji = (emoji: string) => {
-    setEmojiOpen(false);
-    if (emoji === me.avatarEmoji) return;
-    saveField({ avatarEmoji: emoji }, 'Surat değişti');
   };
 
   const openNameSheet = () => {
@@ -337,18 +322,10 @@ export default function ProfileScreen() {
     <Screen scroll onRefresh={pull.onRefresh} refreshing={pull.refreshing} glow bottomInset={Spacing.xxl}>
       {/* ---------------------------------------------------------- header */}
       <View style={styles.header}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Suratını değiştir"
-          onPress={() => setEmojiOpen(true)}
-          style={({ pressed }) => (pressed ? styles.pressed : undefined)}>
-          <Avatar emoji={me.avatarEmoji} name={me.displayName} size={92} ring={Colors.accent} />
-          <View style={styles.avatarEdit}>
-            <Text variant="micro" color={Colors.white}>
-              ✏️
-            </Text>
-          </View>
-        </Pressable>
+        {/* The circle is the initial in the person's own colour, the same on every
+            screen. The emoji picker that stood here is gone with the emoji:
+            there is nothing left for it to change. */}
+        <Avatar id={me.id} name={me.displayName} size={92} ring={Colors.accent} />
 
         <Pressable
           accessibilityRole="button"
@@ -501,28 +478,6 @@ export default function ProfileScreen() {
       </View>
 
       {/* ---------------------------------------------------------- sheets */}
-      <Sheet visible={emojiOpen} onClose={() => setEmojiOpen(false)} title="Suratını seç">
-        <View style={styles.emojiGrid}>
-          {AVATAR_EMOJI.map((emoji) => {
-            const active = emoji === me.avatarEmoji;
-            return (
-              <Pressable
-                key={emoji}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => chooseEmoji(emoji)}
-                style={({ pressed }) => [
-                  styles.emojiCell,
-                  active && styles.emojiCellActive,
-                  pressed && styles.pressed,
-                ]}>
-                <Text style={styles.emojiBig}>{emoji}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </Sheet>
-
       <Sheet visible={nameOpen} onClose={() => setNameOpen(false)} title="İsmin" scroll={false}>
         <Input
           label="Görünen ad"
@@ -696,7 +651,7 @@ function Leaderboard({
               <Text variant="small" bold color={rankColor(row.rank)} style={styles.boardRank}>
                 {row.rank}
               </Text>
-              <Avatar emoji={row.user.avatarEmoji} name={row.user.displayName} size={30} />
+              <Avatar id={row.user.id} name={row.user.displayName} size={30} />
               <Text variant="small" bold={isMe} numberOfLines={1} style={styles.boardName}>
                 {row.user.displayName}
               </Text>
@@ -727,19 +682,6 @@ function rankColor(rank: number): string {
 const styles = StyleSheet.create({
   header: { alignItems: 'center', gap: Spacing.sm, paddingTop: Spacing.lg, paddingBottom: Spacing.lg },
   pressed: { opacity: 0.75 },
-  avatarEdit: {
-    position: 'absolute',
-    right: -2,
-    bottom: -2,
-    width: 26,
-    height: 26,
-    borderRadius: Radius.pill,
-    backgroundColor: Colors.accent,
-    borderWidth: 2,
-    borderColor: Colors.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, maxWidth: '100%' },
 
   inviteCard: { marginBottom: Spacing.xl },
@@ -788,20 +730,6 @@ const styles = StyleSheet.create({
   boardStale: { paddingTop: Spacing.sm, paddingHorizontal: Spacing.md },
 
   actions: { gap: Spacing.md, marginBottom: Spacing.xl },
-
-  emojiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm, paddingBottom: Spacing.md },
-  emojiCell: {
-    width: 56,
-    height: 56,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emojiCellActive: { borderColor: Colors.accent, backgroundColor: Colors.surfaceHigh },
-  emojiBig: { fontSize: 28 },
 
   sheetActions: { flexDirection: 'row', gap: Spacing.md },
   sheetButton: { flex: 1 },

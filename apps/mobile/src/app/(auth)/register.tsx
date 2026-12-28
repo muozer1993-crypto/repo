@@ -255,7 +255,6 @@ export default function RegisterScreen() {
             title={preview.title}
             body={preview.body}
             fromName="Mustafa"
-            fromEmoji="🔥"
             timeLabel="az önce"
             loud={level === 3}
           />

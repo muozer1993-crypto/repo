@@ -20,7 +20,8 @@ export type TextVariant =
   | 'small'
   | 'tiny'
   | 'micro'
-  | 'label';
+  | 'label'
+  | 'heading';
 
 export interface TextProps extends RNTextProps {
   variant?: TextVariant;
@@ -108,6 +109,13 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.black,
     letterSpacing: 1.2,
     textTransform: 'uppercase',
+    color: Colors.textMuted,
+  },
+  /** what `label` is on the screens of the calmer look: a section's name as it is written, not in capitals */
+  heading: {
+    fontSize: FontSize.small,
+    fontWeight: FontWeight.semibold,
+    lineHeight: FontSize.small * 1.4,
     color: Colors.textMuted,
   },
 });

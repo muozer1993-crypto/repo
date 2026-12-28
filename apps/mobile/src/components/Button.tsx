@@ -26,6 +26,12 @@ export interface ButtonProps extends Omit<PressableProps, 'style' | 'children'> 
   fullWidth?: boolean;
   style?: ViewStyle;
   haptic?: boolean;
+  /**
+   * `false` writes the title as it was given, in a calmer weight: the look of
+   * the home screen, the çelınc page and the result. Every other screen still
+   * shouts its buttons in capitals, which is the default until they follow.
+   */
+  upper?: boolean;
 }
 
 const BG: Record<Variant, string> = {
@@ -62,6 +68,7 @@ export function Button({
   fullWidth,
   style,
   haptic = true,
+  upper = true,
   disabled,
   onPress,
   ...rest
@@ -108,16 +115,11 @@ export function Button({
           ) : null}
           <Text
             numberOfLines={2}
-            style={{
-              flexShrink: 1,
-              textAlign: 'center',
-              color: FG[variant],
-              fontSize: pad.font,
-              fontWeight: FontWeight.black,
-              letterSpacing: 0.6,
-              textTransform: 'uppercase',
-            }}>
-            {upperTr(title)}
+            style={[
+              { flexShrink: 1, textAlign: 'center', color: FG[variant], fontSize: pad.font },
+              upper ? styles.titleUpper : styles.titlePlain,
+            ]}>
+            {upper ? upperTr(title) : title}
           </Text>
         </View>
       )}
@@ -146,4 +148,6 @@ const styles = StyleSheet.create({
   // keeps its size. One line cut the winner's "BİR DAHA SAPLAYALIM 🍆" on a
   // 360 dp phone, and "ODAK SEANSI BAŞLAT" there at a larger font.
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', maxWidth: '100%' },
+  titleUpper: { fontWeight: FontWeight.black, letterSpacing: 0.6, textTransform: 'uppercase' },
+  titlePlain: { fontWeight: FontWeight.bold },
 });

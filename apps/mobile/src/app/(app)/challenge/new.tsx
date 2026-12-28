@@ -771,7 +771,7 @@ export default function NewChallengeScreen() {
                 <View style={styles.avatarRow}>
                   {chosen.map((friend) => (
                     <View key={friend.id} style={styles.avatarItem}>
-                      <Avatar emoji={friend.avatarEmoji} name={friend.displayName} size={36} />
+                      <Avatar id={friend.id} name={friend.displayName} size={36} />
                       <Text variant="micro" muted numberOfLines={1} style={styles.avatarName}>
                         {friend.displayName}
                       </Text>
