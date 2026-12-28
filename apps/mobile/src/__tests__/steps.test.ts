@@ -49,6 +49,7 @@ import {
   requestHealthConnectBackground,
   requestStepPermission,
   startForegroundStepTracking,
+  stepPermissionToAsk,
 } from '@/services/steps.native';
 
 /** Lets the tracker's async permission dance settle. */
@@ -145,6 +146,46 @@ describe('Android step tracking', () => {
       source: 'pedometer',
       approximate: true,
     });
+  });
+});
+
+/* ------------------------------------------------- what is left to ask */
+
+// "İzin ver" stayed on the card under its own "İzin alındı": availability
+// reads the same for a phone never asked and one that has just said yes.
+describe('what Ayarlar still has to ask for', () => {
+  it('is the step permission until it is granted, then nothing', async () => {
+    for (const status of ['undetermined', 'denied']) {
+      pedometer.getPermissionsAsync.mockResolvedValue({ status, canAskAgain: status !== 'denied' });
+      expect(await stepPermissionToAsk()).toBe('steps');
+    }
+    pedometer.getPermissionsAsync.mockResolvedValue({ status: 'granted', canAskAgain: true });
+    expect(await stepPermissionToAsk()).toBeNull();
+    // looking is not asking
+    expect(pedometer.requestPermissionsAsync).not.toHaveBeenCalled();
+    expect(healthConnect.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('is Health Connect once the phone counts by itself but a watch would not', async () => {
+    healthConnect.getSdkStatus.mockResolvedValue(3);
+    expect(await stepPermissionToAsk()).toBe('health-connect');
+    healthConnect.getGrantedPermissions.mockResolvedValue(STEPS_READ);
+    expect(await stepPermissionToAsk()).toBeNull();
+  });
+
+  it('still wants the phone’s own count while a connected Health Connect is empty', async () => {
+    pedometer.getPermissionsAsync.mockResolvedValue({ status: 'denied', canAskAgain: false });
+    healthConnect.getSdkStatus.mockResolvedValue(3);
+    healthConnect.getGrantedPermissions.mockResolvedValue(STEPS_READ);
+    expect(await stepPermissionToAsk()).toBe('steps');
+    healthConnect.aggregateRecord.mockResolvedValue({ COUNT_TOTAL: 5200, dataOrigins: [] });
+    expect(await stepPermissionToAsk()).toBeNull();
+  });
+
+  it('is nothing on a phone with no sensor and no Health Connect', async () => {
+    pedometer.isAvailableAsync.mockResolvedValue(false);
+    pedometer.getPermissionsAsync.mockResolvedValue({ status: 'undetermined', canAskAgain: true });
+    expect(await stepPermissionToAsk()).toBeNull();
   });
 });
 

@@ -39,6 +39,18 @@ export async function requestStepPermission(): Promise<boolean> {
   return false;
 }
 
+/**
+ * What Ayarlar still has to ask for, read without asking: 'steps' while
+ * nothing on the phone counts for us, 'health-connect' when the phone counts
+ * but its Health Connect (a watch's steps) is not connected, null when there
+ * is nothing left to grant.
+ */
+export type StepPermissionToAsk = 'steps' | 'health-connect' | null;
+
+export async function stepPermissionToAsk(): Promise<StepPermissionToAsk> {
+  return null;
+}
+
 export async function getDailySteps(_days: number): Promise<DailySteps[]> {
   return [];
 }

@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 
 import { StorageKeys, getJson, setJson } from '@/lib/storage';
 import { ensureRecording, recordedDailySteps, recordingStartedToday, recordingStatus } from '@/services/recordingSteps';
-import type { DailySteps, StepAvailability, StepSource } from '@/services/steps';
+import type { DailySteps, StepAvailability, StepPermissionToAsk, StepSource } from '@/services/steps';
 import { compareVersions } from '@/utils/url';
 
 /**
@@ -26,7 +26,7 @@ import { compareVersions } from '@/utils/url';
  *    other two, only next to them.
  */
 
-export type { DailySteps, StepAvailability, StepSource } from '@/services/steps';
+export type { DailySteps, StepAvailability, StepPermissionToAsk, StepSource } from '@/services/steps';
 
 const HC_PERMISSIONS = [{ accessType: 'read' as const, recordType: 'Steps' as const }];
 
@@ -476,6 +476,48 @@ export async function requestStepPermission(): Promise<boolean> {
       const result = await Pedometer.requestPermissionsAsync();
       return result.status === 'granted';
     });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Which button Ayarlar's step card still needs. Availability alone cannot say:
+ * a phone never asked reads as an available sensor, and so does one that has
+ * just said yes, so "İzin ver" stayed up under its own "İzin alındı". Reads
+ * only, never asks; a phone that will not answer keeps the button.
+ */
+export async function stepPermissionToAsk(): Promise<StepPermissionToAsk> {
+  try {
+    const sensor = await Pedometer.isAvailableAsync();
+    if (Platform.OS === 'ios') {
+      return sensor && (await Pedometer.getPermissionsAsync()).status !== 'granted' ? 'steps' : null;
+    }
+    const connected = await healthConnectReady();
+    // steps already come from there, exact and per day: nothing left to ask
+    if (connected && (await healthConnectHasSteps(connected))) return null;
+    if (sensor && !(await androidStepsGranted())) return 'steps';
+    return !connected && (await healthConnectOnPhone()) ? 'health-connect' : null;
+  } catch {
+    return 'steps';
+  }
+}
+
+async function androidStepsGranted(): Promise<boolean> {
+  try {
+    return (await Pedometer.getPermissionsAsync()).status === 'granted';
+  } catch {
+    // an older Android with no runtime permission at all answers here
+    return true;
+  }
+}
+
+/** Health Connect is there and can be asked, whether or not it was. */
+async function healthConnectOnPhone(): Promise<boolean> {
+  const hc = loadHealthConnect();
+  if (!hc) return false;
+  try {
+    return (await hc.getSdkStatus()) === hc.SdkAvailabilityStatus.SDK_AVAILABLE;
   } catch {
     return false;
   }

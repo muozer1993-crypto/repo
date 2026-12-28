@@ -67,7 +67,9 @@ import {
   openHealthConnectSettingsIfPossible,
   requestHealthConnectBackground,
   requestStepPermission,
+  stepPermissionToAsk,
   type StepAvailability,
+  type StepPermissionToAsk,
 } from '@/services/steps';
 import { deviceTimezone, useAuth, useLevel } from '@/store/auth';
 import { Colors, Radius, Spacing } from '@/theme';
@@ -578,6 +580,8 @@ export default function SettingsScreen() {
   const [pushBusy, setPushBusy] = useState(false);
   const [steps, setSteps] = useState<StepAvailability | null>(null);
   const [stepsBusy, setStepsBusy] = useState(false);
+  /** what the step card's button would ask for; null hides it */
+  const [stepAsk, setStepAsk] = useState<StepPermissionToAsk>(null);
   /** Health Connect is read for steps, but not by the background task */
   const [hcBackgroundMissing, setHcBackgroundMissing] = useState(false);
   const [hcBackgroundBusy, setHcBackgroundBusy] = useState(false);
@@ -666,10 +670,14 @@ export default function SettingsScreen() {
   const slotIsHere = (fresh: Me | null): boolean | null =>
     typeof fresh?.pushTokenIsThisPhone === 'boolean' ? fresh.pushTokenIsThisPhone : null;
 
-  const refreshSteps = async () => {
+  /** Reads the step card again; answers what is still left to ask for. */
+  const refreshSteps = async (): Promise<StepPermissionToAsk> => {
     const next = await getStepAvailability();
+    const ask = await stepPermissionToAsk();
     setSteps(next);
+    setStepAsk(ask);
     setHcBackgroundMissing(await healthConnectBackgroundMissing());
+    return ask;
   };
 
   // Read on mount. Inlined rather than calling the two helpers so nothing sets
@@ -683,10 +691,11 @@ export default function SettingsScreen() {
     let cancelled = false;
     const signedInAs = useAuth.getState().me?.id;
     (async () => {
-      const [pushResult, stepResult, hcBackgroundResult, screenTimeResult, alertsOn, backgroundResult] =
+      const [pushResult, stepResult, stepAskResult, hcBackgroundResult, screenTimeResult, alertsOn, backgroundResult] =
         await Promise.all([
           registerForPush({ askAgain: false }),
           getStepAvailability(),
+          stepPermissionToAsk(),
           healthConnectBackgroundMissing(),
           getScreenTimeAvailability(),
           deviceRemindersEnabled(),
@@ -695,6 +704,7 @@ export default function SettingsScreen() {
       if (cancelled) return;
       setPush(pushResult);
       setSteps(stepResult);
+      setStepAsk(stepAskResult);
       setHcBackgroundMissing(hcBackgroundResult);
       setScreenTime(screenTimeResult);
       setDeviceAlerts(alertsOn);
@@ -805,8 +815,6 @@ export default function SettingsScreen() {
       await refreshSteps();
       if (granted) {
         toast({ title: 'İzin alındı', body: 'Adımların artık otomatik sayılabilir.', kind: 'success' });
-      } else if (PLATFORM === 'web') {
-        toast({ title: 'İzin verilmedi', body: STEP_REASONS.web, kind: 'danger' });
       } else {
         // after the second no Android stops showing the dialog; a tap on the
         // toast opens the page where the switch still is
@@ -815,7 +823,40 @@ export default function SettingsScreen() {
           body: 'Dokun, ayarları açayım: Fiziksel aktivite iznini aç.',
           kind: 'danger',
           durationMs: 8000,
-          onPress: () => void openAppSettings(),
+          onPress: () => void openStepSettings(),
+        });
+      }
+    } finally {
+      setStepsBusy(false);
+    }
+  };
+
+  // Switched on over there, the card must not go on asking for it.
+  const openStepSettings = async () => {
+    if (!(await openAppSettings())) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      sub.remove();
+      void refreshSteps();
+    });
+  };
+
+  // The phone counts by itself already; this adds what a watch writes. The
+  // same request as above, but "İzin alındı" there may be the phone's own
+  // permission, so what is left to ask afterwards is the answer.
+  const connectHealthConnect = async () => {
+    setStepsBusy(true);
+    try {
+      await requestStepPermission();
+      if ((await refreshSteps()) !== 'health-connect') {
+        toast({ title: 'Health Connect bağlandı', body: 'Oraya yazılan adımların da artık sayılıyor.', kind: 'success' });
+      } else {
+        toast({
+          title: 'Health Connect bağlanmadı',
+          body: 'Dokun, Health Connect’i açayım: Uygulama izinleri → KOYDUM yolundan adımları aç.',
+          kind: 'danger',
+          durationMs: 8000,
+          onPress: () => void openHealthConnect(),
         });
       }
     } finally {
@@ -1282,14 +1323,31 @@ export default function SettingsScreen() {
                     : 'Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir.'
               : STEP_REASONS[steps.reason] + (steps.detail ? ` (${steps.detail})` : '')}
         </Text>
+        {stepAsk === 'health-connect' ? (
+          <Text variant="tiny" muted>
+            Kolunda saat ya da bileklik varsa Health Connect’i de bağla, onun adımları da sayılsın.
+          </Text>
+        ) : null}
         <View style={styles.buttonRow}>
-          <Button
-            title="İzin ver"
-            variant="secondary"
-            size="sm"
-            loading={stepsBusy}
-            onPress={() => void askStepPermission()}
-          />
+          {/* gone once there is nothing left to grant: left up, a yes read as a no */}
+          {stepAsk === 'steps' ? (
+            <Button
+              title="İzin ver"
+              variant="secondary"
+              size="sm"
+              loading={stepsBusy}
+              onPress={() => void askStepPermission()}
+            />
+          ) : null}
+          {stepAsk === 'health-connect' ? (
+            <Button
+              title="Health Connect’i bağla"
+              variant="secondary"
+              size="sm"
+              loading={stepsBusy}
+              onPress={() => void connectHealthConnect()}
+            />
+          ) : null}
           {steps?.available && steps.source === 'health_connect' && hcBackgroundMissing ? (
             <Button
               title="Arka planda da okusun"
@@ -1301,6 +1359,7 @@ export default function SettingsScreen() {
           ) : null}
           {Platform.OS === 'android' &&
           steps &&
+          stepAsk !== 'health-connect' &&
           (steps.available ? steps.approximate : steps.reason === 'health-connect-missing') ? (
             <Button
               title="Health Connect’i aç"

@@ -164,6 +164,7 @@ jest.mock('@/services/steps', () => ({
   getTodaySteps: jest.fn(async () => 0),
   getStepAvailability: jest.fn(async () => ({ available: false, reason: 'web' })),
   requestStepPermission: jest.fn(async () => false),
+  stepPermissionToAsk: jest.fn(async () => null),
   healthConnectBackgroundMissing: jest.fn(async () => false),
   requestHealthConnectBackground: jest.fn(async () => false),
   openHealthConnectSettingsIfPossible: jest.fn(async () => false),
@@ -7607,7 +7608,7 @@ describe('the battery card on the home screen', () => {
 describe('a permission the phone said no to', () => {
   const storage = () => require('@/lib/storage') as typeof import('@/lib/storage');
   const notifications = () => require('@/services/notifications') as { registerForPush: jest.Mock };
-  const steps = () => require('@/services/steps') as { requestStepPermission: jest.Mock };
+  const steps = () => require('@/services/steps') as { requestStepPermission: jest.Mock; stepPermissionToAsk: jest.Mock };
 
   type AppStateListener = Parameters<(typeof import('react-native'))['AppState']['addEventListener']>[1];
   let appStateListeners: AppStateListener[] = [];
@@ -7944,16 +7945,69 @@ describe('a permission the phone said no to', () => {
 
   it('a step permission refused in Ayarlar leaves a toast that opens the settings page', async () => {
     steps().requestStepPermission.mockResolvedValueOnce(false);
-    const SettingsScreen = require('@/app/(app)/settings').default;
-    const tree = renderScreen(<SettingsScreen />);
-    await settle();
+    steps().stepPermissionToAsk.mockResolvedValue('steps');
+    try {
+      const SettingsScreen = require('@/app/(app)/settings').default;
+      const tree = renderScreen(<SettingsScreen />);
+      await settle();
 
-    press(tree, 'İzin ver');
-    await settle();
-    expect(rendered(tree)).toContain('İzin verilmedi');
-    tapToast(tree, 'Dokun, ayarları açayım: Fiziksel aktivite iznini aç.');
-    await settle();
-    expect(mockDeviceHealth.openSettings).toHaveBeenCalledTimes(1);
+      press(tree, 'İzin ver');
+      await settle();
+      expect(rendered(tree)).toContain('İzin verilmedi');
+      tapToast(tree, 'Dokun, ayarları açayım: Fiziksel aktivite iznini aç.');
+      await settle();
+      expect(mockDeviceHealth.openSettings).toHaveBeenCalledTimes(1);
+
+      // switched on over there: the card stops asking on the way back
+      steps().stepPermissionToAsk.mockResolvedValue(null);
+      await comeBack();
+      expect(() => findWith(tree, 'title', 'İzin ver', 'onPress')).toThrow();
+    } finally {
+      steps().stepPermissionToAsk.mockResolvedValue(null);
+    }
+  });
+
+  it('the step card takes "İzin ver" away once it is given', async () => {
+    steps().stepPermissionToAsk.mockResolvedValue('steps');
+    try {
+      const SettingsScreen = require('@/app/(app)/settings').default;
+      const tree = renderScreen(<SettingsScreen />);
+      await settle();
+
+      steps().requestStepPermission.mockResolvedValueOnce(true);
+      steps().stepPermissionToAsk.mockResolvedValue(null);
+      press(tree, 'İzin ver');
+      await settle();
+      expect(rendered(tree)).toContain('İzin alındı');
+      expect(() => findWith(tree, 'title', 'İzin ver', 'onPress')).toThrow();
+    } finally {
+      steps().stepPermissionToAsk.mockResolvedValue(null);
+    }
+  });
+
+  it('offers Health Connect under its own name when only that is left, and says if it was refused', async () => {
+    steps().stepPermissionToAsk.mockResolvedValue('health-connect');
+    try {
+      const SettingsScreen = require('@/app/(app)/settings').default;
+      const tree = renderScreen(<SettingsScreen />);
+      await settle();
+      expect(() => findWith(tree, 'title', 'İzin ver', 'onPress')).toThrow();
+
+      // the phone's own permission was there already, so this answers true either way
+      steps().requestStepPermission.mockResolvedValueOnce(true);
+      press(tree, 'Health Connect’i bağla');
+      await settle();
+      expect(rendered(tree)).toContain('Health Connect bağlanmadı');
+
+      steps().requestStepPermission.mockResolvedValueOnce(true);
+      steps().stepPermissionToAsk.mockResolvedValue(null);
+      press(tree, 'Health Connect’i bağla');
+      await settle();
+      expect(rendered(tree)).toContain('Health Connect bağlandı');
+      expect(() => findWith(tree, 'title', 'Health Connect’i bağla', 'onPress')).toThrow();
+    } finally {
+      steps().stepPermissionToAsk.mockResolvedValue(null);
+    }
   });
 
   it('so does one refused from the home screen’s step card', async () => {
