@@ -941,7 +941,7 @@ describe('declining and leaving', () => {
     const expected = {
       1: { title: 'Umut vazgeçti', body: 'Umut, "Su İç" çelıncı başlamadan çekildi.' },
       2: { title: 'Umut vazgeçti', body: '"Su İç" çelıncı başlamadan "varım" sözünü geri aldı.' },
-      3: { title: 'Umut başlamadan kaçtı 🐔', body: '"Su İç" daha başlamadı bile, ödü koptu 🍆' },
+      3: { title: 'Umut başlamadan kaçtı 🐔', body: '"Su İç" daha başlamadı bile, arka kapıdan çıkmış 💀' },
     } as const;
     for (const level of [1, 2, 3] as const) {
       const ali = await registerUser(app, `ali${level}`, { displayName: 'Ali', vulgarityMax: level });

@@ -965,7 +965,7 @@ function cancelledCopy(
     return { title: 'Çelınc iptal oldu', body: `${title} iptal oldu, herkes kaçtı.` };
   }
   if (level === 1) return { title: 'Çelınc iptal edildi', body: `${title} yeterli katılımcı olmadığı için iptal edildi.` };
-  if (level === 3) return { title: 'Çelınc iptal 🍆', body: `${title} iptal oldu. Kimse kabul etmedi, korkaklar.` };
+  if (level === 3) return { title: 'Çelınc iptal 🍆', body: `${title} iptal oldu. Kimse kabul etmedi, herkes telefonu ters çevirmiş 💀` };
   return { title: 'Çelınc iptal oldu', body: `${title} iptal oldu, kimse kabul etmedi.` };
 }
 
@@ -1068,7 +1068,7 @@ function tauntFollowupCopy(level: VulgarityLevel, losers: string[]): { title: st
   if (level === 3) {
     return {
       title: 'DİLİNİ Mİ YUTTUN? 🍆',
-      body: `Kazandın lan. ${names} lafını bekliyo, üşenme.`,
+      body: `Kazandın lan. ${names} kendini hazırladı, bitir işini 💀`,
     };
   }
   return { title: 'Bir şey demeyecek misin?', body: `Kazandın, susuyosun. ${names} meraktan çatladı.` };

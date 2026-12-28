@@ -509,7 +509,7 @@ export function cancelledByCreatorCopy(level: VulgarityLevel, creator: string | 
   if (level === 3) {
     return {
       title: 'Çelınc iptal 🍆',
-      body: creator ? `${creator} "${title}" çelıncını iptal etti. Ödü koptu herhalde.` : `"${title}" çelıncı yattı, iptal 🍆`,
+      body: creator ? `${creator} "${title}" çelıncını iptal etti. Karnı ağrımış, geçmiş olsun 💀` : `"${title}" çelıncı yattı, iptal 🍆`,
     };
   }
   return {
@@ -524,7 +524,7 @@ export function cancelledByCreatorCopy(level: VulgarityLevel, creator: string | 
  */
 export function declinedCopy(level: VulgarityLevel, who: string, title: string): CopyText {
   if (level === 1) return { title: `${who} daveti reddetti`, body: `${who}, "${title}" çelıncına katılmayacak.` };
-  if (level === 3) return { title: `${who} korktu kaçtı 🐔`, body: `"${title}" davetine yok dedi. İşi varmış, inandık 🍆` };
+  if (level === 3) return { title: `${who} korktu kaçtı 🐔`, body: `"${title}" davetine yok dedi. En son koşarken görülmüş 💀` };
   return { title: `${who} tırstı, reddetti`, body: `"${title}" davetine yok dedi. Bahanesini sorarsın.` };
 }
 
@@ -570,7 +570,7 @@ export function acceptedCopy(level: VulgarityLevel, who: string, title: string, 
 export function leftCopy(level: VulgarityLevel, who: string, title: string, started = true): CopyText {
   if (!started) {
     if (level === 1) return { title: `${who} vazgeçti`, body: `${who}, "${title}" çelıncı başlamadan çekildi.` };
-    if (level === 3) return { title: `${who} başlamadan kaçtı 🐔`, body: `"${title}" daha başlamadı bile, ödü koptu 🍆` };
+    if (level === 3) return { title: `${who} başlamadan kaçtı 🐔`, body: `"${title}" daha başlamadı bile, arka kapıdan çıkmış 💀` };
     return { title: `${who} vazgeçti`, body: `"${title}" çelıncı başlamadan "varım" sözünü geri aldı.` };
   }
   if (level === 1) return { title: `${who} çelınctan ayrıldı`, body: `${who}, "${title}" çelıncında artık yok. Sıralamadan düştü.` };

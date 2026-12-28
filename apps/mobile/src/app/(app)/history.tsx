@@ -57,8 +57,8 @@ function emptyLine(filter: Filter, level: VulgarityLevel, rival: string | null):
   switch (filter) {
     case 'won':
       return rival
-        ? byLevel(level, 'Bu kanka karşısında henüz kazanmadın.', 'Bu kankayı daha hiç yenememişsin. Acelesi yok, o da biliyo.', 'Bu kankayı bi kere yenememişsin lan, bi kere 🍆')
-        : byLevel(level, 'Henüz kazandığın bir çelınc yok.', 'Daha kimseyi yenmemişsin. Burası tertemiz.', 'Daha kimseyi yenememişsin lan. Örümcek bağlamış burası 🍆');
+        ? byLevel(level, 'Bu kanka karşısında henüz kazanmadın.', 'Bu kankayı daha hiç yenememişsin. Acelesi yok, o da biliyo.', 'Bu kankayı bi kere yenememişsin lan, bi kere 💀')
+        : byLevel(level, 'Henüz kazandığın bir çelınc yok.', 'Daha kimseyi yenmemişsin. Burası tertemiz.', 'Daha kimseyi yenememişsin lan. Örümcekler bile taşınmış 💀');
     case 'lost':
       return rival
         ? byLevel(level, 'Bu kanka karşısında henüz kaybetmedin.', 'Bu kanka seni daha hiç yenememiş. Arada hatırlat.', 'Bu kanka seni daha yenememiş 🍆 Arada hatırlat, unutmasın.')

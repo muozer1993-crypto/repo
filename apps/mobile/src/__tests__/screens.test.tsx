@@ -5197,7 +5197,7 @@ describe('the winner\'s taunt picker', () => {
 
     const text = rendered(tree);
     expect(text).toContain('RÖVANŞ');
-    expect(text).toContain('Rövanşı aldı');
+    expect(text).toContain('Senaryo değişti');
     expect(text).not.toContain('EZİCİ FARK');
   });
 

@@ -85,7 +85,7 @@ const EMPTY_BODY: Record<1 | 2 | 3, string> = {
 const END_OF_INBOX: Record<1 | 2 | 3, string> = {
   1: 'Daha eski bildirim yok.',
   2: 'Dibe vurdun, daha eskisi yok.',
-  3: 'Dibe vurdun lan. Buradan aşağısı bodrum 🍆',
+  3: 'Dibe vurdun lan. Buradan aşağısı bodrum 💀',
 };
 
 /**

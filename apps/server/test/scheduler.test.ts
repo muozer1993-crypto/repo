@@ -2628,7 +2628,7 @@ describe('scheduler: a winner who never says "KOYDUM MU?"', () => {
     // runner-up first
     expect(followups(harness, ali)[0]).toMatchObject({
       title: 'DİLİNİ Mİ YUTTUN? 🍆',
-      body: 'Kazandın lan. Veli ve Ayşe lafını bekliyo, üşenme.',
+      body: 'Kazandın lan. Veli ve Ayşe kendini hazırladı, bitir işini 💀',
     });
   });
 

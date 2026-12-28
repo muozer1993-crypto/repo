@@ -135,7 +135,7 @@ const NO_PENALTY: Record<VulgarityLevel, string> = {
 const SHAME_WAITING_SUB: Record<VulgarityLevel, string> = {
   1: 'Kazanan bir not bırakırsa aşağıda görürsün.',
   2: 'Laf gelirse aşağıda görürsün, şimdilik ses yok.',
-  3: 'Laf gelirse aşağıda görürsün. Ses yok, bi şey hazırlıyo 🍆',
+  3: 'Laf gelirse aşağıda görürsün. Ses yok, bi şey hazırlıyo 💀',
 };
 
 /**
@@ -242,7 +242,7 @@ const WAIT_SUB = (level: VulgarityLevel, winner: string, gaveUp: boolean, rematc
     return `${winner} unuttu galiba. Rövanş aç, bu sefer sen konuş.`;
   }
   if (level === 1) return `${winner} henüz bir şey yazmadı. Belki nazik davranıyor.`;
-  if (level === 3) return `${winner} daha yazmadı. Ya unuttu ya süslüyo 🍆`;
+  if (level === 3) return `${winner} daha yazmadı. Ya unuttu ya süslüyo 💀`;
   return `${winner} daha ağzını açmadı. Hayra yorma.`;
 };
 

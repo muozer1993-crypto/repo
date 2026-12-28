@@ -2270,7 +2270,7 @@ describe('POST /challenges/:id/taunt', () => {
     // Veli talking to Ali, and the title (all a lock screen shows) says it is Veli
     expect(fromVeli.json<{ taunt: { title: string; body: string } }>().taunt).toMatchObject({
       title: 'Veli bırakmıyo',
-      body: 'Eşit bitti ama ben daha iyiydim Ali. Rövanşı aç, bi daha bakalım.',
+      body: 'Kâğıt üstünde berabere Ali. Ben kalbimde kazandım 💀',
     });
     expect(JSON.parse(listByType(harness.db, ali.me.id, 'taunt')[0].data)).toMatchObject({ fromUserId: veli.me.id });
 
