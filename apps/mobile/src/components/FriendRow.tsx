@@ -22,7 +22,7 @@ export function FriendRow({ user, selected, onToggle }: FriendRowProps) {
       accessibilityState={{ checked: selected }}
       onPress={() => onToggle(user.id)}
       style={({ pressed }) => [styles.row, selected && styles.rowOn, pressed && styles.pressed]}>
-      <Avatar emoji={user.avatarEmoji} name={user.displayName} size={40} ring={selected ? Colors.accent : null} />
+      <Avatar id={user.id} name={user.displayName} size={40} ring={selected ? Colors.accent : null} />
       <View style={styles.grow}>
         <Text variant="body" bold numberOfLines={1}>
           {user.displayName}

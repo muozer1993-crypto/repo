@@ -25,6 +25,8 @@ export const qk = {
   challenge: (id: string) => ['challenge', id] as const,
   // under the detail's key: whatever refetches the detail reloads these pages too
   challengeFeed: (id: string) => ['challenge', id, 'feed'] as const,
+  // the same way: this çelınc's entries still in the offline queue (hooks/today.ts)
+  parked: (id: string) => ['challenge', id, 'parked'] as const,
   results: (id: string) => ['results', id] as const,
   friends: ['friends'] as const,
   blocked: ['blocked'] as const,

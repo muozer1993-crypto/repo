@@ -61,3 +61,49 @@ export function dativeTr(name: string): string | null {
   const suffix = BACK_VOWELS.includes(vowel) && !softL(lastWord) ? 'a' : 'e';
   return `${trimmed}'${isVowel(last) ? 'y' : ''}${suffix}`;
 }
+
+/**
+ * How a number's last word takes -de / -den: 'da' | 'de' | 'ta' | 'te', the
+ * ablative is the same with an "n". Indexed by what the word is.
+ */
+type TimeSuffix = 'da' | 'de' | 'ta' | 'te';
+const UNIT_SUFFIX: readonly TimeSuffix[] = ['da', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da']; // sıfır bir iki üç dört beş altı yedi sekiz dokuz
+const TENS_SUFFIX: readonly TimeSuffix[] = ['da', 'da', 'de', 'da', 'ta', 'de']; // (sıfır) on yirmi otuz kırk elli
+
+/** The -de of the last word a clock time is read with: 07.00 is "yedi", 06.45 "altı kırk beş", 22.30 "yirmi iki otuz". */
+function timeSuffix(hhmm: string): TimeSuffix | null {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  // the minutes are said last when there are any; a whole hour ends on the hour's own word
+  const spoken = minute > 0 ? minute : hour;
+  const unit = spoken % 10;
+  if (unit > 0 || spoken === 0) return UNIT_SUFFIX[unit] ?? null;
+  return TENS_SUFFIX[Math.floor(spoken / 10)] ?? null;
+}
+
+/**
+ * A clock time the way it is written in a Turkish sentence: "07:00" → "07.00".
+ * The colon stays where a time stands alone as a value (a form field, a
+ * setting); in running text the dot reads as text does.
+ */
+export function timeTr(hhmm: string): string {
+  return hhmm.replace(':', '.');
+}
+
+/**
+ * "Kaçta?": 06.45'te, 07.00'de, 22.30'da, 09.00'da. The suffix follows the
+ * word the time ends on when read aloud, which the digits do not show: a fixed
+ * "'da" gave "07.00'da" (yedi'da). An unreadable time comes back as it is.
+ */
+export function timeLocativeTr(hhmm: string): string {
+  const suffix = timeSuffix(hhmm);
+  return suffix ? `${timeTr(hhmm)}’${suffix}` : hhmm;
+}
+
+/** "Kaçtan önce?": 07.00'den, 23.00'ten, 09.00'dan. */
+export function timeAblativeTr(hhmm: string): string {
+  const suffix = timeSuffix(hhmm);
+  return suffix ? `${timeTr(hhmm)}’${suffix}n` : hhmm;
+}

@@ -97,6 +97,7 @@ const END_OF_INBOX: Record<1 | 2 | 3, string> = {
 interface TauntContextInfo {
   title: string;
   fromName: string;
+  fromId: string | null;
   fromEmoji: string | null;
 }
 
@@ -219,7 +220,9 @@ export default function InboxScreen() {
     return {
       title: source.title,
       fromName: sender?.displayName ?? source.title,
-      fromEmoji: sender?.avatarEmoji ?? source.typeEmoji,
+      fromId: sender?.id ?? null,
+      // a laf with nobody to name is drawn as its çelınc, not as a person
+      fromEmoji: sender ? null : source.typeEmoji,
     };
   };
 
@@ -412,6 +415,7 @@ function InboxRow({
           title={item.title}
           body={item.body}
           fromName={context?.fromName}
+          fromId={context?.fromId}
           fromEmoji={context?.fromEmoji}
           timeLabel={time}
           loud={unread}

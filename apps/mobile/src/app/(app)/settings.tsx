@@ -541,7 +541,7 @@ function BlockedCard() {
         <View style={styles.block}>
           {users.map((user) => (
             <View key={user.id} style={styles.rowBetween}>
-              <Avatar emoji={user.avatarEmoji} name={user.displayName} size={36} />
+              <Avatar id={user.id} name={user.displayName} size={36} />
               <View style={styles.rowText}>
                 <Text variant="small" bold numberOfLines={1}>
                   {user.displayName}
@@ -1160,7 +1160,6 @@ export default function SettingsScreen() {
             title={preview.title}
             body={preview.body}
             fromName="Mustafa"
-            fromEmoji="🔥"
             timeLabel="önizleme"
             loud={pendingLevel === 3}
           />

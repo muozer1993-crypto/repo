@@ -17,11 +17,38 @@ require('expo-router/build/testing-library/mocks');
 /** What GET /me/inbox/unread answered last. */
 const mockUnread = { count: 0 };
 
+/** The friends GET /friends answered last: the "+" reads whether there is anybody to challenge. */
+const mockFriends: { list: { id: string }[] } = { list: [{ id: 'u2' }] };
+
+/** What the "+" said when it sent the reader to Kankalar instead. */
+const mockToast = jest.fn();
+
 jest.mock('@/hooks/queries', () => ({
   useUnread: () => ({ data: { count: mockUnread.count, latestId: null } }),
+  useFriends: () => ({ data: { friends: mockFriends.list, incoming: [], outgoing: [] } }),
 }));
 
-jest.mock('@/store/auth', () => ({ useLevel: () => 2 }));
+jest.mock('@/store/auth', () => ({
+  useLevel: () => 2,
+  useAuth: (selector: (state: { me: { id: string; displayName: string } }) => unknown) =>
+    selector({ me: { id: 'u1', displayName: 'ilker' } }),
+}));
+
+jest.mock('@/components/Toast', () => ({ useToast: () => mockToast }));
+
+/**
+ * Where the "+" sent the reader. Only the imperative `router` is replaced: the
+ * tab bar under test is the real one, built from the library's own files.
+ */
+const mockPush = jest.fn();
+const mockNavigate = jest.fn();
+
+jest.mock('expo-router', () => ({
+  router: {
+    push: (...args: unknown[]) => mockPush(...args),
+    navigate: (...args: unknown[]) => mockNavigate(...args),
+  },
+}));
 
 function Blank() {
   return null;
@@ -45,6 +72,22 @@ async function renderTabs(): Promise<ReactTestRenderer> {
     );
   });
   return tree;
+}
+
+/** The round "+" in the middle of the bar, by the name a screen reader says. */
+function createButton(tree: ReactTestRenderer, label: string): ReactTestInstance {
+  const found = tree.root.findAll(
+    (node) => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function'
+  );
+  expect(found).not.toHaveLength(0);
+  return found[0]!;
+}
+
+/** Every string drawn under a node. */
+function textsOf(node: ReactTestInstance): string[] {
+  return node
+    .findAll((child) => typeof child.type === 'string' && typeof child.props.children === 'string')
+    .map((child) => child.props.children as string);
 }
 
 /** The tab buttons, as the native views a screen reader announces. */
@@ -103,6 +146,55 @@ describe('the tab bar to a screen reader', () => {
       'Gelen, 3 okunmamış bildirim',
       'Ben',
     ]);
+    act(() => tree.unmount());
+  });
+});
+
+describe('the "+" in the middle of the tab bar', () => {
+  beforeEach(() => {
+    mockUnread.count = 0;
+    mockFriends.list = [{ id: 'u2' }];
+    mockToast.mockClear();
+    mockPush.mockClear();
+    mockNavigate.mockClear();
+  });
+
+  it('is a button between the tabs, not a fifth tab', async () => {
+    const tree = await renderTabs();
+    const button = createButton(tree, 'Yeni çelınc aç');
+    expect(button.props.accessibilityRole).toBe('button');
+    // a tab says whether it is the chosen one; the "+" never does, and the four are still "N/4"
+    expect(button.props.accessibilityState?.selected).toBeUndefined();
+    expect(tabsOf(tree)).toHaveLength(4);
+    act(() => tree.unmount());
+  });
+
+  it('opens the wizard', async () => {
+    const tree = await renderTabs();
+    act(() => createButton(tree, 'Yeni çelınc aç').props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/challenge/new');
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  // the wizard only says "birini ekle" at its friends step, after the type and the days
+  it('goes to Kankalar instead, and says why, while there is nobody to challenge', async () => {
+    mockFriends.list = [];
+    const tree = await renderTabs();
+    act(() => createButton(tree, 'Kanka ekle').props.onPress());
+    expect(mockNavigate).toHaveBeenCalledWith('/(app)/(tabs)/friends');
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Önce bir kanka lazım' }));
+    act(() => tree.unmount());
+  });
+
+  it('draws "Ben" as the reader\'s own initial, the Turkish capital of it', async () => {
+    const tree = await renderTabs();
+    const ben = tabsOf(tree)[3]!;
+    expect(textsOf(ben)).toContain('İ');
+    // no eggplant for a face any more, at any level
+    expect(textsOf(tree.root).join(' ')).not.toContain('🍆');
     act(() => tree.unmount());
   });
 });

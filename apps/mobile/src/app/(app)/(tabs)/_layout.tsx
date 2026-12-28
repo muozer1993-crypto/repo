@@ -1,21 +1,21 @@
-import { Tabs } from 'expo-router/js-tabs';
-import { Platform, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { BottomTabBar, Tabs, type BottomTabBarProps } from 'expo-router/js-tabs';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/Avatar';
 import { Text } from '@/components/Text';
-import { useUnread } from '@/hooks/queries';
-import { useLevel } from '@/store/auth';
+import { useToast } from '@/components/Toast';
+import { useFriends, useUnread } from '@/hooks/queries';
+import { useAuth, useLevel } from '@/store/auth';
 import { Colors, FontWeight, Layout, Radius } from '@/theme';
+import { byLevel } from '@/utils/levelCopy';
 
 const ICONS: Record<string, string> = {
   index: '🔥',
   friends: '🫂',
   inbox: '📬',
-  profile: '🍆',
 };
-
-/** "Nazik" asked for no 🍆, and the tab bar is on every screen. */
-const POLITE_ICONS: Record<string, string> = { ...ICONS, profile: '👤' };
 
 const LABELS: Record<string, string> = {
   index: 'Çelınclar',
@@ -27,11 +27,16 @@ const LABELS: Record<string, string> = {
 /** The tabs, left to right: the screens are listed from it, so a tab's name says where it really sits. */
 const ORDER = ['index', 'friends', 'inbox', 'profile'];
 
+/** The round "+" in the middle of the bar, and the room the two tabs beside it leave for it. */
+const CREATE_SIZE = 48;
+const CREATE_GAP = CREATE_SIZE + 16;
+
 /**
  * What a screen reader says for a tab, set for every tab: left out, iOS gets
  * "Gelen, tab, 3 of 4", English and without the badge's count. iOS draws a tab
  * as a plain button, so that name was also the only thing saying it is a tab
  * and which of the four: there the Turkish one says it too ("sekme 3/4").
+ * The "+" between them is a button, not a tab, and is not counted.
  */
 function accessibilityLabelOf(name: string, unreadCount: number): string {
   const label =
@@ -42,7 +47,7 @@ function accessibilityLabelOf(name: string, unreadCount: number): string {
 export default function TabsLayout() {
   const unread = useUnread();
   const unreadCount = unread.data?.count ?? 0;
-  const icons = useLevel() === 1 ? POLITE_ICONS : ICONS;
+  const me = useAuth((s) => s.me);
   /**
    * The bar has to clear whatever the phone puts below it — the iPhone home
    * indicator, an Android gesture pill — or the system draws over the labels
@@ -54,6 +59,7 @@ export default function TabsLayout() {
 
   return (
     <Tabs
+      tabBar={(props) => <TabBarWithCreate {...props} />}
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: Colors.accent,
@@ -62,13 +68,23 @@ export default function TabsLayout() {
           styles.bar,
           { height: Layout.tabBarHeight + bottomInset, paddingBottom: bottomInset },
         ],
-        tabBarItemStyle: styles.item,
+        // the two tabs in the middle stand back from the centre, where the "+" is
+        tabBarItemStyle: [
+          styles.item,
+          route.name === 'friends' && styles.itemBeforeCreate,
+          route.name === 'inbox' && styles.itemAfterCreate,
+        ],
         tabBarLabelStyle: styles.label,
         tabBarLabel: LABELS[route.name] ?? route.name,
         tabBarAccessibilityLabel: accessibilityLabelOf(route.name, unreadCount),
         tabBarIcon: ({ focused }) => (
           <View style={styles.iconWrap}>
-            <Text style={[styles.icon, !focused && styles.iconDim]}>{icons[route.name] ?? '•'}</Text>
+            {route.name === 'profile' ? (
+              // "Ben" is the reader's own circle, as every screen draws them
+              <Avatar id={me?.id} name={me?.displayName} size={22} style={!focused ? styles.iconDim : undefined} />
+            ) : (
+              <Text style={[styles.icon, !focused && styles.iconDim]}>{ICONS[route.name] ?? '•'}</Text>
+            )}
             {route.name === 'inbox' && unreadCount > 0 ? (
               <View style={styles.badge}>
                 <Text style={styles.badgeText} numberOfLines={1}>
@@ -86,14 +102,68 @@ export default function TabsLayout() {
   );
 }
 
+/**
+ * The library's own bar, with the round "+" laid over its middle. The bar keeps
+ * everything it does for the four tabs (their roles, their links on the web,
+ * the height the screens above are laid out by); the "+" is one more button,
+ * in the gap the two middle tabs leave.
+ */
+function TabBarWithCreate(props: BottomTabBarProps) {
+  const level = useLevel();
+  const toast = useToast();
+  const friends = useFriends();
+  // a çelınc cannot be opened alone, and the wizard only says so at its
+  // friends step, after the type and the days are chosen: straight to
+  // Kankalar instead, with a word on why
+  const noFriends = friends.data ? friends.data.friends.length === 0 : false;
+  const bottomInset = Math.max(props.insets.bottom, 10);
+
+  const create = () => {
+    if (noFriends) {
+      toast({
+        title: byLevel(level, 'Önce bir arkadaş ekle', 'Önce bir kanka lazım', 'Önce kurban lazım lan'),
+        body: byLevel(
+          level,
+          'Çelınc en az iki kişiyle açılır.',
+          'Tek başına çelınc olmaz. Birini ekle, sonra aç.',
+          'Tek başına çelınc mı olur? Birini ekle, sonra aç.'
+        ),
+        kind: 'info',
+      });
+      router.navigate('/(app)/(tabs)/friends');
+      return;
+    }
+    router.push('/challenge/new');
+  };
+
+  return (
+    <View>
+      <BottomTabBar {...props} />
+      <View pointerEvents="box-none" style={[styles.createWrap, { bottom: bottomInset }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={noFriends ? 'Kanka ekle' : 'Yeni çelınc aç'}
+          hitSlop={6}
+          onPress={create}
+          style={({ pressed }) => [styles.create, pressed && styles.createPressed]}>
+          <View style={styles.plusAcross} />
+          <View style={styles.plusDown} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   bar: {
     backgroundColor: Colors.surface,
     borderTopColor: Colors.border,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 8,
   },
   item: { paddingVertical: 2 },
+  itemBeforeCreate: { marginRight: CREATE_GAP / 2 },
+  itemAfterCreate: { marginLeft: CREATE_GAP / 2 },
   /**
    * The tab's icon box (28) and this label need 4 dp more than the bar leaves
    * them. A phone's text does not shrink, so the label sits in the tab's bottom
@@ -117,4 +187,25 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeText: { color: Colors.white, fontSize: 9, fontWeight: FontWeight.black },
+  /** over the bar's own row of tabs (its height less the inset under it), nothing else of it touchable */
+  createWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: Layout.tabBarHeight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  create: {
+    width: CREATE_SIZE,
+    height: CREATE_SIZE,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  createPressed: { opacity: 0.8, transform: [{ scale: 0.96 }] },
+  // the "+" is two bars, not a glyph: a font's plus sits off-centre in a circle, by a different amount on each phone
+  plusAcross: { position: 'absolute', width: 20, height: 3, borderRadius: 2, backgroundColor: Colors.white },
+  plusDown: { position: 'absolute', width: 3, height: 20, borderRadius: 2, backgroundColor: Colors.white },
 });

@@ -9,6 +9,9 @@ export interface TauntBubbleProps {
   title: string;
   body: string;
   fromName?: string;
+  /** the sender's id, for the colour of their circle */
+  fromId?: string | null;
+  /** a sender that is not a person (a çelınc's type): its emoji instead of an initial */
   fromEmoji?: string | null;
   timeLabel?: string;
   /** dial the drama up: used on the shame screen */
@@ -21,6 +24,7 @@ export function TauntBubble({
   title,
   body,
   fromName,
+  fromId,
   fromEmoji,
   timeLabel,
   loud,
@@ -36,7 +40,13 @@ export function TauntBubble({
         <View style={styles.header}>
           {fromName ? (
             <View style={styles.from}>
-              <Avatar emoji={fromEmoji} name={fromName} size={28} ring={loud ? Colors.white : Colors.accent} />
+              <Avatar
+                id={fromId}
+                emoji={fromEmoji}
+                name={fromName}
+                size={28}
+                ring={loud ? Colors.white : Colors.accent}
+              />
               <Text variant="tiny" bold style={styles.fromName} numberOfLines={1}>
                 {fromName}
               </Text>

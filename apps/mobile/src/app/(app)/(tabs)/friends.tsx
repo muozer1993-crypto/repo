@@ -517,7 +517,7 @@ function UserRow({
         accessibilityHint="Profilini açar"
         onPress={onPress}
         style={({ pressed }) => [styles.rowMain, pressed && styles.rowPressed]}>
-        <Avatar emoji={user.avatarEmoji} name={user.displayName} size={40} />
+        <Avatar id={user.id} name={user.displayName} size={40} />
         <View style={styles.rowBody}>
           <Text variant="small" bold numberOfLines={1}>
             {user.displayName}

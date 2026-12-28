@@ -153,7 +153,7 @@ export function Standings({
                   : `${participant.rank}.`}
             </Text>
             <Avatar
-              emoji={participant.user.avatarEmoji}
+              id={participant.user.id}
               name={participant.user.displayName}
               size={30}
               ring={leading ? Colors.yellow : isMe ? Colors.accent : null}

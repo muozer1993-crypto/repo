@@ -16,7 +16,7 @@ import type {
   UnreadCount,
 } from '@koydum/shared';
 import { LIMITS } from '@koydum/shared';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { ApiError, type ApiClient } from '@/lib/api';
 import { qk } from '@/lib/query';
@@ -96,13 +96,10 @@ export function useChallenges(status?: string) {
  * it with its "son bilinen hali" line, and a "Geldim" to park, instead of
  * "Çelınc gelmedi".
  */
-export function useChallenge(id: string | undefined) {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useQuery<ChallengeDetail>({
-    queryKey: qk.challenge(id ?? ''),
-    queryFn: async () => {
-      const challengeId = id as string;
+function challengeDetailQuery(api: ApiClient, qc: QueryClient, challengeId: string) {
+  return {
+    queryKey: qk.challenge(challengeId),
+    queryFn: async (): Promise<ChallengeDetail> => {
       const key = qk.challenge(challengeId);
       if (qc.getQueryData(key) === undefined) {
         const saved = await savedChallengeDetail(challengeId).catch(() => null);
@@ -121,8 +118,38 @@ export function useChallenge(id: string | undefined) {
         throw error;
       }
     },
+  };
+}
+
+export function useChallenge(id: string | undefined) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useQuery<ChallengeDetail>({
+    ...challengeDetailQuery(api, qc, id ?? ''),
     enabled: !!id,
     refetchInterval: 45_000,
+  });
+}
+
+/**
+ * The details of several çelınclar at once, in the order of `ids`: the home
+ * screen's today card. What the reader has put in today is only in a detail
+ * (`myEntries`); the list's summaries carry the standings and nothing of it.
+ *
+ * Same key, same fetch and same saved copy as the çelınc's own page: an entry
+ * made on either moves both, a tap from home opens a page that is already
+ * there, and a check-in çelınc kept on the phone fills its row before the
+ * server answers, or when it does not. Asked for every minute, like the list,
+ * and only for the çelınclar the card shows.
+ */
+export function useChallengeDetails(ids: readonly string[]) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useQueries({
+    queries: ids.map((id) => ({
+      ...challengeDetailQuery(api, qc, id),
+      refetchInterval: 60_000,
+    })),
   });
 }
 
