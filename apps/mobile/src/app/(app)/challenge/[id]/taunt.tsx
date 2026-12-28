@@ -66,9 +66,9 @@ const CONTEXT_COLOR: Partial<Record<TauntContext, string>> = {
  * sentence the sender types is delivered word for word (see the custom field).
  */
 const CEILING_NOTE: Record<VulgarityLevel, string> = {
-  1: 'Not: Karşı taraf daha nazik bir seviyedeyse hazır laf ona göre yumuşatılır. Birebir bu metin gitmeyebilir.',
-  2: 'Not: Karşı taraf daha yumuşak seviyedeyse hazır laf ona göre kısılır. Birebir bu metin gitmeyebilir.',
-  3: 'Not: Kaldıramayacaksa hazır laf otomatik yumuşatılır. Birebir bu metin gitmeyebilir 🍆',
+  1: 'Not: Arkadaşın daha nazik bir seviyedeyse hazır laf yumuşar, birebir bu gitmeyebilir.',
+  2: 'Not: Kankan nazik takılıyorsa hazır laf yumuşar, birebir bu gitmeyebilir.',
+  3: 'Not: Kankan nazik takılıyosa hazır laf yumuşayıp gider, haberin olsun 🍆',
 };
 
 const BANNED_WARNING: Record<VulgarityLevel, string> = {

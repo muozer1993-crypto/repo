@@ -62,7 +62,7 @@ function silentPhoneLine(level: VulgarityLevel, hours: number): string {
     level,
     `Telefonundan ${since} veri gelmedi`,
     `Telefonu ${since} ses vermiyor, sayı eski olabilir`,
-    `Telefonu ${since} ölü, bu sayı bayat`
+    `${since} ses yok bundan, sayı eski`
   );
 }
 

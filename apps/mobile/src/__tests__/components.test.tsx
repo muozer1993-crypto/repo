@@ -401,9 +401,9 @@ describe('Standings: a rival whose phone went quiet', () => {
     expect(polite).toContain('Telefonundan 6 saattir veri gelmedi');
     expect(polite).toContain('Telefonundan 2 gündür veri gelmedi');
     const crude = linesAt({ now: NOW, level: 3 });
-    expect(crude).toContain('Telefonu 6 saattir ölü, bu sayı bayat');
+    expect(crude).toContain('6 saattir ses yok bundan, sayı eski');
     // Cem synced 90 minutes ago; my own row never says it
-    expect(crude.match(/ölü/g)).toHaveLength(2);
+    expect(crude.match(/ses yok/g)).toHaveLength(2);
   });
 
   it('says nothing where the çelınc is not running (home card, results)', () => {

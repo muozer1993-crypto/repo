@@ -1059,8 +1059,8 @@ onboarding.tsx              4 slides (copy onboarding_1..4 under a title per lev
                             every row but mine opens that player's profile; once finished an unanswered invite is not listed;
                             while `active` and before `endsAt`, an accepted rival whose `lastSyncAt` is 3 hours or more older
                             than the last fetch gets a faint line under the bar, at my level: "Telefonundan 5 saattir veri
-                            gelmedi" / "Telefonu 5 saattir ses vermiyor, sayı eski olabilir" / "Telefonu 5 saattir ölü, bu sayı
-                            bayat", "2 gündür" from 48 hours on; none on my row or with a null `lastSyncAt`; a
+                            gelmedi" / "Telefonu 5 saattir ses vermiyor, sayı eski olabilir" / "5 saattir ses yok bundan, sayı
+                            eski", "2 gündür" from 48 hours on; none on my row or with a null `lastSyncAt`; a
                             player whose `timezone` is not mine gets "🕐 Tokyo saati" on a line of its own under the bar, `zoneCityTr`: the
                             IANA city, in Turkish where it differs, "İstanbul", "Londra"; inside the one-line name it was cut to
                             "(Los Angel…" on a 360 dp phone, or hidden by a long name),
