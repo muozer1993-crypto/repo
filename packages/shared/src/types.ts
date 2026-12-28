@@ -602,6 +602,39 @@ export interface ChallengeDetail extends ChallengeSummary {
    * reaches the first entry; an older server leaves it out.
    */
   feedCursor?: FeedCursor | null;
+  /**
+   * Only on a çelınc scored by days (check-in, yes/no): every accepted
+   * player's days, for the people × days table of the çelınc screen. `null` on
+   * any other type; an older server leaves it out, and the app then works the
+   * table out from `feed` while that still reaches the first entry.
+   */
+  dayGrid?: DayGrid | null;
+}
+
+/**
+ * The days of a çelınc scored by days, player by player. The totals in
+ * `participants` say how many days somebody has; this says which.
+ */
+export interface DayGrid {
+  /** every day key an accepted player is scored on, oldest first */
+  days: string[];
+  /** the accepted players, in the order of `participants` */
+  rows: DayGridRow[];
+}
+
+export interface DayGridRow {
+  userId: string;
+  /**
+   * One character per entry of `DayGrid.days`:
+   * `y` the day counts for them (a check-in in time, the answer that scores);
+   * `n` it does not and no longer can (a late check-in, the other answer, a
+   *     day thrown out by itiraz, a day that closed with nothing written);
+   * `o` still open (the day has not come, or can still be written);
+   * `-` not one of their days (their zone's window leaves it out, or they
+   *     joined after it).
+   * The number of `y` is the player's `score`.
+   */
+  marks: string;
 }
 
 /** `GET /challenges/:id/results` */
@@ -643,6 +676,13 @@ export interface ChallengeResults {
    * or `checkin_days_short` when everybody is in `rematchZoneShort`).
    */
   rematchInvitable?: number;
+  /**
+   * Only for an accepted player: exactly whom a rematch opened by the reader
+   * now would invite, in the order of `standings`. An older server leaves it
+   * out, and the app then takes the accepted players that are neither in
+   * `rematchLeftOut` nor in `rematchZoneShort`.
+   */
+  rematchInvitees?: string[];
 }
 
 /** A rematch that already exists, as the original's results screen points at it. */
