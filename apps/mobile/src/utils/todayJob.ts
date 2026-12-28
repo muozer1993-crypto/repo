@@ -4,11 +4,12 @@ import {
   isBeforeOrEqualHHmm,
   localTimeHHmm,
   type Challenge,
+  type ChallengeSummary,
   type ChallengeType,
   type Entry,
 } from '@koydum/shared';
 
-import { cutShortOn, resolveTimezone, safeDayKey } from '@/utils/datetime';
+import { clampToMyDays, cutShortOn, resolveTimezone, safeDayKey, safeDayKeysBetween, safeTodayKey } from '@/utils/datetime';
 import { dropFloatNoise } from '@/utils/format';
 
 /**
@@ -69,12 +70,26 @@ export function jobKind(type: Pick<ChallengeType, 'metricType' | 'deviceMetric'>
   }
 }
 
+/**
+ * An entry of the reader's that is still on the phone, waiting for a
+ * connection (services/offlineQueue's `PendingEntry.body`, as much of it as
+ * matters here). The server has not seen it, so it is in no standing yet.
+ */
+export interface ParkedEntry {
+  dayKey: string;
+  value: number;
+  source: string;
+  clientTime: string;
+}
+
 /** One çelınc on one day, as the reader's phone sees it. */
 export interface DayContext {
   challenge: Pick<Challenge, 'endsAt' | 'deadlineTime' | 'proofRequired'>;
   type: ChallengeType;
   /** the reader's own entries (`ChallengeDetail.myEntries`) */
   myEntries: readonly Entry[];
+  /** what waits in the offline queue for this çelınc; none when left out */
+  parked?: readonly ParkedEntry[];
   /** today's key in the zone the server counts the reader's days in on this çelınc */
   today: string;
   /**
@@ -98,6 +113,34 @@ function outside(ctx: Pick<DayContext, 'dayKeys' | 'today'>, dayKey: string = ct
   return { state: 'outside', side: first !== undefined && dayKey < first ? 'before' : 'after' };
 }
 
+function parkedOn(ctx: Pick<DayContext, 'parked'>, dayKey: string): ParkedEntry[] {
+  return (ctx.parked ?? []).filter((item) => item.dayKey === dayKey);
+}
+
+/**
+ * The day context of a çelınc for its reader: the zone, the days and "today"
+ * exactly as the çelınc's own page works them out, so a row on the home screen
+ * and the page can never disagree about which day it is.
+ */
+export function dayContextOf(
+  summary: Pick<ChallengeSummary, 'challenge' | 'myDays'> & { myEntries: readonly Entry[] },
+  type: ChallengeType,
+  tz: string,
+  now: Date,
+  parked?: readonly ParkedEntry[]
+): DayContext {
+  return {
+    challenge: summary.challenge,
+    type,
+    myEntries: summary.myEntries,
+    parked,
+    today: safeTodayKey(tz, now),
+    dayKeys: clampToMyDays(safeDayKeysBetween(summary.challenge.startsAt, summary.challenge.endsAt, tz), summary.myDays),
+    tz,
+    now,
+  };
+}
+
 /* --------------------------------------------------------------- check-in */
 
 export type CheckinToday =
@@ -113,7 +156,14 @@ export type CheckinToday =
   /** friends upheld an itiraz on today's check-in */
   | { state: 'rejected'; entry: Entry }
   /** the hour passed with no check-in: nothing left to press today */
-  | { state: 'missed'; deadline: string };
+  | { state: 'missed'; deadline: string }
+  /**
+   * "Geldim" was pressed with no connection and waits on the phone. A server
+   * that slept through it goes by `clientTime`, the moment of the tap, so the
+   * day is not lost yet, whatever the clock says now; another tap sends it
+   * again with the same time.
+   */
+  | { state: 'queued'; clientTime: string; deadline: string };
 
 /**
  * Today's check-in, by the server's own rule (services/entries.ts): one a day,
@@ -131,6 +181,8 @@ export function checkinToday(ctx: DayContext): CheckinToday {
   const out = outside(ctx);
   if (out) return out;
   const deadline = effectiveDeadline(ctx.type, ctx.challenge.deadlineTime);
+  const waiting = parkedOn(ctx, ctx.today).find((item) => item.source === 'checkin');
+  if (waiting) return { state: 'queued', clientTime: waiting.clientTime, deadline };
   const local = localTimeHHmm(ctx.now, resolveTimezone(ctx.tz));
   const opens = ctx.type.checkinWindowStart;
   if (opens && local !== opens && isBeforeOrEqualHHmm(local, opens)) return { state: 'early', opens, deadline };
@@ -158,8 +210,12 @@ export function nextCheckinDay(ctx: Pick<DayContext, 'challenge' | 'dayKeys' | '
 export type YesNoDay =
   | OutsideDay
   | { state: 'open' }
-  /** answered: `yes` is the day that counts (value 1), whatever the type calls it */
-  | { state: 'yes' | 'no'; entry: Entry }
+  /**
+   * Answered: `yes` is the day that counts (value 1), whatever the type calls
+   * it. `queued`: the answer shown is still on the phone, the server has an
+   * older one or none.
+   */
+  | { state: 'yes' | 'no'; queued: boolean }
   /** friends upheld an itiraz on it: it counts for nothing and cannot be changed */
   | { state: 'rejected'; entry: Entry };
 
@@ -168,12 +224,17 @@ export type YesNoDay =
  * again, so an answer can be changed by pressing the other button, today and
  * for yesterday; only a day friends threw out is closed.
  */
-export function yesNoDay(ctx: Pick<DayContext, 'myEntries' | 'dayKeys' | 'today'>, dayKey: string = ctx.today): YesNoDay {
+export function yesNoDay(
+  ctx: Pick<DayContext, 'myEntries' | 'dayKeys' | 'today' | 'parked'>,
+  dayKey: string = ctx.today
+): YesNoDay {
   const entry = ctx.myEntries.find((e) => e.dayKey === dayKey);
-  if (entry) {
-    if (entry.status === 'rejected') return { state: 'rejected', entry };
-    return { state: entry.value === 1 ? 'yes' : 'no', entry };
-  }
+  if (entry?.status === 'rejected') return { state: 'rejected', entry };
+  // the last tap is the answer, and one made with no connection is the last
+  const waiting = parkedOn(ctx, dayKey).filter((item) => item.source === 'manual');
+  const last = waiting[waiting.length - 1];
+  if (last) return { state: last.value === 1 ? 'yes' : 'no', queued: true };
+  if (entry) return { state: entry.value === 1 ? 'yes' : 'no', queued: false };
   return outside(ctx, dayKey) ?? { state: 'open' };
 }
 
@@ -199,15 +260,18 @@ export interface CountToday {
   step: number | null;
   /** the day's cap is reached: nothing more is taken today */
   full: boolean;
+  /** what waits on the phone for a connection on top of `total`, already taken off `remaining` */
+  queued: number;
 }
 
 /** Today on a counter çelınc (water, floors, pages): entries add up until the type's daily cap. */
-export function countToday(ctx: Pick<DayContext, 'challenge' | 'type' | 'myEntries' | 'today'>): CountToday {
+export function countToday(ctx: Pick<DayContext, 'challenge' | 'type' | 'myEntries' | 'today' | 'parked'>): CountToday {
   const total = ctx.myEntries
     .filter((entry) => entry.dayKey === ctx.today && entry.status !== 'rejected')
     .reduce((sum, entry) => sum + entry.value, 0);
+  const queued = parkedOn(ctx, ctx.today).reduce((sum, item) => sum + item.value, 0);
   // without JavaScript's float noise: 14,4 + 59,7 + 15,9 km left a hair under 10 and blocked a "+10" the server takes
-  const remaining = Math.max(0, dropFloatNoise(ctx.type.maxPerDay - total));
+  const remaining = Math.max(0, dropFloatNoise(ctx.type.maxPerDay - total - queued));
   const smallest = quickAdds(ctx.type.maxPerEntry)[0];
   const fits = smallest !== undefined && smallest <= remaining + 1e-9;
   return {
@@ -216,6 +280,7 @@ export function countToday(ctx: Pick<DayContext, 'challenge' | 'type' | 'myEntri
     step: !ctx.challenge.proofRequired && fits && smallest !== undefined ? smallest : null,
     // under a cent left prints as a full day, and the entry form says "tavan doldu"
     full: remaining < 0.01,
+    queued: dropFloatNoise(queued),
   };
 }
 
@@ -225,24 +290,38 @@ export type TypedToday =
   | OutsideDay
   | { state: 'open' }
   | { state: 'done'; entry: Entry }
+  /** today's number was typed with no connection and waits on the phone */
+  | { state: 'queued'; value: number }
   /** friends threw today's number out: nothing more can be typed for it */
   | { state: 'rejected'; entry: Entry };
 
 /** Today's one number on a çelınc that is typed (a screen-time declaration, steps on a phone that cannot count). */
-export function typedToday(ctx: Pick<DayContext, 'myEntries' | 'dayKeys' | 'today' | 'type'>): TypedToday {
+export function typedToday(ctx: Pick<DayContext, 'myEntries' | 'dayKeys' | 'today' | 'type' | 'parked'>): TypedToday {
   const entry = ctx.myEntries.find((e) => e.dayKey === ctx.today);
-  if (entry) return entry.status === 'rejected' ? { state: 'rejected', entry } : { state: 'done', entry };
+  if (entry?.status === 'rejected') return { state: 'rejected', entry };
+  const waiting = parkedOn(ctx, ctx.today);
+  const last = waiting[waiting.length - 1];
+  if (last) return { state: 'queued', value: last.value };
+  if (entry) return { state: 'done', entry };
   // only a yes/no or a screen-time day is cut to the reader's days; a typed step day is not
   const clamped = ctx.type.metricType === 'manual_lower_is_better';
   return (clamped ? outside(ctx) : null) ?? { state: 'open' };
 }
 
-/** Today's focus minutes, without the sessions friends threw out. */
-export function focusToday(ctx: Pick<DayContext, 'myEntries' | 'today'>): { minutes: number } {
+export interface FocusToday {
+  /** today's minutes the server has, without the sessions friends threw out */
+  minutes: number;
+  /** minutes of sessions still on the phone, waiting for a connection */
+  queued: number;
+}
+
+/** Today's focus minutes. */
+export function focusToday(ctx: Pick<DayContext, 'myEntries' | 'today' | 'parked'>): FocusToday {
   const minutes = ctx.myEntries
     .filter((entry) => entry.dayKey === ctx.today && entry.status !== 'rejected')
     .reduce((sum, entry) => sum + entry.value, 0);
-  return { minutes: dropFloatNoise(minutes) };
+  const queued = parkedOn(ctx, ctx.today).reduce((sum, item) => sum + item.value, 0);
+  return { minutes: dropFloatNoise(minutes), queued: dropFloatNoise(queued) };
 }
 
 /* ------------------------------------------------------------ the summary */
@@ -253,7 +332,7 @@ export type TodayJob =
   | { kind: 'count'; day: CountToday }
   | { kind: 'checkin'; day: CheckinToday }
   | { kind: 'typed'; day: TypedToday }
-  | { kind: 'focus'; day: { minutes: number } }
+  | { kind: 'focus'; day: FocusToday }
   | { kind: 'phone' };
 
 export function todayJob(ctx: DayContext, phone: PhoneCounts): TodayJob {
@@ -278,7 +357,8 @@ export function todayJob(ctx: DayContext, phone: PhoneCounts): TodayJob {
  * Whether the reader still owes this çelınc something today: what "bugün iki
  * işin var" counts. A check-in whose hours have not opened yet is owed (it is
  * today's, only later); one whose hour has passed is not, and neither is a day
- * friends threw out. A counter is owed until its first entry of the day.
+ * friends threw out. A counter is owed until its first entry of the day. What
+ * waits on the phone for a connection is done as far as the reader goes.
  */
 export function isOwedToday(job: TodayJob): boolean {
   switch (job.kind) {
@@ -288,9 +368,9 @@ export function isOwedToday(job: TodayJob): boolean {
     case 'checkin':
       return job.day.state === 'open' || job.day.state === 'early';
     case 'count':
-      return job.day.total <= 0 && !job.day.full;
+      return job.day.total + job.day.queued <= 0 && !job.day.full;
     case 'focus':
-      return job.day.minutes <= 0;
+      return job.day.minutes + job.day.queued <= 0;
     default:
       return false;
   }

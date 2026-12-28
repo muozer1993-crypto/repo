@@ -12,7 +12,9 @@ import {
   todayJob,
   typedToday,
   yesNoDay,
+  dayContextOf,
   type DayContext,
+  type ParkedEntry,
   type PhoneCounts,
 } from '@/utils/todayJob';
 
@@ -179,8 +181,8 @@ describe('yesNoDay', () => {
   it('reads the day that counts as yes, whatever the type calls it', () => {
     const kept = entry({ value: 1 });
     const broken = entry({ value: 0 });
-    expect(yesNoDay(ctx('sekersiz_gun', { myEntries: [kept] }))).toEqual({ state: 'yes', entry: kept });
-    expect(yesNoDay(ctx('sekersiz_gun', { myEntries: [broken] }))).toEqual({ state: 'no', entry: broken });
+    expect(yesNoDay(ctx('sekersiz_gun', { myEntries: [kept] }))).toEqual({ state: 'yes', queued: false });
+    expect(yesNoDay(ctx('sekersiz_gun', { myEntries: [broken] }))).toEqual({ state: 'no', queued: false });
   });
 
   it('is closed by an upheld itiraz', () => {
@@ -212,6 +214,7 @@ describe('countToday', () => {
     expect(day.remaining).toBe(25); // su_bardak: 30 a day
     expect(day.step).toBe(1);
     expect(day.full).toBe(false);
+    expect(day.queued).toBe(0);
   });
 
   it('has no tap once the day’s cap is reached', () => {
@@ -264,8 +267,8 @@ describe('typedToday and focusToday', () => {
 
   it('adds up today’s focus minutes', () => {
     const entries = [entry({ id: 'a', value: 25 }), entry({ id: 'b', value: 50 }), entry({ id: 'c', value: 30, status: 'rejected' })];
-    expect(focusToday(ctx('odak_seansi', { myEntries: entries }))).toEqual({ minutes: 75 });
-    expect(focusToday(ctx('odak_seansi'))).toEqual({ minutes: 0 });
+    expect(focusToday(ctx('odak_seansi', { myEntries: entries }))).toEqual({ minutes: 75, queued: 0 });
+    expect(focusToday(ctx('odak_seansi'))).toEqual({ minutes: 0, queued: 0 });
   });
 });
 
@@ -319,3 +322,98 @@ describe('what is owed today', () => {
     expect(isManualToday(job('su_bardak', { myEntries: [entry({ value: 30 })] }))).toBe(true);
   });
 });
+
+describe('what waits on the phone for a connection', () => {
+  const parked = (overrides: Partial<ParkedEntry> = {}): ParkedEntry => ({
+    dayKey: TODAY,
+    value: 1,
+    source: 'manual',
+    clientTime: at('06:50').toISOString(),
+    ...overrides,
+  });
+
+  // "Bugün yandı" over a "Geldim" pressed at 06:50 that a sleeping server will still count
+  it('keeps a parked check-in from reading as missed after the hour', () => {
+    const waiting = parked({ source: 'checkin' });
+    expect(checkinToday(ctx('erken_kus', { parked: [waiting], now: at('07:22') }))).toEqual({
+      state: 'queued',
+      clientTime: waiting.clientTime,
+      deadline: '07:00',
+    });
+  });
+
+  it('gives way to the server’s own answer once the check-in is in', () => {
+    const waiting = parked({ source: 'checkin' });
+    expect(checkinToday(ctx('erken_kus', { parked: [waiting], myEntries: [entry()] })).state).toBe('done');
+  });
+
+  it('ignores what is parked for another day or is not a check-in', () => {
+    expect(checkinToday(ctx('erken_kus', { parked: [parked({ source: 'checkin', dayKey: '2026-06-09' })] })).state).toBe('open');
+    expect(checkinToday(ctx('erken_kus', { parked: [parked({ source: 'manual' })] })).state).toBe('open');
+  });
+
+  it('shows the answer just tapped over the one the server still has', () => {
+    const server = entry({ value: 1 });
+    expect(yesNoDay(ctx('sekersiz_gun', { myEntries: [server], parked: [parked({ value: 0 })] }))).toEqual({ state: 'no', queued: true });
+    // two taps with no connection: the last one stands
+    expect(yesNoDay(ctx('sekersiz_gun', { parked: [parked({ value: 0 }), parked({ value: 1 })] }))).toEqual({ state: 'yes', queued: true });
+  });
+
+  it('leaves a day friends threw out closed, whatever is parked', () => {
+    const thrown = entry({ status: 'rejected' });
+    expect(yesNoDay(ctx('sekersiz_gun', { myEntries: [thrown], parked: [parked()] })).state).toBe('rejected');
+  });
+
+  it('takes parked glasses off what is left of the day', () => {
+    const day = countToday(ctx('su_bardak', { myEntries: [entry({ value: 20 })], parked: [parked({ value: 5 }), parked({ value: 5 })] }));
+    expect(day.total).toBe(20);
+    expect(day.queued).toBe(10);
+    expect(day.remaining).toBe(0);
+    expect(day.full).toBe(true);
+    expect(day.step).toBeNull();
+  });
+
+  it('shows a parked number and parked minutes as waiting', () => {
+    expect(typedToday(ctx('ekran_suresi_beyani', { parked: [parked({ value: 180 })] }))).toEqual({ state: 'queued', value: 180 });
+    expect(focusToday(ctx('odak_seansi', { parked: [parked({ value: 25, source: 'focus' })] }))).toEqual({ minutes: 0, queued: 25 });
+  });
+
+  it('does not count a parked entry as still owed', () => {
+    const job = (typeKey: string, overrides: Partial<DayContext>) => todayJob(ctx(typeKey, overrides), PHONE);
+    expect(isOwedToday(job('erken_kus', { parked: [parked({ source: 'checkin' })] }))).toBe(false);
+    expect(isOwedToday(job('sekersiz_gun', { parked: [parked()] }))).toBe(false);
+    expect(isOwedToday(job('su_bardak', { parked: [parked()] }))).toBe(false);
+    expect(isOwedToday(job('odak_seansi', { parked: [parked({ value: 25, source: 'focus' })] }))).toBe(false);
+  });
+});
+
+describe('dayContextOf', () => {
+  const summary = {
+    challenge: {
+      startsAt: '2026-06-08T06:00:00.000Z',
+      endsAt: '2026-06-12T20:59:59.999Z',
+      deadlineTime: null,
+      proofRequired: false,
+    } as DayContext['challenge'] & { startsAt: string },
+    myEntries: [] as Entry[],
+  };
+
+  it('counts the days and today in the çelınc’s zone', () => {
+    const context = dayContextOf(summary as never, typeOf('erken_kus'), TZ, at('06:30'));
+    expect(context.today).toBe(TODAY);
+    expect(context.dayKeys).toEqual(['2026-06-08', '2026-06-09', '2026-06-10', '2026-06-11', '2026-06-12']);
+  });
+
+  it('cuts the days to the ones the server scores the reader on', () => {
+    const cut = { ...summary, myDays: { first: '2026-06-09', last: '2026-06-11' } };
+    const context = dayContextOf(cut as never, typeOf('erken_kus'), TZ, at('06:30'));
+    expect(context.dayKeys).toEqual(['2026-06-09', '2026-06-10', '2026-06-11']);
+  });
+
+  it('turns the day at the zone’s midnight, not the phone’s', () => {
+    // 23:30 in Istanbul is still the 10th there and already the 11th in Tokyo
+    expect(dayContextOf(summary as never, typeOf('erken_kus'), 'Asia/Tokyo', at('23:30')).today).toBe('2026-06-11');
+    expect(dayContextOf(summary as never, typeOf('erken_kus'), TZ, at('23:30')).today).toBe(TODAY);
+  });
+});
+
