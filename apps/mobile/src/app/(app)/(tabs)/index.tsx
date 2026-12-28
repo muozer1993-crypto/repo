@@ -291,7 +291,7 @@ export default function HomeScreen() {
                   ? byLevel(
                       level,
                       'Çelınc açmak için en az bir arkadaş lazım. Önce birini davet et.',
-                      'Önce bir kanka ekle, sonra çelınc açarsın.',
+                      'Önce bir kanka ekle. Tek başına zaten birincisin.',
                       'Kurban lazım 🍆 Önce bir kanka bul.'
                     )
                   : 'Bir çelınc aç, kankalarını davet et. Skoru uygulama tutuyor.'
@@ -619,8 +619,8 @@ function InviteCard({
               ? byLevel(
                   level,
                   'Çelınc listene eklendi. Kolay gelsin.',
-                  'Çelınc listende. Bastır bakalım.',
-                  'Çelınc listende. Göster kendini 🍆'
+                  'Çelınc listende. Artık kaçış yok.',
+                  'Çelınc listende. Kaçarsan görürüz lan 🍆'
                 )
               : 'Bu sefer pas geçtin.',
           kind: kind === 'accept' ? 'success' : 'info',
@@ -679,7 +679,7 @@ function InviteCard({
                 level,
                 'Bu çelınc başladı bile. Kabul edersen hemen sıralamaya girersin.',
                 'Çelınc başladı bile, atla da sıralamaya gir.',
-                'Çelınc başladı bile, katıl da gör kim kime koyuyor 🍆'
+                'Çelınc başladı bile lan. Gir, arkadan yetiş 🍆'
               )}
         </Text>
       </Pressable>

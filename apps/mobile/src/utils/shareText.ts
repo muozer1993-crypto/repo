@@ -54,7 +54,7 @@ export function resultShareText(input: ResultShareInput): string {
         level,
         `Sen de katılmak istersen: ${link}`,
         `Sıradakine sen de gel: ${link}`,
-        `Sıradakine sen de gel, bakalım kim kime saplıyor 🍆 ${link}`
+        `Sıradakine sen de gel, uzaktan gülmek yok 🍆 ${link}`
       )
     );
   }
@@ -72,18 +72,18 @@ export function inviteShareText(level: VulgarityLevel, link: string | null, code
     const opener = byLevel(
       level,
       "KOYDUM'da yarışalım mı? 🤝 Beni ekle.",
-      "KOYDUM'da beni kanka olarak ekle.",
-      "KOYDUM'da beni kanka olarak ekle, bakalım kim kime saplıyor 🍆"
+      "KOYDUM'da beni ekle. Çok konuşuyodun, gel görelim.",
+      "KOYDUM'da beni ekle lan. Çok konuşuyodun, gel görelim 🍆"
     );
     return `${opener} Davet kodum: ${code} (@${username}). Uygulama sende yoksa benden iste, APK'yı yollarım.`;
   }
   const opener = byLevel(
     level,
     "KOYDUM'da yarışalım mı? 🤝",
-    "KOYDUM'da kanka olalım 🍆",
-    "KOYDUM'da kanka olalım, bakalım kim kime saplıyor 🍆"
+    "KOYDUM'a gel. Çok konuşuyodun, görelim 🍆",
+    "KOYDUM'a gel lan. Çok konuşuyodun, görelim 🍆"
   );
-  return `${opener} Bağlantıya dokun, uygulama açılsın: ${link}\nAçılmazsa davet kodum: ${code} (@${username})`;
+  return `${opener} Linke dokun, gerisini uygulama anlatır: ${link}\nAçılmazsa davet kodum: ${code} (@${username})`;
 }
 
 function placeOf(rank: number): string {

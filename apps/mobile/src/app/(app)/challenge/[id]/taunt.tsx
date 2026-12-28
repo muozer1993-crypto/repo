@@ -73,8 +73,8 @@ const CEILING_NOTE: Record<VulgarityLevel, string> = {
 
 const BANNED_WARNING: Record<VulgarityLevel, string> = {
   1: 'Bu ifadeyi gönderemem: aile, tehdit ve nefret söylemi yasak. Başka türlü yaz.',
-  2: 'Öyle olmaz lan: aile, tehdit ve nefret söylemi yasak. Kankana sok, ailesine değil.',
-  3: 'Dur bakalım: aileye, tehdide ve nefrete izin yok. Ona sapla, ailesine değil 🍆',
+  2: 'Öyle olmaz lan: aile, tehdit ve nefret söylemi yasak. Kankana laf at, ailesini karıştırma.',
+  3: 'Dur bakalım: aileye, tehdide ve nefrete izin yok. Lafın ona, ailesini karıştırma 🍆',
 };
 
 const CUSTOM_LABEL: Record<VulgarityLevel, string> = {
@@ -86,7 +86,7 @@ const CUSTOM_LABEL: Record<VulgarityLevel, string> = {
 const CUSTOM_PLACEHOLDER: Record<VulgarityLevel, string> = {
   1: 'Kendi cümlenle yaz...',
   2: 'Ne diyeceksen yaz lan...',
-  3: 'Sapla bakalım, kendi lafınla...',
+  3: 'Dök içini lan...',
 };
 
 const SEND_LABEL: Record<VulgarityLevel, string> = {
@@ -98,7 +98,7 @@ const SEND_LABEL: Record<VulgarityLevel, string> = {
 const NOT_WINNER: Record<VulgarityLevel, string> = {
   1: 'Mesaj gönderme hakkı kazananın.',
   2: 'Laf sokmak kazananın hakkı. Sen bu çelıncı kazanmadın.',
-  3: 'Koyma hakkı kazananın 🍆 Sen kazanmadın, sıraya gir.',
+  3: 'Laf kazananın hakkı 🍆 Önce kazan, sonra konuş.',
 };
 
 /**

@@ -217,8 +217,8 @@ export function NotificationBridge() {
               ? byLevel(
                   readerLevel,
                   'İlk çelıncı aç, bakalım kim kazanacak.',
-                  'İlk çelıncı aç, kim kime koyacak görelim.',
-                  'İlk çelıncı aç, kim kime koyacak görelim.'
+                  'İlk çelıncı aç, arkadaşlığınız bitsin.',
+                  'İlk çelıncı aç da bozuşun lan.'
                 )
               : `${outcome.name ?? 'Davet eden'} kabul edince çelınc açabilirsiniz.`,
           kind: 'success',

@@ -100,9 +100,9 @@ const LEVELS: { value: VulgarityLevel; label: string; emoji: string }[] = [
  * abi can both use argo, so it never belonged on this scale.
  */
 const LEVEL_CHARACTER: Record<VulgarityLevel, string> = {
-  1: 'Kırmaz, dalga geçmez, düz konuşur. Aile grubuna da girer, iş arkadaşına da.',
-  2: 'Laf sokar ama küfretmez. Kankasına "yedin lan" der, sonra sırtına vurur. Çoğu insanın yeri burası.',
-  3: 'Ağzı bozuk, yumuşatmaz, geri de almaz. Kaldırabilenler için.',
+  1: 'Kibar takılır, kırmaz. Aile grubuna da olur, iş arkadaşına da.',
+  2: 'Laf sokar ama küfretmez. Önce dalga geçer, sonra çay söyler. Çoğu insanın yeri burası.',
+  3: 'Lafı dolandırmaz, yumuşatmaz, geri de almaz. Alınacaksan bi alt kata in.',
 };
 
 const PUSH_REASONS: Record<NonNullable<PushRegistration['reason']>, string> = {
@@ -1151,7 +1151,7 @@ export default function SettingsScreen() {
           <SegmentedControl options={LEVELS} value={pendingLevel} onChange={chooseLevel} />
           <Text variant="small">{LEVEL_CHARACTER[pendingLevel]}</Text>
           <Text variant="tiny" muted>
-            Hazır laflar bu seviyeyi aşamaz: ağır abi bir kankan bile sana ancak bu kadar koyabilir.
+            Hazır laflar bu seviyeyi geçmez. Kankan ağır abi bile olsa sana en fazla böyle konuşur.
           </Text>
           <Text variant="tiny" faint>
             {CUSTOM_TAUNT_CEILING_NOTE}
@@ -1215,7 +1215,7 @@ export default function SettingsScreen() {
               level,
               'Check-in saatinden yarım saat önce, çelınc bitmeden bir saat önce ve adım çelıncı bitince hatırlatır. Sadece bu telefon için.',
               'Check-in saatine yarım saat kala, çelıncın son saatinde ve adım çelıncı bitince çalar. Sadece bu telefonda.',
-              'Check-in’e yarım saat kala ve son saatte “yetiştir yoksa yersin” der, adım çelıncı bitince de adımlarını ister. Sadece bu telefonda.'
+              'Check-in’e yarım saat kala ve son saatte “koş lan koş” der, adım çelıncı bitince de adımlarını ister. Sadece bu telefonda.'
             )}
             value={deviceAlerts}
             onChange={(on) => void chooseDeviceAlerts(on)}

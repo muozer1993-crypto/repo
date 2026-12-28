@@ -259,7 +259,7 @@ describe('the permission slide', () => {
     press(tree, 'DEVAM');
     expect(() => findWith(tree, 'title', 'BAŞLAYALIM', 'onPress')).not.toThrow();
     expect(rendered(tree)).toContain('İki izin, o kadar');
-    expect(rendered(tree)).toContain('Kanka sana koyunca duyman lazım');
+    expect(rendered(tree)).toContain('laf yiyince duy');
 
     press(tree, 'Bildirim izni');
     await settle();

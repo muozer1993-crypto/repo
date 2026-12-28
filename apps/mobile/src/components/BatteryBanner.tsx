@@ -66,7 +66,7 @@ export function BatteryBanner() {
   return (
     <Card edgeColor={Colors.yellow} style={styles.card}>
       <Text variant="body" bold>
-        {byLevel(level, 'Bildirimler geç gelebilir', 'Laflar sana geç gelebilir', 'Sana koyduklarını geç duyarsın 🍆')}
+        {byLevel(level, 'Bildirimler geç gelebilir', 'Laflar sana geç gelebilir', 'Lafı bugün yersin, yarın duyarsın 🍆')}
       </Text>
       <Text variant="tiny" muted style={styles.body}>
         Telefonun pil tasarrufu KOYDUM’u arka planda uyutuyor, “KOYDUM MU?” saatler sonra düşebilir.

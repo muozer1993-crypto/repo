@@ -71,21 +71,21 @@ const TYPE_COLOR: Partial<Record<NotificationType, string>> = {
 
 const EMPTY_TITLE: Record<1 | 2 | 3, string> = {
   1: 'Henüz bildirim yok',
-  2: 'Kutu bomboş lan',
-  3: 'KUTU BOMBOŞ 🍆',
+  2: 'Kimse seni takmamış',
+  3: 'KİMSE TAKMAMIŞ LAN 🍆',
 };
 
 const EMPTY_BODY: Record<1 | 2 | 3, string> = {
   1: 'Bir çelınc açtığında ya da bir kanka seni davet ettiğinde burada görürsün.',
-  2: 'Kimse ses etmemiş. Bir çelınc aç da ortalık hareketlensin.',
-  3: 'Kimse sana koymamış. Aç bir çelınc da birine sapla.',
+  2: 'Bir çelınc aç, iki güne susturamazsın bunları.',
+  3: 'Ya senden korkuyolar ya numaran sessizde. Çelınc aç, öğrenelim.',
 };
 
 /** Under the last row once older pages were loaded and none is left. */
 const END_OF_INBOX: Record<1 | 2 | 3, string> = {
   1: 'Daha eski bildirim yok.',
   2: 'Dibe vurdun, daha eskisi yok.',
-  3: 'Dibe vurdun lan, daha eskisi yok 🍆',
+  3: 'Dibe vurdun lan. Buradan aşağısı bodrum 🍆',
 };
 
 /**

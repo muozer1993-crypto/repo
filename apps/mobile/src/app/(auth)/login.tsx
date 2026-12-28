@@ -94,7 +94,7 @@ export default function LoginScreen() {
           KOYDUM
         </Text>
         <Text variant="lead" muted center>
-          Arkadaşına koy. Sapır sapır.
+          Konuşmak bedava. Skorunu görelim.
         </Text>
       </View>
 

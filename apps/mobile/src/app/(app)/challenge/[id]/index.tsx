@@ -822,8 +822,8 @@ function RejoinCard({ id, level, metric }: { id: string; level: VulgarityLevel; 
           body: byLevel(
             level,
             'Çelınc yine listende. Kolay gelsin.',
-            'Çelınc yine listende. Bastır bakalım.',
-            'Çelınc yine listende. Göster kendini 🍆'
+            'Çelınc yine listende. Demek geri geldin.',
+            'Çelınc yine listende. Tırsmamışsın, helal 🍆'
           ),
           kind: 'success',
         });
@@ -842,7 +842,7 @@ function RejoinCard({ id, level, metric }: { id: string; level: VulgarityLevel; 
             level,
             'Bu daveti reddetmiştin. Fikrin değiştiyse hâlâ katılabilirsin.',
             'Reddetmiştin. Fikrin değiştiyse hâlâ girebilirsin.',
-            'Tırsmıştın 🐔 Adamlığın yetiyorsa hâlâ girebilirsin.'
+            'Tırsmıştın 🐔 Hâlâ girebilirsin, kimseye demeyiz.'
           )}
         </Text>
         <Button title="Katıl" size="md" fullWidth loading={action.isPending} onPress={join} />
@@ -998,8 +998,8 @@ function InvitePicker({
         {byLevel(
           level,
           'Kabul eden sıralamaya girer.',
-          'Kabul eden sıralamaya girer, bakalım kim gelecek.',
-          'Kabul eden sıralamaya girer. Adamlığı yeten gelsin 🍆'
+          'Kabul eden sıralamaya girer. Gelmeyeni de gördük.',
+          'Kabul eden sıralamaya girer. Kaçanın adını yazıyoz 🍆'
         )}
       </Text>
       {friends.map((friend) => (
@@ -1503,7 +1503,7 @@ function BooleanAction({ id, detail, type, level, today, yesterday, dayKeys }: A
         value === 1
           ? {
               title: byLevel(level, 'Kaydedildi', 'Tamamdır', 'Gün cebinde 🍆'),
-              body: byLevel(level, 'Gün hanene yazıldı.', 'Gün senin lehine yazıldı.', 'Bir gün daha hanene yazıldı.'),
+              body: byLevel(level, 'Gün hanene yazıldı.', 'Gün yazıldı. Yarın yine bekleriz.', 'Bir gün daha yazıldı. Alışıyosun lan.'),
               kind: 'success',
             }
           : {
@@ -2295,7 +2295,7 @@ function Feed({
         </Text>
         <Input
           label="Neden yalan?"
-          placeholder="O saatte bizimleydi, yürümedi..."
+          placeholder="O saatte bizimle kebap yiyordu..."
           value={reason}
           onChangeText={(text) => {
             setReason(text);
@@ -2667,20 +2667,20 @@ function PokeSection({
               level,
               'Öndesin, bir mesaj gönderebilirsin.',
               'Öndesin, laf sokma hakkı sende.',
-              'Öndesin. Laf sokma hakkı senin 🍆'
+              'Öndesin. Ne desen haklısın 🍆'
             )
           : rivals.length === 1
             ? byLevel(
                 level,
                 'Aşağıdakinin önündesin, ona bir mesaj gönderebilirsin.',
                 'Bunun önündesin, laf sokma hakkı sende.',
-                'Buna koyuyorsun. Laf sokma hakkı senin 🍆'
+                'Bunun önündesin. Ne desen haklısın 🍆'
               )
             : byLevel(
                 level,
                 'Aşağıdakilerin önündesin, onlara bir mesaj gönderebilirsin.',
                 'Bunların önündesin, laf sokma hakkı sende.',
-                'Bunlara koyuyorsun. Laf sokma hakkı senin 🍆'
+                'Bunların önündesin. Ne desen haklısın 🍆'
               )}
       </Text>
       <View style={styles.pokeList}>

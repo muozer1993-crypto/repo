@@ -41,7 +41,7 @@ const SLIDES: Slide[] = [
     titles: {
       1: 'Arkadaşlarınla yarış',
       2: 'Kankalarla çelınc aç',
-      3: 'Kim kime koyacak?',
+      3: 'Lafa gelince aslansın',
     },
   },
   {

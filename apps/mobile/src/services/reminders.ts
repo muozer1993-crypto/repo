@@ -319,7 +319,7 @@ export async function syncReminders(
           identifier,
           content: {
             title:
-              level === 1 ? 'Check-in vakti' : level === 2 ? 'Süre doluyor lan' : 'Yetiştir yoksa yersin 🍆',
+              level === 1 ? 'Check-in vakti' : level === 2 ? 'Süre doluyor lan' : 'Koş lan koş 🍆',
             body:
               level !== 1
                 ? `${challenge.title}: ${MINUTES_BEFORE_DEADLINE} dakikan kaldı. Check-in yapmazsan bugün sayılmaz.`
@@ -353,7 +353,7 @@ export async function syncReminders(
               ? lastHourStepsBody(challenge.title, level, afterEnd ? 'Bitince' : 'Bitmeden')
               : level === 1
                 ? `${challenge.title} bir saat sonra bitiyor. Girişlerini kontrol et.`
-                : `${challenge.title} bir saat sonra bitiyor. Skorunu girmediysen yersin.`,
+                : `${challenge.title} bir saat sonra bitiyor. Skorunu girmediysen gir, sonra ağlama.`,
             data: { kind: REMINDER_KIND, reminder: 'last_hour', challengeId: challenge.id, type: 'reminder' },
             sound: true,
           },
@@ -382,7 +382,7 @@ export async function syncReminders(
                 ? `${challenge.title} bitti. Son adımlarının da sayılması için bir saat içinde dokun.`
                 : level === 2
                   ? `${challenge.title} bitti. Bir saat içinde dokun, son adımların gitsin.`
-                  : `${challenge.title} bitti. Bir saat içinde dokun, yoksa son adımların yanar, yersin.`,
+                  : `${challenge.title} bitti. Bir saat içinde dokun, yoksa son adımların yanar, boşuna yürümüş olursun.`,
             data: { kind: REMINDER_KIND, reminder: 'last_hour', challengeId: challenge.id, type: 'reminder' },
             sound: true,
           },
@@ -471,7 +471,7 @@ function lastDayEndsWithIt({ endsAt, tz }: ReminderChallenge): boolean {
 function lastHourStepsBody(title: string, level: 1 | 2 | 3, when: 'Bitince' | 'Bitmeden'): string {
   if (level === 1) return `${title} bir saat sonra bitiyor. ${when} uygulamayı bir kez aç, son adımların da sayılsın.`;
   if (level === 2) return `${title} bir saat sonra bitiyor. ${when} uygulamayı bir aç, son adımların gitsin.`;
-  return `${title} bir saat sonra bitiyor. ${when} uygulamayı açmazsan son adımların yanar, yersin.`;
+  return `${title} bir saat sonra bitiyor. ${when} uygulamayı açmazsan son adımların yanar, boşuna yürümüş olursun.`;
 }
 
 async function schedule(api: LocalNotifications, request: NotificationRequest): Promise<boolean> {

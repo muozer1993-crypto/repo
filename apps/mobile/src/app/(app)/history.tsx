@@ -57,12 +57,12 @@ function emptyLine(filter: Filter, level: VulgarityLevel, rival: string | null):
   switch (filter) {
     case 'won':
       return rival
-        ? byLevel(level, 'Bu kanka karşısında henüz kazanmadın.', 'Bu kankaya daha koyamadın. Sıra sende.', 'Bu kankaya daha koyamadın lan 🍆')
-        : byLevel(level, 'Henüz kazandığın bir çelınc yok.', 'Daha kimseye koymadın. Sıra sende.', 'Daha kimseye koyamadın lan 🍆');
+        ? byLevel(level, 'Bu kanka karşısında henüz kazanmadın.', 'Bu kankayı daha hiç yenememişsin. Acelesi yok, o da biliyo.', 'Bu kankayı bi kere yenememişsin lan, bi kere 🍆')
+        : byLevel(level, 'Henüz kazandığın bir çelınc yok.', 'Daha kimseyi yenmemişsin. Burası tertemiz.', 'Daha kimseyi yenememişsin lan. Örümcek bağlamış burası 🍆');
     case 'lost':
       return rival
-        ? byLevel(level, 'Bu kanka karşısında henüz kaybetmedin.', 'Bu kankadan daha yemedin. Böyle devam.', 'Bu kanka sana daha koyamadı 🍆')
-        : byLevel(level, 'Henüz kaybettiğin bir çelınc yok.', 'Daha kimseden yemedin. Böyle devam.', 'Daha kimse sana koyamadı. Maşallah 🍆');
+        ? byLevel(level, 'Bu kanka karşısında henüz kaybetmedin.', 'Bu kanka seni daha hiç yenememiş. Arada hatırlat.', 'Bu kanka seni daha yenememiş 🍆 Arada hatırlat, unutmasın.')
+        : byLevel(level, 'Henüz kaybettiğin bir çelınc yok.', 'Daha hiç kaybetmemişsin. Nazar değmesin.', 'Daha kimse sana koyamadı. Maşallah 🍆');
     case 'tie':
       return 'Berabere biten çelınc yok.';
     case 'cancelled':
@@ -207,8 +207,8 @@ export default function HistoryScreen() {
               subtitle={byLevel(
                 level,
                 'Bir çelınc bitince burada durur, istediğin zaman dönüp bakarsın.',
-                'İlk çelıncın bitsin, kim kime koydu hepsi burada birikir.',
-                'Ne koydun ne yedin. Aç bir çelınc da burası dolsun 🍆'
+                'İlk çelıncın bitsin, hepsi burada durur. İnkâr edene açar gösterirsin.',
+                'Sicil tertemiz lan. Aç bir çelınc da kirlensin 🍆'
               )}
               actionLabel="Çelınc aç"
               onAction={() => router.push('/challenge/new')}

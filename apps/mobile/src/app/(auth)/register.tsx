@@ -55,8 +55,8 @@ function unanswered(err: unknown): boolean {
 
 const LEVEL_NOTE: Record<VulgarityLevel, string> = {
   1: 'Kibar takılırız. Bildirimlerde argo, küfür olmaz.',
-  2: 'Kanka ağzı. Laf sokar ama küfretmez.',
-  3: 'Ağır abi modu 🍆 Sana gelen bildirimler de bu ağızdan olur.',
+  2: 'Kanka ağzı. Laf sokar, küfretmez, sonra çay söyler.',
+  3: 'Ağır abi modu 🍆 Sana gelen laflar da böyle olur, sonra alınma.',
 };
 
 export default function RegisterScreen() {

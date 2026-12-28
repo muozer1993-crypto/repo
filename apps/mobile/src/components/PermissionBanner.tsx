@@ -68,14 +68,14 @@ export function PermissionBanner() {
   return (
     <Card edgeColor={Colors.danger} style={styles.card}>
       <Text variant="body" bold>
-        {byLevel(level, 'Bildirim izni kapalı', 'Bildirimlerin kapalı', 'Sana koyanı duyamazsın 🍆')}
+        {byLevel(level, 'Bildirim izni kapalı', 'Bildirimlerin kapalı', 'Laf yiyosun, haberin yok 🍆')}
       </Text>
       <Text variant="tiny" muted style={styles.body}>
         {byLevel(
           level,
           'Kazanan sana mesaj gönderince telefonun ötmez, check-in hatırlatmaları da çalmaz. Mesajları ancak uygulamayı açınca görürsün.',
           'Kazanan sana laf sokunca telefonun ötmez, check-in hatırlatmaları da çalmaz. Lafları ancak uygulamayı açınca görürsün.',
-          'Kazanan sana koyunca telefonun ötmez, check-in hatırlatması da çalmaz. Yediğini ancak uygulamayı açınca öğrenirsin.'
+          'Kazanan laf sokunca telefonun ötmez, check-in hatırlatması da çalmaz. Yediğin lafı ancak uygulamayı açınca öğrenirsin.'
         )}
       </Text>
       <View style={styles.row}>

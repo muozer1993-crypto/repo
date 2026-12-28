@@ -248,6 +248,6 @@ describe('the toast after an invite parked before sign-in', () => {
   });
 
   it('keeps the line as it was from level 2 up', async () => {
-    expect(await toastAt(2)).toContain('İlk çelıncı aç, kim kime koyacak görelim.');
+    expect(await toastAt(2)).toContain('İlk çelıncı aç, arkadaşlığınız bitsin.');
   });
 });

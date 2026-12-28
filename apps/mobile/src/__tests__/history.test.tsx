@@ -274,8 +274,8 @@ describe('ChallengeCard after the end while the result waits', () => {
 
   it('keeps the line while the race still runs', () => {
     const endsAt = new Date(Date.now() + 60 * 60_000).toISOString();
-    expect(cardText(stepRace(endsAt, 'veli'), 'veli', 3)).toContain('Geridesin. Kalk yoksa akşam yersin');
-    expect(cardText(stepRace(endsAt, 'ali'), 'ali', 1)).toContain('Öndesin, aferin. Böyle devam.');
+    expect(cardText(stepRace(endsAt, 'veli'), 'veli', 3)).toContain('Geridesin lan. Bunu okuyacağına kalk');
+    expect(cardText(stepRace(endsAt, 'ali'), 'ali', 1)).toContain('Öndesin. Çaktırma, tadını çıkar.');
   });
 
   it('drops it when the end passes with the card on screen', () => {
@@ -286,7 +286,7 @@ describe('ChallengeCard after the end while the result waits', () => {
       act(() => {
         tree = create(<ChallengeCard summary={stepRace(new Date(now + 1000).toISOString(), 'veli')} level={3} meId="veli" />);
       });
-      expect(textIn(tree!.toJSON()).join(' ')).toContain('Geridesin. Kalk yoksa akşam yersin');
+      expect(textIn(tree!.toJSON()).join(' ')).toContain('Geridesin lan. Bunu okuyacağına kalk');
 
       act(() => {
         jest.advanceTimersByTime(1500);

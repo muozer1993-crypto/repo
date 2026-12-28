@@ -264,7 +264,7 @@ export default function NewChallengeScreen() {
     level,
     'Açarsan her giriş için fotoğraf şart olur.',
     'Açarsan fotoğrafsız giriş geçmez.',
-    'Açarsan fotoğrafsız giriş geçmez 🍆'
+    'Açarsan fotoğrafsız giriş geçmez, “valla yaptım” da 🍆'
   );
 
   const rawDays = durationChoice === 'custom' ? Number(customDays.replace(',', '.')) : durationChoice;
@@ -476,8 +476,8 @@ export default function NewChallengeScreen() {
               {byLevel(
                 level,
                 'Hangi konuda yarışalım?',
-                'Ne üzerine koyuyoruz?',
-                'Ne üzerine saplayacağız? 🍆'
+                'Neyine güveniyosun?',
+                'Neyine güveniyosun lan? 🍆'
               )}
             </Text>
             {CATEGORY_ORDER.map((category) => {
@@ -637,8 +637,8 @@ export default function NewChallengeScreen() {
                   : byLevel(
                       level,
                       'Örn. kaybeden herkese kahve ısmarlar.',
-                      'Örn. kaybeden bir hafta profil fotoğrafını değiştirir.',
-                      'Örn. kaybeden gruba rezil bir fotoğrafını atar.'
+                      'Örn. kaybeden ciğer ısmarlar, şalgamı da ondan.',
+                      'Örn. kaybeden gruba sesli mesajla şarkı söyler.'
                     )
               }
               value={stakeText}
@@ -661,7 +661,7 @@ export default function NewChallengeScreen() {
         {step === 2 ? (
           <View style={styles.section}>
             <Text variant="big">
-              {byLevel(level, 'Kimlerle yarışacaksın?', 'Kime koyacaksın?', 'Kim yiyecek bakalım? 🍆')}
+              {byLevel(level, 'Kimlerle yarışacaksın?', 'Kim geliyo?', 'Kimi harcıyoruz? 🍆')}
             </Text>
 
             {friendsQuery.isLoading ? (
@@ -723,7 +723,7 @@ export default function NewChallengeScreen() {
         {step === 3 && type ? (
           <View style={styles.section}>
             <Text variant="big">
-              {byLevel(level, 'Son bir kontrol', 'Son bir bak lan', 'Son bir bak, sonra sapla 🍆')}
+              {byLevel(level, 'Son bir kontrol', 'Son bir bak lan', 'Son bir bak lan, sonra “görmedim” yok 🍆')}
             </Text>
 
             <Card glow edgeColor={Colors.accent}>
@@ -786,7 +786,7 @@ export default function NewChallengeScreen() {
                 level,
                 'Onaylarsan davet gider, kabul edenler yarışa girer.',
                 'Bas şuna, davet gitsin. Kabul etmeyeni sonra konuşuruz.',
-                'Bas şuna, davet gitsin. Kim kime koyacak görelim 🍆'
+                'Bas şuna, davet gitsin. Kaçanın adını yazıyoz 🍆'
               )}
             </Text>
 

@@ -495,7 +495,7 @@ export default function UserProfileScreen() {
         </View>
       ) : (
         <Text variant="small" muted center>
-          {level === 1 ? 'Bu sensin. Kendinle yarışamazsın.' : 'Bu sensin. Kendine koyamazsın.'}
+          {level === 1 ? 'Bu sensin. Kendinle yarışamazsın.' : 'Bu sensin. Kendinle yarışsan da kaybedersin.'}
         </Text>
       )}
 

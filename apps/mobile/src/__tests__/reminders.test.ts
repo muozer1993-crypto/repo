@@ -463,7 +463,7 @@ describe('the end of a step çelınc', () => {
 
     const requests = endRequests();
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.content.body).toBe('Sabah Kalkma bir saat sonra bitiyor. Skorunu girmediysen yersin.');
+    expect(requests[0]?.content.body).toBe('Sabah Kalkma bir saat sonra bitiyor. Skorunu girmediysen gir, sonra ağlama.');
   });
 });
 

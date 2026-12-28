@@ -356,15 +356,15 @@ function OutcomeText({
           {byLevel(
             level,
             'Artık kankasınız. İlk çelıncı aç, bakalım kim kazanacak.',
-            'Artık kankasınız. İlk çelıncı aç, kim kime koyacak görelim.',
-            'Artık kankasınız. İlk çelıncı aç, kim kime koyacak görelim.'
+            'Artık kankasınız. İlk çelıncı aç, arkadaşlığınız bitsin.',
+            'Artık kankasınız. İlk çelıncı aç da bozuşun lan.'
           )}
         </Text>
       );
     case 'already':
       return <Text variant="small">Zaten kankasınız ya da isteğin cevap bekliyor.</Text>;
     case 'self':
-      return <Text variant="small">Bu senin kendi davetin. Bağlantıyı arkadaşına gönder.</Text>;
+      return <Text variant="small">Bu senin kendi davetin. Linki arkadaşına at.</Text>;
     case 'missing':
       return <Text variant="small">Bu davet kodu geçersiz. Kod yanlış olabilir ya da hesap silinmiş.</Text>;
     case 'later':

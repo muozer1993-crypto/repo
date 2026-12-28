@@ -45,8 +45,8 @@ import { MEDALS, resultShareText } from '@/utils/shareText';
 /** Instruction under the "laf hakkı senin" header — the headline already carries the gloat. */
 const TAUNT_PROMPT: Record<VulgarityLevel, string> = {
   1: 'Kime mesaj göndereceğini seç.',
-  2: 'Kime koyacağını seç, gerisini biz yazarız.',
-  3: 'Kime saplayacağını seç. Lafı biz yazdık 🍆',
+  2: 'Kimden başlayalım? Seç, lafı biz yazarız.',
+  3: 'Kimden başlayalım? Lafı biz yazdık, suç senin 🍆',
 };
 
 /**
@@ -63,8 +63,8 @@ const BLOCKED_TAUNT: Record<VulgarityLevel, string> = {
 /** The winner's line under the title when no laf can go out (BLOCKED_TAUNT). */
 const WIN_SUB_NO_TAUNT: Record<VulgarityLevel, string> = {
   1: 'Tebrikler, bu çelınc senin.',
-  2: 'Bu çelınc senin, keyfini çıkar.',
-  3: 'Bu çelınc senin, keyfini çıkar 🍆',
+  2: 'Bu çelınc senin. Bi hafta anlatma hakkın var.',
+  3: 'Bu çelınc senin. Bıktırana kadar anlat 🍆',
 };
 
 const WIN_TITLE: Record<VulgarityLevel, string> = {
@@ -81,7 +81,7 @@ const TIE_TITLE: Record<VulgarityLevel, string> = {
 
 const TIE_SUB: Record<VulgarityLevel, string> = {
   1: 'Kimse öne geçemedi. Rövanş açabilirsin.',
-  2: 'Kimse öne geçemedi. Rövanş aç da biri yesin.',
+  2: 'Kimse öne geçemedi. Rövanş aç, böyle yarım kalmasın.',
   3: 'Ortada sahipsiz bir 🍆 kaldı. Rövanş aç.',
 };
 
@@ -95,7 +95,7 @@ const TIE_SUB_REMATCH_OPEN: Record<VulgarityLevel, string> = {
 const WATCHER_SUB: Record<VulgarityLevel, string> = {
   1: 'Bu çelıncta yarışmadın, sonuç aşağıda.',
   2: 'Sen bu çelınca girmedin, sadece izledin.',
-  3: 'Sen kenardan izledin, iş bitti 🍆',
+  3: 'Sen çekirdek çitleyip izledin, iş bitti 🍆',
 };
 
 /**
@@ -107,7 +107,7 @@ const WATCHER_SUB: Record<VulgarityLevel, string> = {
 const LEFT_SUB: Record<VulgarityLevel, string> = {
   1: 'Bu çelınctan ayrılmıştın, sonuç aşağıda.',
   2: 'Sen ayrılmıştın zaten, sonuç bu.',
-  3: 'Sen kaçmıştın, iş bitti 🍆',
+  3: 'Sen kaçmıştın 🐔 Merak edip gelmişsin, sonuç bu.',
 };
 
 const NO_REWARD: Record<VulgarityLevel, string> = {
@@ -135,7 +135,7 @@ const NO_PENALTY: Record<VulgarityLevel, string> = {
 const SHAME_WAITING_SUB: Record<VulgarityLevel, string> = {
   1: 'Kazanan bir not bırakırsa aşağıda görürsün.',
   2: 'Laf gelirse aşağıda görürsün, şimdilik ses yok.',
-  3: 'Koyarsa aşağıda görürsün. Şimdilik ses yok 🍆',
+  3: 'Laf gelirse aşağıda görürsün. Ses yok, bi şey hazırlıyo 🍆',
 };
 
 /**
@@ -233,17 +233,17 @@ const WAIT_GIVES_UP_MS = 24 * 60 * 60_000;
 const WAIT_SUB = (level: VulgarityLevel, winner: string, gaveUp: boolean, rematchOpen: boolean): string => {
   if (gaveUp && rematchOpen) {
     if (level === 1) return `${winner} bir şey yazmadı, unuttu galiba. Rövanşı aşağıda.`;
-    if (level === 3) return `${winner} unuttu galiba, koyamadı bile 🍆 Rövanşı aşağıda, oraya bak.`;
+    if (level === 3) return `${winner} unuttu galiba, lafını bile atamadı 🍆 Rövanşı aşağıda, oraya bak.`;
     return `${winner} unuttu galiba. Rövanşı aşağıda, oraya bak.`;
   }
   if (gaveUp) {
     if (level === 1) return `${winner} bir şey yazmadı, unuttu galiba. İstersen rövanş aç, bu sefer sen kazan.`;
-    if (level === 3) return `${winner} unuttu galiba, koyamadı bile 🍆 Rövanş aç, bu sefer sen sapla.`;
-    return `${winner} unuttu galiba. Rövanş aç, bu sefer sen koy.`;
+    if (level === 3) return `${winner} unuttu galiba, lafını bile atamadı 🍆 Rövanş aç, bu sefer sen konuş.`;
+    return `${winner} unuttu galiba. Rövanş aç, bu sefer sen konuş.`;
   }
   if (level === 1) return `${winner} henüz bir şey yazmadı. Belki nazik davranıyor.`;
-  if (level === 3) return `${winner} daha saplamadı. Telefonunu yakınında tut 🍆`;
-  return `${winner} daha ağzını açmadı. Beklemede kal.`;
+  if (level === 3) return `${winner} daha yazmadı. Ya unuttu ya süslüyo 🍆`;
+  return `${winner} daha ağzını açmadı. Hayra yorma.`;
 };
 
 /* ------------------------------------------------------------------ utils */

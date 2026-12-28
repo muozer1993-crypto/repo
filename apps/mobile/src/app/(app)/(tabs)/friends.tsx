@@ -179,7 +179,7 @@ export default function FriendsScreen() {
       await Clipboard.setStringAsync(link ?? me.inviteCode);
       toast({
         title: 'Kopyalandı',
-        body: link ? 'Bağlantıyı kankana gönder.' : 'Kodu kankana gönder.',
+        body: link ? 'Şimdi kankana at.' : 'Şimdi kankana at.',
         kind: 'success',
       });
     } catch {
@@ -229,9 +229,9 @@ export default function FriendsScreen() {
         <Text variant="tiny" faint>
           {byLevel(
             level,
-            'Kanka listen. Yarışacak birini buradan ekleyebilirsin.',
-            'Kurban listen. Boşsa aşağıdan birini ekle.',
-            'Kurban listen 🍆 Boşsa önce birini bul.'
+            'Kanka listen. Yarışacak birini buradan eklersin.',
+            'Kankaların burada. Boşsa birini ekle, aynayla yarışılmıyo.',
+            'Kurban listen 🍆 Boşsa git birini bul.'
           )}
         </Text>
       </View>
@@ -420,7 +420,7 @@ export default function FriendsScreen() {
         <EmptyState
           emoji="🫂"
           title={t('add_friend_empty', level)}
-          subtitle="Yukarıdan kullanıcı adını ara ya da davet kodunu paylaş."
+          subtitle="Yukarıdan adını yaz bul ya da davet linkini at, kendi gelsin."
           actionLabel={t('invite_friends_cta', level)}
           onAction={() => void shareCode()}
         />
@@ -432,15 +432,20 @@ export default function FriendsScreen() {
           {me?.inviteCode ?? '········'}
         </Text>
         <Text variant="tiny" muted style={styles.codeHint}>
-          Paylaş’a bas, giden bağlantıya dokunan kankan uygulamayı açar ya da indirir, kayıt olunca kanka olursunuz. Kodu elle yazmak da olur.
+          {byLevel(
+            level,
+            'Paylaş’a bas, linki arkadaşına gönder. Dokunsun, uygulamayı kursun, kayıt olsun. Listene kendisi düşer. Link açılmazsa bu kodu yazsın.',
+            'Paylaş’a bas, linki at. Dokunsun, uygulamayı kursun, kayıt olsun. Listene kendi düşer. Link açılmazsa bu kodu yazsın. Hiç gelmiyosa korkmuştur.',
+            'Paylaş’a bas, linki at. Dokunsun, uygulamayı kursun, kayıt olsun. Listene kendi düşer. Link açılmazsa bu kodu yazsın. Hiç gelmiyosa tırsmıştır 🐔'
+          )}
         </Text>
         {linkIsLoopback ? (
           <Text variant="tiny" faint style={styles.codeHint}>
-            Uygulama sunucuya “localhost” üzerinden bağlı, bu bağlantı başka hiçbir telefonda açılmaz. Kankana kodu gönder ya da sunucu adresini bilgisayarının IP’siyle değiştir.
+            Bu link kimsede açılmaz, uygulama şu an “localhost”a bağlı. Kankana kodu at ya da sunucu adresine bilgisayarının IP’sini yaz.
           </Text>
         ) : linkIsLocal ? (
           <Text variant="tiny" faint style={styles.codeHint}>
-            Sunucu şu an evdeki bilgisayarında, bu bağlantı sadece aynı Wi-Fi’dakilerde açılır. Başka yerdeki kankalar için sunucuyu internete açmak gerekiyor.
+            Bu link sadece evin Wi-Fi’ında çalışır, sunucu evdeki bilgisayarda. Dışarıdaki kankaya boşuna atma, önce sunucuyu internete açmak lazım.
           </Text>
         ) : null}
         <View style={styles.codeActions}>

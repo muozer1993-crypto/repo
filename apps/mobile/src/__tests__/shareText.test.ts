@@ -116,7 +116,7 @@ describe('inviteShareText', () => {
 
   it('keeps the current message at level 2, the default', () => {
     expect(inviteShareText(2, LINK, 'ABC234', 'mustafa')).toBe(
-      `KOYDUM'da kanka olalım 🍆 Bağlantıya dokun, uygulama açılsın: ${LINK}\nAçılmazsa davet kodum: ABC234 (@mustafa)`
+      `KOYDUM'a gel. Çok konuşuyodun, görelim 🍆 Linke dokun, gerisini uygulama anlatır: ${LINK}\nAçılmazsa davet kodum: ABC234 (@mustafa)`
     );
   });
 
@@ -127,8 +127,8 @@ describe('inviteShareText', () => {
       expect(nazik).toContain('yarışalım mı?');
       expect(nazik).not.toMatch(/koy|sapl|🍆/i);
     }
-    expect(inviteShareText(3, LINK, 'ABC234', 'mustafa')).toContain('bakalım kim kime saplıyor 🍆');
-    expect(inviteShareText(3, null, 'ABC234', 'mustafa')).toContain('bakalım kim kime saplıyor 🍆');
+    expect(inviteShareText(3, LINK, 'ABC234', 'mustafa')).toContain('Çok konuşuyodun, ');
+    expect(inviteShareText(3, null, 'ABC234', 'mustafa')).toContain('Çok konuşuyodun, ');
   });
 
   it('carries the code and the username at every level, for when the link does not open', () => {

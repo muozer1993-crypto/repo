@@ -692,7 +692,7 @@ describe('the "laf sok" note in a group çelınc', () => {
 
     mockLevel.value = 3;
     text = await noteFor(four);
-    expect(text).toContain('Bunlara koyuyorsun. Laf sokma hakkı senin 🍆');
+    expect(text).toContain('Bunların önündesin. Ne desen haklısın 🍆');
   });
 
   it('says it at every level', async () => {
@@ -704,7 +704,7 @@ describe('the "laf sok" note in a group çelınc', () => {
 
     mockLevel.value = 3;
     text = await noteFor(middle);
-    expect(text).toContain('Buna koyuyorsun. Laf sokma hakkı senin 🍆');
+    expect(text).toContain('Bunun önündesin. Ne desen haklısın 🍆');
     expect(text).not.toContain('Öndesin');
   });
 
@@ -774,7 +774,7 @@ describe('the "laf sok" note in a group çelınc', () => {
     const tree = renderScreen(<ChallengeScreen />);
     await settle();
 
-    press(tree, 'Dürt Bakalım');
+    press(tree, 'Dürt Şunu');
     const text = rendered(tree);
     expect(text).toContain('Ahmet Y için ne diyelim?');
     expect(text).not.toContain("Ahmet Y'e");
@@ -3771,7 +3771,7 @@ describe('a yes/no day', () => {
     await settle();
 
     expect(api.addEntry).toHaveBeenCalledWith('c-1', expect.objectContaining({ dayKey: today(), value: 1, source: 'manual' }));
-    expect(rendered(tree)).toContain('Gün senin lehine yazıldı.');
+    expect(rendered(tree)).toContain('Gün yazıldı. Yarın yine bekleriz.');
   });
 
   it('keeps yesterday on screen once answered, with its answer, so a wrong tap can be put right', async () => {
@@ -4780,11 +4780,11 @@ describe('a loser still waiting for the winner to talk', () => {
     await settle();
 
     const text = rendered(tree);
-    expect(text).toContain('Ali daha ağzını açmadı. Beklemede kal.');
+    expect(text).toContain('Ali daha ağzını açmadı. Hayra yorma.');
     expect(text).not.toContain('unuttu galiba');
     // the header does not point at a laf that is not there
     expect(text).toContain('Laf gelirse aşağıda görürsün, şimdilik ses yok.');
-    expect(text).not.toContain('Kazanan sana laf soktu, aşağıda.');
+    expect(text).not.toContain('Kazanan iki çift laf etmiş, aşağıda.');
     // nothing to answer yet
     expect(() => findWith(tree, 'title', 'Cevap ver', 'onPress')).toThrow();
   });
@@ -4812,7 +4812,7 @@ describe('a loser still waiting for the winner to talk', () => {
     await settle();
 
     const text = rendered(tree);
-    expect(text).toContain('Kazanan sana laf soktu, aşağıda.');
+    expect(text).toContain('Kazanan iki çift laf etmiş, aşağıda.');
     expect(text).toContain('Ali koydu, Mustafa yedi.');
     expect(text).not.toContain('Laf gelirse aşağıda');
   });
@@ -4840,8 +4840,8 @@ describe('a loser still waiting for the winner to talk', () => {
     await settle();
 
     const text = rendered(tree);
-    expect(text).toContain('Ali unuttu galiba. Rövanş aç, bu sefer sen koy.');
-    expect(text).not.toContain('Beklemede kal');
+    expect(text).toContain('Ali unuttu galiba. Rövanş aç, bu sefer sen konuş.');
+    expect(text).not.toContain('Hayra yorma');
   });
 
   /** The same loss with these stakes written. */
@@ -4851,9 +4851,9 @@ describe('a loser still waiting for the winner to talk', () => {
   }
 
   const LOST_LINE = {
-    1: 'Bu sefer olmadı. Rövanş isteyebilirsin.',
-    2: 'Yedin. Kazanan ağzını açarsa telefonun öter.',
-    3: 'Yedin işte. Laf gelirse aç da oku.',
+    1: 'Bu sefer olmadı. Rövanş hakkın duruyor.',
+    2: 'Kaybettin kanka. Telefon öterse bil ki o.',
+    3: 'Kaybettin lan. Telefon öterse açma. Açacan, biliyoz.',
   } as const;
 
   it.each([1, 2, 3] as const)(
@@ -4932,7 +4932,7 @@ describe('answering back, and a tie', () => {
   };
   const meToAli = {
     id: 't-2', challengeId: 'c-1', fromUserId: 'me-1', toUserId: ALI.id, level: 2 as const,
-    title: 'Mustafa boş durmadı', body: 'Tamam Ali, 4.430 adım için bu kadar konuşma. Rövanş geliyor.', createdAt: at,
+    title: 'Mustafa boş durmadı', body: 'Tamam Ali, heykelini dikelim. Rövanşta yıkarız.', createdAt: at,
   };
 
   /** Ali beat the reader an hour ago; `taunts` is what went back and forth. */
@@ -4993,7 +4993,7 @@ describe('answering back, and a tie', () => {
 
     const text = rendered(tree);
     expect(text).toContain('Afiyet olsun Mustafa.');
-    expect(text).toContain('Rövanş geliyor.');
+    expect(text).toContain('Rövanşta yıkarız.');
     expect(() => findWith(tree, 'title', 'Cevap ver', 'onPress')).toThrow();
   });
 
@@ -5057,7 +5057,7 @@ describe('answering back, and a tie', () => {
     expect(text).toMatch(/Öndekilerle\s+aranda\s+6\.000 adım\s+fark var\./);
     // no co-leader may send him a laf, so nothing waits for one
     expect(text).not.toContain('Daha sesi çıkmadı');
-    expect(text).not.toContain('Kazanan ağzını açarsa');
+    expect(text).not.toContain('Telefon öterse');
     expect(() => findWith(behind, 'title', 'Rövanş İstiyorum', 'onPress')).not.toThrow();
 
     api.results = jest.fn(async () => tied());
@@ -5120,8 +5120,8 @@ describe('answering back, and a tie', () => {
     expect(text).toContain('CEVAP');
     // {winner} is Ali, {loser} is me: "Mustafa boş durmadı"
     expect(text).toContain('Mustafa boş durmadı');
-    expect(text).toContain('Tamam Ali, 4.430 adım için bu kadar konuşma. Rövanş geliyor.');
-    expect(text).not.toContain('Afiyet olsun Ali');
+    expect(text).toContain('Tamam Ali, heykelini dikelim. Rövanşta yıkarız.');
+    expect(text).not.toContain('Kötü haber bu');
   });
 
   it('the picker offers the tie lines to a co-leader', async () => {
@@ -5135,7 +5135,7 @@ describe('answering back, and a tie', () => {
     expect(text).toContain('BERABERE');
     // a line from me to him, signed by me
     expect(text).toContain('Mustafa laf attı');
-    expect(text).toContain('9.000 - 9.000, berabere Ali.');
+    expect(text).toContain('Berabere kaldık Ali.');
     expect(text).not.toContain('Kazanan olmadığı için');
   });
 
@@ -5210,7 +5210,7 @@ describe('the winner\'s taunt picker', () => {
 
     const text = rendered(tree);
     expect(text).toContain('SERİ');
-    expect(text).toContain('Yine koydu');
+    expect(text).toContain('Yine mi Ali?');
   });
 
   it('falls back to the margin when an older server sends no contexts', async () => {
@@ -5313,7 +5313,7 @@ describe('a loser the winner has a block with', () => {
     expect(text).not.toContain('HEPSİ (');
   });
 
-  // "Kaybedene bir laf gönder." and "Kime koyacağını seç" over a row with nothing to press
+  // "Lafını seç" and "Kimden başlayalım?" over a row with nothing to press
   it('tells a 1v1 winner the laf cannot go, instead of asking whom to send it to', async () => {
     searchParams.id = 'c-1';
     const detail = challengeDetail();
@@ -5331,9 +5331,9 @@ describe('a loser the winner has a block with', () => {
 
     const text = rendered(tree);
     expect(text).toContain('Aranızda engel var, laf gitmez.');
-    expect(text).toContain('Bu çelınc senin, keyfini çıkar.');
-    expect(text).not.toContain('Kime koyacağını seç');
-    expect(text).not.toContain('Kaybedene bir laf gönder.');
+    expect(text).toContain('Bu çelınc senin. Bi hafta anlatma hakkın var.');
+    expect(text).not.toContain('Kimden başlayalım?');
+    expect(text).not.toContain('lafını seç');
     expect(tree.root.findAll((node) => node.props.title === 'KOYDUM MU?' && typeof node.props.onPress === 'function')).toHaveLength(0);
   });
 
@@ -5345,8 +5345,8 @@ describe('a loser the winner has a block with', () => {
     await settle();
 
     const text = rendered(tree);
-    expect(text).toContain('Kime koyacağını seç');
-    expect(text).toContain('Kaybedene bir laf gönder.');
+    expect(text).toContain('Kimden başlayalım?');
+    expect(text).toContain('lafını seç');
     expect(text).not.toContain('Aranızda engel var');
   });
 });
@@ -5850,12 +5850,12 @@ describe('the results of a çelınc the reader walked out of', () => {
   const LEFT = {
     1: 'Bu çelınctan ayrılmıştın, sonuç aşağıda.',
     2: 'Sen ayrılmıştın zaten, sonuç bu.',
-    3: 'Sen kaçmıştın, iş bitti 🍆',
+    3: 'Sen kaçmıştın 🐔 Merak edip gelmişsin, sonuç bu.',
   } as const;
   const WATCHED = {
     1: 'Bu çelıncta yarışmadın, sonuç aşağıda.',
     2: 'Sen bu çelınca girmedin, sadece izledin.',
-    3: 'Sen kenardan izledin, iş bitti 🍆',
+    3: 'Sen çekirdek çitleyip izledin, iş bitti 🍆',
   } as const;
 
   /**
@@ -5890,7 +5890,7 @@ describe('the results of a çelınc the reader walked out of', () => {
     expect(text).toContain(LEFT[level]);
     expect(text).not.toContain('yarışmadın');
     expect(text).not.toContain('sadece izledin');
-    expect(text).not.toContain('kenardan izledin');
+    expect(text).not.toContain('çekirdek çitleyip');
   });
 
   it('says the same to an invitee whose "Ayrıl" left nothing played', async () => {
@@ -6103,7 +6103,7 @@ describe('invite link on the friends tab', () => {
     const FriendsScreen = require('@/app/(app)/(tabs)/friends').default;
     const tree = renderScreen(<FriendsScreen />);
     await settle();
-    expect(rendered(tree)).toContain('başka hiçbir telefonda açılmaz');
+    expect(rendered(tree)).toContain('Bu link kimsede açılmaz');
   });
 
   it('uses the public address the server reports, and drops the warning', async () => {
@@ -6118,7 +6118,7 @@ describe('invite link on the friends tab', () => {
     const tree = renderScreen(<FriendsScreen />);
     await settle();
     const text = rendered(tree);
-    expect(text).not.toContain('başka hiçbir telefonda açılmaz');
+    expect(text).not.toContain('Bu link kimsede açılmaz');
     expect(text).not.toContain('aynı Wi-Fi');
     // half the card holds no "Bağlantıyı kopyala"; a screen reader still hears what it copies
     expect(findWith(tree, 'title', 'Kopyala', 'onPress').props.accessibilityLabel).toBe('Davet bağlantısını kopyala');
@@ -6146,7 +6146,7 @@ describe('invite link on the friends tab', () => {
       const FriendsScreen = require('@/app/(app)/(tabs)/friends').default;
       const tree = renderScreen(<FriendsScreen />);
       await settle();
-      expect(rendered(tree)).toContain('sadece aynı Wi-Fi');
+      expect(rendered(tree)).toContain('sadece evin Wi-Fi');
 
       tunnelOpened();
       await act(async () => {
@@ -6158,7 +6158,7 @@ describe('invite link on the friends tab', () => {
       const { message } = share.mock.calls[0][0] as { message: string };
       expect(message).toContain(`${TUNNEL}/davet/KOY123`);
       expect(message).not.toContain('192.168.1.20');
-      expect(rendered(tree)).not.toContain('sadece aynı Wi-Fi');
+      expect(rendered(tree)).not.toContain('sadece evin Wi-Fi');
     });
 
     it('copies the tunnel address too', async () => {
@@ -6167,7 +6167,7 @@ describe('invite link on the friends tab', () => {
         const FriendsScreen = require('@/app/(app)/(tabs)/friends').default;
         const tree = renderScreen(<FriendsScreen />);
         await settle();
-        expect(rendered(tree)).toContain('sadece aynı Wi-Fi');
+        expect(rendered(tree)).toContain('sadece evin Wi-Fi');
 
         tunnelOpened();
         await act(async () => {
@@ -6212,7 +6212,7 @@ describe('invite link on the friends tab', () => {
       });
       await settle();
       expect(api.health).toHaveBeenCalledTimes(1);
-      expect(rendered(tree)).not.toContain('sadece aynı Wi-Fi');
+      expect(rendered(tree)).not.toContain('sadece evin Wi-Fi');
 
       // the tunnel dropped and came back under a new name while I was on another tab
       const moved = 'https://baska-tunel.trycloudflare.com';
@@ -7067,7 +7067,7 @@ describe('settings server sheet', () => {
   const { Alert } = require('react-native') as typeof import('react-native');
   /** what Kankalar → Paylaş sends, from a friend on another server */
   const SHARED =
-    "KOYDUM'da kanka olalım 🍆 Bağlantıya dokun, uygulama açılsın: https://abc.trycloudflare.com/davet/K7M2QX\nAçılmazsa davet kodum: K7M2QX (@ali)";
+    "KOYDUM'a gel. Çok konuşuyodun, görelim 🍆 Linke dokun, gerisini uygulama anlatır: https://abc.trycloudflare.com/davet/K7M2QX\nAçılmazsa davet kodum: K7M2QX (@ali)";
   /** the Sunucu row's line under the address */
   const ROW_HINT = 'Adres değiştiyse dokun, yenisini yaz. Aynı sunucuysa çıkış yok.';
   let alert: jest.SpyInstance | null = null;
@@ -8275,12 +8275,12 @@ describe('the Android back button', () => {
     chooseType(tree, 'adim_yarisi');
     press(tree, 'İleri');
     press(tree, 'İleri');
-    expect(rendered(tree)).toContain('Kime koyacaksın?');
+    expect(rendered(tree)).toContain('Kim geliyo?');
 
     expect(pressBack()).toBe(true);
     expect(rendered(tree)).toContain('Kuralları koy');
     expect(pressBack()).toBe(true);
-    expect(rendered(tree)).toContain('Ne üzerine koyuyoruz?');
+    expect(rendered(tree)).toContain('Neyine güveniyosun?');
 
     const { router } = require('expo-router') as { router: Record<string, jest.Mock> };
     expect(router.back).not.toHaveBeenCalled();
