@@ -209,6 +209,12 @@ describe('taunts', () => {
     }
   });
 
+  it('names the winner somewhere: the title or the body has to say who is talking', () => {
+    for (const taunt of TAUNTS) {
+      expect(`${taunt.title} ${taunt.body}`, taunt.id).toContain('{winner}');
+    }
+  });
+
   it('only uses known placeholders', () => {
     const allowed = new Set([
       'winner', 'loser', 'metric', 'winnerScore', 'loserScore', 'diff', 'unit', 'challenge',
@@ -292,7 +298,7 @@ describe('taunts', () => {
 });
 
 describe('taunts fit the çelınc they land on', () => {
-  const WALKING = /yürü|koştur|dolaş|telefonu (evde|buzdolabına)|geziyor|koltuğa|kanepe/i;
+  const WALKING = /yürü|koştur|dolaş|dolan|telefonu evde|gez(iyo|meye)|koltu[kğ]|kanepe|terlik|ayakkabı|buzdolab|tuvalet|bakkal|ekme[kğ]|adım at/i;
   const CONTEXTS: TauntContext[] = ['win', 'win_big', 'win_close', 'tie', 'poke', 'streak', 'revenge', 'reply'];
   const OTHER_METRICS = ['focus_minutes', 'checkin_deadline', 'daily_boolean', 'manual_count', 'manual_lower_is_better'] as const;
 
