@@ -1,6 +1,7 @@
-import * as Device from 'expo-device';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 import { Linking, Platform } from 'react-native';
+
+import { isXiaomi } from '@/services/deviceBrand';
 
 /**
  * What Android does to KOYDUM behind its back, and the two system switches
@@ -112,11 +113,6 @@ export async function openAppSettings(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-function isXiaomi(): boolean {
-  // Redmi and POCO phones usually report Xiaomi as the manufacturer; the brand covers the rest
-  return /xiaomi|redmi|poco/i.test(`${Device.manufacturer ?? ''} ${Device.brand ?? ''}`);
 }
 
 /** Test seam: forget the lookup so the next call decides again. */

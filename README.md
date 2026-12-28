@@ -276,7 +276,8 @@ sayfasındaki **Kurulmuyor mu?**'ya dokununca arkadaşın da şunları okur:
   durur, kullanıcı adı ve şifresiyle girer.
 * Kurduktan sonra Android 15 ve sonrası ekran süresi için gereken **Kullanım erişimi** anahtarını
   gri bırakıp "Kısıtlanmış ayar" diyebilir: anahtara bir kere dokunur, sonra Ayarlar → Uygulamalar
-  → KOYDUM → sağ üstteki ⋮ → **Kısıtlanmış ayarlara izin ver**, ardından anahtarı yeniden açar
+  → KOYDUM → sağ üstteki ⋮ → **Kısıtlanmış ayarlara izin ver**, ardından anahtarı yeniden açar.
+  Xiaomi, Redmi ve POCO'da seçenek ⋮ menüsünde değil, aynı sayfanın en altında olabilir
   (ayrıntısı [Ekran süresi nereden geliyor?](#ekran-süresi-nereden-geliyor) bölümünde).
 
 `preview` profili bilerek **uygulama içi sunucu adresi ekranını açık bırakır** — arkadaşın
@@ -1162,7 +1163,8 @@ uygulama bir sonraki açılışta sorar. Reddederse ayarlar ekranı "izin verilm
 uyarıya dokununca da telefonun ayarları açılır. Telefonda Health Connect varsa **İzin ver**
 önce Health Connect'in izin ekranını (içinde adım varsa bir de arka planda okuma iznini), hemen
 ardından Fiziksel Aktivite iznini açar: Health Connect boş çıkabilir, telefonun kendi sayımı bu
-son izinle başlar.
+son izinle başlar. İzin verilince düğme gider; telefonda bağlanmamış bir Health Connect kaldıysa
+yerine **Health Connect'i bağla** gelir, saat ya da bilekliğin adımları için.
 İzni sormadan saymaya kalkan bir uygulama sıfır sayar ve bozuk görünür.
 
 Adımlar sunucuya günlük özet olarak gider (`POST /me/steps`), ham konum veya sensör verisi
@@ -1236,11 +1238,12 @@ eski, biraz şişkin değerinde kalır: sunucu bir günün dakikasını hiç dü
 * **Android 15 ve sonrasında anahtar gri kalabilir.** APK'yı Play Store dışından (`/indir`'den,
   WhatsApp'tan) kuran telefonda Android bu izni "kısıtlanmış ayar" sayar: KOYDUM'un yanındaki
   anahtar gri durur, dokununca **Kısıtlanmış ayar** der. Çıkış yolu şu: anahtara bir kere dokun
-  (⋮ menüsündeki seçenek ancak ondan sonra çıkar), sonra Ayarlar → Uygulamalar → KOYDUM → sağ üstteki
-  **⋮** → **Kısıtlanmış ayarlara izin ver**, ardından kullanım erişimini yeniden aç. Bazı
-  telefonlarda menünün yeri ya da adı biraz farklıdır. Uygulama bunu Android 15 ve sonrasında, izin
-  yokken Ayarlar'daki ekran süresi kartında ve Ekran Süresi çelıncının "Kullanım erişimi ver"
-  düğmesinin altında anlatır; **Uygulama bilgilerini aç** düğmesi KOYDUM'un o sayfasını açar. Davet
+  (seçenek ancak ondan sonra çıkar), sonra Ayarlar → Uygulamalar → KOYDUM → sağ üstteki
+  **⋮** → **Kısıtlanmış ayarlara izin ver**, ardından kullanım erişimini yeniden aç. Xiaomi, Redmi
+  ve POCO'da seçenek ⋮ menüsünde değil, KOYDUM'un bilgi sayfasının en altında olabilir. Uygulama bunu
+  Android 15 ve sonrasında, izin yokken Ayarlar'daki ekran süresi kartında ve Ekran Süresi çelıncının
+  "Kullanım erişimi ver" düğmesinin altında **Nasıl açılır?** ile üç adımda anlatır; her adımın
+  düğmesi ilgili sayfayı açar. Davet
   sayfasındaki **Kurulmuyor mu?** da aynısını söyler.
 * **Google Play'e yüklerken** bu izin için Console'da bir açıklama formu çıkar (kullanım erişimi
   "hassas izin" sayılır). "Ekran süresi yarışması için kullanıcının kendi ekran süresini okur"

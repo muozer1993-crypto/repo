@@ -146,7 +146,7 @@ const INSTALL_HELP = `<details class="help">
           <li>Play Protect taramak isterse tarat, bir dakika sürer. "Engellendi" ya da "tanımıyor" derse <b>Ayrıntılar</b>'ı aç, <b>Yine de yükle</b>'ye bas.</li>
           <li>Telefon Xiaomi, Redmi ya da POCO'ysa kendi güvenlik taramasını yapar: bitmesini bekle, uyarı çıkarsa yine de kurmayı seç.</li>
           <li>"Uygulama yüklenmedi" derse çoğu zaman telefonda başka yerden kurulmuş eski bir KOYDUM vardır: onu kaldırıp tekrar kur. Hesabın sunucuda durur, kullanıcı adın ve şifrenle girersin.</li>
-          <li>Kurduktan sonra ekran süresi için <b>Kullanım erişimi</b> anahtarı gri kalıp "Kısıtlanmış ayar" derse (Android 15 ve sonrası, Play Store dışından kurulan uygulamada böyle yapar): anahtara bir kere dokun, sonra Ayarlar → Uygulamalar → KOYDUM → sağ üstteki ⋮ → <b>Kısıtlanmış ayarlara izin ver</b>, ardından anahtarı yeniden aç. Bazı telefonlarda menünün adı biraz farklıdır.</li>
+          <li>Kurduktan sonra ekran süresi için <b>Kullanım erişimi</b> anahtarı gri kalıp "Kısıtlanmış ayar" derse (Android 15 ve sonrası, Play Store dışından kurulan uygulamada böyle yapar): anahtara bir kere dokun, sonra Ayarlar → Uygulamalar → KOYDUM → sağ üstteki ⋮ → <b>Kısıtlanmış ayarlara izin ver</b>, ardından anahtarı yeniden aç. Xiaomi, Redmi ve POCO'da bu seçenek ⋮ menüsünde değil, aynı sayfanın en altında olabilir.</li>
         </ul>
       </details>`;
 

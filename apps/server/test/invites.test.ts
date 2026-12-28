@@ -178,6 +178,8 @@ describe('GET /davet/:code', () => {
     // and past the usage access Android 15 greys out for an app from a link
     expect(page.body).toContain('"Kısıtlanmış ayar"');
     expect(page.body).toContain('KOYDUM → sağ üstteki ⋮ → <b>Kısıtlanmış ayarlara izin ver</b>');
+    // seen on a POCO
+    expect(page.body).toContain('aynı sayfanın en altında olabilir');
 
     // a <details> needs no code: the policy is the one it was, the copy script's hash alone
     const scripts = [...page.body.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);

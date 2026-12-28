@@ -43,6 +43,7 @@ import { Sheet } from '@/components/Sheet';
 import { Standings } from '@/components/Standings';
 import { Text } from '@/components/Text';
 import { useToast } from '@/components/Toast';
+import { UsageAccessHelp } from '@/components/UsageAccessHelp';
 import {
   feedRows,
   useAddEntry,
@@ -70,7 +71,6 @@ import { pendingForChallenge } from '@/services/offlineQueue';
 import { recordingSince } from '@/services/recordingSteps';
 import { skipTodayCheckinReminder } from '@/services/reminders';
 import {
-  USAGE_ACCESS_RESTRICTED_HINT,
   getScreenTimeAvailability,
   getTodayScreenMinutes,
   requestScreenTimePermission,
@@ -1831,7 +1831,7 @@ function LowerAction({ id, detail, type, level, today, dayKeys, tz }: ActionProp
     if (!(await openAppSettings())) {
       toast({
         title: 'Ayarlar açılamadı',
-        body: 'Ayarlar → Uygulamalar → KOYDUM yolundan gir, sağ üstteki ⋮ menüsüne bak.',
+        body: 'Ayarlar → Uygulamalar → KOYDUM yolundan kendin gir.',
         kind: 'danger',
       });
     }
@@ -1894,17 +1894,7 @@ function LowerAction({ id, detail, type, level, today, dayKeys, tz }: ActionProp
           {/* shown to everyone without access on that Android, not only after a
               return: whoever already went round in circles needs it most */}
           {usageAccessMayBeRestricted() ? (
-            <>
-              <Text variant="tiny" faint>
-                {USAGE_ACCESS_RESTRICTED_HINT}
-              </Text>
-              <Button
-                title="Uygulama bilgilerini aç"
-                variant="secondary"
-                size="sm"
-                onPress={() => void openRestrictedSettings()}
-              />
-            </>
+            <UsageAccessHelp onOpenAccess={() => void askPermission()} onOpenInfo={() => void openRestrictedSettings()} />
           ) : null}
           {thrownOut ? (
             <Text variant="tiny" faint>

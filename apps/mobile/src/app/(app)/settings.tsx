@@ -37,6 +37,7 @@ import { TauntBubble } from '@/components/TauntBubble';
 import { Text } from '@/components/Text';
 import { useToast } from '@/components/Toast';
 import { UPDATE_HOW, useAppUpdate } from '@/components/UpdateBanner';
+import { UsageAccessHelp } from '@/components/UsageAccessHelp';
 import { useBlocked, useUnblock, useUpdateMe } from '@/hooks/queries';
 import { useApi } from '@/hooks/useApi';
 import { useTimezone } from '@/hooks/useTimezone';
@@ -54,7 +55,6 @@ import { parsePastedInvite, savePendingInvite } from '@/services/invite';
 import { pushTokenNeedsSending, registerForPush, type PushRegistration } from '@/services/notifications';
 import { deviceRemindersEnabled, refreshReminders, setDeviceRemindersEnabled } from '@/services/reminders';
 import {
-  USAGE_ACCESS_RESTRICTED_HINT,
   getScreenTimeAvailability,
   requestScreenTimePermission,
   usageAccessMayBeRestricted,
@@ -962,7 +962,7 @@ export default function SettingsScreen() {
     if (!(await openAppSettings())) {
       toast({
         title: 'Ayarlar açılamadı',
-        body: 'Ayarlar → Uygulamalar → KOYDUM yolundan gir, sağ üstteki ⋮ menüsüne bak.',
+        body: 'Ayarlar → Uygulamalar → KOYDUM yolundan kendin gir.',
         kind: 'danger',
       });
       return;
@@ -1463,18 +1463,10 @@ export default function SettingsScreen() {
               onPress={() => void askScreenTimePermission()}
             />
             {usageAccessMayBeRestricted() ? (
-              <>
-                <Text variant="tiny" muted style={styles.blockTop}>
-                  {USAGE_ACCESS_RESTRICTED_HINT}
-                </Text>
-                <Button
-                  title="Uygulama bilgilerini aç"
-                  variant="ghost"
-                  size="sm"
-                  style={styles.selfStart}
-                  onPress={() => void openRestrictedSettings()}
-                />
-              </>
+              <UsageAccessHelp
+                onOpenAccess={() => void askScreenTimePermission()}
+                onOpenInfo={() => void openRestrictedSettings()}
+              />
             ) : null}
           </>
         ) : null}

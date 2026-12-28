@@ -8113,30 +8113,60 @@ describe('usage access Android greys out as "Kısıtlanmış ayar"', () => {
     return tree;
   }
 
-  it('Ayarlar says where the unlock is on Android 15 and opens KOYDUM’s App info page', async () => {
+  it('Ayarlar walks Android 15 through the unlock, each step opening its own page', async () => {
     android(35);
-    const tree = await renderSettings();
+    const access = jest.spyOn(require('@/services/screenTime'), 'requestScreenTimePermission').mockResolvedValue(true);
+    try {
+      const tree = await renderSettings();
+      expect(rendered(tree)).toContain('“Kısıtlanmış ayar”');
+      expect(rendered(tree)).not.toContain('“Kısıtlanmış ayarlara izin ver”');
 
-    const text = rendered(tree);
-    expect(text).toContain('Kullanım erişimi ver');
-    expect(text).toContain('“Kısıtlanmış ayar”');
-    expect(text).toContain('KOYDUM → sağ üstteki ⋮ → “Kısıtlanmış ayarlara izin ver”');
-    expect(text).toContain('Bazı telefonlarda');
+      press(tree, 'Nasıl açılır?');
+      await settle();
+      const text = rendered(tree);
+      // the unlock turns up only after the grey switch has been refused once
+      expect(text.indexOf('gri anahtarına bir kere bas')).toBeLessThan(text.indexOf('“Kısıtlanmış ayarlara izin ver”'));
+      expect(text).toContain('sağ üstteki ⋮ menüsüne gir');
 
-    // services/deviceHealth's own test checks this is Linking.openSettings, KOYDUM's App info
-    press(tree, 'Uygulama bilgilerini aç');
-    await settle();
-    expect(mockDeviceHealth.openSettings).toHaveBeenCalledTimes(1);
+      press(tree, 'Anahtara git');
+      await settle();
+      expect(access).toHaveBeenCalledTimes(1);
+      // services/deviceHealth's own test checks this is Linking.openSettings, KOYDUM's App info
+      press(tree, 'Bilgi sayfasına git');
+      await settle();
+      expect(mockDeviceHealth.openSettings).toHaveBeenCalledTimes(1);
+      press(tree, 'Anahtarı aç');
+      await settle();
+      expect(access).toHaveBeenCalledTimes(2);
+    } finally {
+      access.mockRestore();
+    }
+  });
+
+  // seen on a POCO: the unlock is at the bottom of the App info page, not under the ⋮
+  it('sends a Xiaomi, Redmi or POCO to the bottom of the page first', async () => {
+    android(35);
+    const brand = jest.spyOn(require('@/services/deviceBrand'), 'isXiaomi').mockReturnValue(true);
+    try {
+      const tree = await renderSettings();
+      press(tree, 'Nasıl açılır?');
+      await settle();
+      expect(rendered(tree)).toContain('en alta in, “Kısıtlanmış ayarlara izin ver”e bas');
+    } finally {
+      brand.mockRestore();
+    }
   });
 
   it('says where to go by hand when that page will not open', async () => {
     android(35);
     mockDeviceHealth.openSettings.mockResolvedValueOnce(false);
     const tree = await renderSettings();
-    press(tree, 'Uygulama bilgilerini aç');
+    press(tree, 'Nasıl açılır?');
+    await settle();
+    press(tree, 'Bilgi sayfasına git');
     await settle();
     expect(rendered(tree)).toContain('Ayarlar açılamadı');
-    expect(rendered(tree)).toContain('Ayarlar → Uygulamalar → KOYDUM yolundan gir, sağ üstteki ⋮ menüsüne bak.');
+    expect(rendered(tree)).toContain('Ayarlar → Uygulamalar → KOYDUM yolundan kendin gir.');
   });
 
   it('stays out of the way before Android 15, and once access is given', async () => {
@@ -8144,13 +8174,13 @@ describe('usage access Android greys out as "Kısıtlanmış ayar"', () => {
     let tree = await renderSettings();
     expect(rendered(tree)).toContain('Kullanım erişimi ver');
     expect(rendered(tree)).not.toContain('Kısıtlanmış ayar');
-    expect(() => findWith(tree, 'title', 'Uygulama bilgilerini aç', 'onPress')).toThrow();
+    expect(() => findWith(tree, 'title', 'Nasıl açılır?', 'onPress')).toThrow();
 
     version?.mockReturnValue(36);
     mockScreenTime.availability = { available: true, source: 'usage_stats' };
     tree = await renderSettings();
     expect(rendered(tree)).not.toContain('Kısıtlanmış ayar');
-    expect(() => findWith(tree, 'title', 'Uygulama bilgilerini aç', 'onPress')).toThrow();
+    expect(() => findWith(tree, 'title', 'Nasıl açılır?', 'onPress')).toThrow();
   });
 
   it('the screen-time çelınc says it under its own permission button', async () => {
@@ -8173,8 +8203,10 @@ describe('usage access Android greys out as "Kısıtlanmış ayar"', () => {
 
     // the button titles render in capitals here, so they are found by title
     findWith(tree, 'title', 'Kullanım erişimi ver', 'onPress');
+    press(tree, 'Nasıl açılır?');
+    await settle();
     expect(rendered(tree)).toContain('“Kısıtlanmış ayarlara izin ver”');
-    press(tree, 'Uygulama bilgilerini aç');
+    press(tree, 'Bilgi sayfasına git');
     await settle();
     expect(mockDeviceHealth.openSettings).toHaveBeenCalledTimes(1);
     // the typed fallback is still there for whoever gives up on Settings
