@@ -1313,8 +1313,12 @@ kişi yeni bağlantıyı göndersin.
 Telefon ile bilgisayar aynı Wi-Fi'da mı? Bilgisayarın güvenlik duvarı 4000 portunu kapatıyor
 olabilir. Sunucu adresini elle yazıp "Bağlantıyı test et" ile dene.
 
-**Üstte "Adres değişmiş olabilir" yazıyor.**
-Uygulama iki dakikadır sunucuya ulaşamıyor. Çoğu zaman `npm run internet` kapanıp yeniden
+**Üstte "Önce Wi-Fi'ye bak" yazıyor.**
+Sunucunun adresi evdeki ağın adresi (`192.168.x.x`), ona ancak aynı Wi-Fi'dan ulaşılıyor. Telefon
+mobil veriye ya da başka bir Wi-Fi'a geçmiştir; ev ağına bağlanınca kendiliğinden düzelir.
+
+**Üstte "adres değişmiş olabilir" yazıyor.**
+Uygulama iki dakikadır sunucuya ulaşamıyor. Telefonun interneti varsa çoğu zaman `npm run internet` kapanıp yeniden
 açılmıştır ya da internet gidip tünel yeniden kurulmuştur, adres de değişmiştir (pencerede yeni
 adres yazar). Sunucuyu açan kişi yeni bağlantıyı Paylaş'la göndersin; kankan dokunup **Yeni
 adrese geç**'e basar ya da bağlantıyı **Ayarlar → Sunucu**'ya yapıştırır. Çıkış yapmadan devam

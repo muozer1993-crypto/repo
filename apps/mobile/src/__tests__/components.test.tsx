@@ -23,17 +23,18 @@ import { Layout, Spacing } from '@/theme';
 import { useReducedMotion } from '@/utils/animation';
 
 /** What the /health probe says; the real hook would poll the network. */
-const mockConnection = { online: true, checked: true, longOffline: false };
+const mockConnection = { online: true, checked: true, longOffline: false, answered: false };
 
 jest.mock('@/hooks/useConnection', () => ({
   useConnection: () => ({ ...mockConnection, lastOkAt: null, retry: () => {} }),
 }));
 
 /** Who is signed in, as the strip reads it. */
-const mockAuth: { token: string | null } = { token: 'token' };
+const TUNNEL = 'https://abc.trycloudflare.com';
+const mockAuth: { token: string | null; serverUrl: string } = { token: 'token', serverUrl: 'https://abc.trycloudflare.com' };
 
 jest.mock('@/store/auth', () => ({
-  useAuth: (selector: (state: { token: string | null }) => unknown) => selector({ token: mockAuth.token }),
+  useAuth: (selector: (state: typeof mockAuth) => unknown) => selector({ ...mockAuth }),
 }));
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
@@ -890,7 +891,8 @@ describe('the offline strip', () => {
   };
 
   afterEach(() => {
-    Object.assign(mockConnection, { online: true, checked: true, longOffline: false });
+    Object.assign(mockConnection, { online: true, checked: true, longOffline: false, answered: false });
+    mockAuth.serverUrl = TUNNEL;
     mockAuth.token = 'token';
     delete process.env.EXPO_PUBLIC_KOYDUM_API_URL;
   });
@@ -952,7 +954,7 @@ describe('the offline strip', () => {
     mockConnection.online = false;
     const tree = render();
     expect(wordsOf(tree).props.children).toBe(
-      'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →'
+      'Sunucuya bağlanamıyorum, internetin var mı? Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →'
     );
     expect(wordsOf(tree).props.numberOfLines).toBeUndefined();
 
@@ -966,8 +968,42 @@ describe('the offline strip', () => {
         </SafeAreaProvider>
       )
     );
-    expect(wordsOf(tree).props.children).toBe('Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →');
+    expect(wordsOf(tree).props.children).toBe(
+      'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →'
+    );
     expect(wordsOf(tree).props.numberOfLines).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
+  // a phone off the home Wi-Fi was told the address had changed and to ask for
+  // a new link: the address was fine, and there was no new link
+  it('says to look at the Wi-Fi first when the server is a home address', () => {
+    mockAuth.serverUrl = 'http://192.168.1.20:4000';
+    mockConnection.online = false;
+    let tree = render();
+    expect(wordsOf(tree).props.children).toMatch(/^Sunucuya bağlanamıyorum\. Önce Wi-Fi’ye bak/);
+    expect(wordsOf(tree).props.children).not.toContain('dres');
+    act(() => tree.unmount());
+
+    mockConnection.longOffline = true;
+    tree = render();
+    expect(wordsOf(tree).props.children).toMatch(/^Önce Wi-Fi’ye bak.*adres değişmiş olabilir/);
+    act(() => tree.unmount());
+  });
+
+  // the tunnel answered in the server's place: the phone's own connection works
+  it('leaves the phone’s connection out of it when something did answer', () => {
+    mockConnection.online = false;
+    mockConnection.answered = true;
+    let tree = render();
+    expect(wordsOf(tree).props.children).toBe(
+      'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →'
+    );
+    act(() => tree.unmount());
+
+    mockConnection.longOffline = true;
+    tree = render();
+    expect(wordsOf(tree).props.children).toBe('Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →');
     act(() => tree.unmount());
   });
 
@@ -978,7 +1014,9 @@ describe('the offline strip', () => {
     mockConnection.online = false;
     mockConnection.longOffline = true;
     const tree = render();
-    expect(wordsOf(tree).props.children).toBe('Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir.');
+    expect(wordsOf(tree).props.children).toBe(
+      'Sunucuya bağlanamıyorum, internetin var mı? Girdiklerin kaydedildi, bağlanınca gönderilir.'
+    );
     const [strip] = stripOf(tree);
     expect(strip!.props.accessibilityLabel).toBe('Sunucuya ulaşılamıyor, girdiklerin kaydedildi');
     act(() => tree.unmount());

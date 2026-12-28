@@ -8,6 +8,7 @@ import { useConnection } from '@/hooks/useConnection';
 import { serverUrlIsEditable } from '@/lib/config';
 import { useAuth } from '@/store/auth';
 import { Colors, Spacing } from '@/theme';
+import { isLoopbackUrl, needsSameNetwork } from '@/utils/url';
 
 /**
  * A thin strip at the top of the app when the server cannot be reached while
@@ -26,7 +27,8 @@ import { Colors, Spacing } from '@/theme';
  * taken, or each screen would leave that room a second time.
  */
 export function OfflineFrame({ children }: { children: ReactNode }) {
-  const { online, checked, longOffline } = useConnection();
+  const { online, checked, longOffline, answered } = useConnection();
+  const serverUrl = useAuth((state) => state.serverUrl);
   // The probe runs only while signed in (useConnection), so signed out there
   // is nothing to show. (auth) is guarded off once a token exists, so the
   // strip leads to Ayarlar, where the address is changed.
@@ -37,18 +39,13 @@ export function OfflineFrame({ children }: { children: ReactNode }) {
   const moved = signedIn && longOffline && editable;
   // kept while hidden, so the strip coming back has its height from the first frame
   const [stripHeight, setStripHeight] = useState(0);
-  // A build with its address baked in has none to fix: Ayarlar shows no
-  // Sunucu card there, so "Adresi düzelt →" would lead nowhere.
-  const text = moved
-    ? 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →'
-    : editable
-      ? 'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →'
-      : 'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir.';
-  const label = moved
-    ? 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz'
-    : editable
-      ? 'Sunucuya ulaşılamıyor, adresi düzenle'
-      : 'Sunucuya ulaşılamıyor, girdiklerin kaydedildi';
+  const { text, label } = stripWords({
+    home: needsSameNetwork(serverUrl),
+    // a server on this very device (the web build next to it) needs no internet
+    answered: answered || isLoopbackUrl(serverUrl),
+    moved,
+    editable,
+  });
 
   return (
     <>
@@ -77,6 +74,55 @@ export function OfflineFrame({ children }: { children: ReactNode }) {
       </StripHeightContext.Provider>
     </>
   );
+}
+
+/**
+ * What the strip says, the likeliest and cheapest thing to check first. It
+ * used to go straight to "the address may have changed, ask for a new link",
+ * to a friend whose phone had only dropped off the home Wi-Fi: the address was
+ * fine and there was no new link to ask for.
+ *
+ *  - a home address: the Wi-Fi, since nothing outside that network reaches it;
+ *  - a tunnel nobody answered for: the phone's own internet;
+ *  - a tunnel something answered for (`answered`): the phone is online, so the
+ *    server or its address is all that is left.
+ *
+ * A build with its address baked in has none to fix: Ayarlar shows no Sunucu
+ * card there, so an arrow would lead nowhere.
+ */
+function stripWords(at: { home: boolean; answered: boolean; moved: boolean; editable: boolean }): {
+  text: string;
+  label: string;
+} {
+  if (at.home && !at.answered) {
+    return at.moved
+      ? {
+          text: 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →',
+          label: 'Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak, aynı ağdaysan yeni adresi yaz',
+        }
+      : {
+          text: 'Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.',
+          label: 'Sunucuya ulaşılamıyor, önce Wi-Fi’ye bak',
+        };
+  }
+  if (at.moved) {
+    return {
+      text: at.answered
+        ? 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →'
+        : 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →',
+      label: 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz',
+    };
+  }
+  const lead = at.answered ? 'Sunucuya bağlanamıyorum.' : 'Sunucuya bağlanamıyorum, internetin var mı?';
+  return at.editable
+    ? {
+        text: `${lead} Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →`,
+        label: 'Sunucuya ulaşılamıyor, adresi düzenle',
+      }
+    : {
+        text: `${lead} Girdiklerin kaydedildi, bağlanınca gönderilir.`,
+        label: 'Sunucuya ulaşılamıyor, girdiklerin kaydedildi',
+      };
 }
 
 const StripHeightContext = createContext(0);

@@ -41,6 +41,15 @@ export function isLocalNetworkUrl(url: string): boolean {
   );
 }
 
+/**
+ * An address in somebody's home, seen from another device: it opens only on
+ * the server's own network. Not this very device (localhost, the web build next
+ * to its server), where no Wi-Fi is in between.
+ */
+export function needsSameNetwork(url: string): boolean {
+  return isLocalNetworkUrl(url) && !isLoopbackUrl(url);
+}
+
 /** "1.10.0" > "1.9.2"; missing parts count as 0; anything unparsable compares as equal. */
 export function compareVersions(a: string, b: string): number {
   const pa = a.split('.').map((part) => Number.parseInt(part, 10));

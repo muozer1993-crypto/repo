@@ -22,7 +22,7 @@ import type {
 } from '@koydum/shared';
 
 import { stripTrailingSlash } from '@/lib/config';
-import { isLocalNetworkUrl } from '@/utils/url';
+import { needsSameNetwork } from '@/utils/url';
 
 /**
  * A proxy's own "the server behind me is gone": 502/503/504 from any gateway,
@@ -164,14 +164,17 @@ export class ApiClient {
     } catch (error) {
       clearTimeout(timer);
       const aborted = error instanceof Error && error.name === 'AbortError';
-      // "the same network" only helps with a home address; a tunnel is reached
-      // from anywhere, so there the PC or its changed address is the suspect
-      const unreachable = isLocalNetworkUrl(this.baseUrl)
-        ? 'Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?'
+      // A home address opens only on its own network: a phone on mobile data is
+      // the usual reason, and there the request mostly times out rather than
+      // fails, so both say the Wi-Fi first. A tunnel is reached from anywhere,
+      // so there the PC or its changed address is the suspect.
+      const home = needsSameNetwork(this.baseUrl);
+      const unreachable = home
+        ? 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.'
         : 'Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.';
       throw new ApiError(
         aborted ? 'timeout' : 'network',
-        aborted ? 'Sunucu cevap vermedi. Bağlantını kontrol et.' : unreachable,
+        aborted && !home ? 'Sunucu cevap vermedi. Bağlantını kontrol et.' : unreachable,
         0
       );
     }

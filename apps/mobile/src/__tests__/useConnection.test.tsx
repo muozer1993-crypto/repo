@@ -84,6 +84,19 @@ describe('useConnection', () => {
     expect(seen.state).toMatchObject({ online: false, checked: true, longOffline: false });
   });
 
+  it('tells a server that is down behind its tunnel from a phone with no connection', async () => {
+    await render();
+    await advance(8_000);
+    expect(seen.state).toMatchObject({ online: false, answered: false });
+    // Cloudflare's page for a sleeping PC: something answered, not our server
+    fetchMock.mockImplementation(async () => new Response('error 1033', { status: 530 }));
+    await advance(8_000);
+    expect(seen.state).toMatchObject({ online: false, answered: true });
+    fetchMock.mockImplementation(async () => new Response('{"ok":true}', { status: 200 }));
+    await advance(8_000);
+    expect(seen.state).toMatchObject({ online: true, answered: false });
+  });
+
   // the reset belongs to the logout alone: a retry while down keeps the run going
   it('keeps the long-offline clock running across a retry', async () => {
     await render();

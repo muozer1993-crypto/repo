@@ -285,16 +285,32 @@ describe('a reply that is not from our server', () => {
     await expect(new ApiClient({ baseUrl: BASE }).me()).rejects.toMatchObject({ code: 'internal', status: 503 });
   });
 
+  // off the home Wi-Fi a request to 192.168.x.x is mostly never answered at all
+  it('says the Wi-Fi first when a home address times out too', async () => {
+    mockFetch(() => {
+      throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
+    });
+    const home = (await new ApiClient({ baseUrl: 'http://192.168.1.5:4000' }).me().catch((e: unknown) => e)) as ApiError;
+    expect(home).toMatchObject({ code: 'timeout', status: 0 });
+    expect(home.message).toMatch(/Önce Wi-Fi’ye bak/);
+
+    const tunnel = (await new ApiClient({ baseUrl: 'https://x.trycloudflare.com' }).me().catch((e: unknown) => e)) as ApiError;
+    expect(tunnel.message).toBe('Sunucu cevap vermedi. Bağlantını kontrol et.');
+    // the web build next to its server: no Wi-Fi in between
+    const here = (await new ApiClient({ baseUrl: 'http://localhost:4000' }).me().catch((e: unknown) => e)) as ApiError;
+    expect(here.message).not.toMatch(/Wi-Fi/);
+  });
+
   it('asks about the same network only for a home address', async () => {
     mockFetch(() => {
       throw new TypeError('Network request failed');
     });
     const home = (await new ApiClient({ baseUrl: 'http://192.168.1.5:4000' }).me().catch((e: unknown) => e)) as ApiError;
-    expect(home.message).toMatch(/Aynı ağda/);
+    expect(home.message).toMatch(/Önce Wi-Fi’ye bak, sunucuyla aynı ağda/);
 
     const tunnel = (await new ApiClient({ baseUrl: 'https://x.trycloudflare.com' }).me().catch((e: unknown) => e)) as ApiError;
     expect(tunnel.isNetwork).toBe(true);
-    expect(tunnel.message).not.toMatch(/Aynı ağda/);
+    expect(tunnel.message).not.toMatch(/aynı ağda/i);
     expect(tunnel.message).toMatch(/İnternetin açık mı/);
   });
 });

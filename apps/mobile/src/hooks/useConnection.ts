@@ -31,6 +31,11 @@ export interface ConnectionState {
   lastOkAt: number | null;
   /** unreachable for LONG_OFFLINE_MS in a row */
   longOffline: boolean;
+  /**
+   * The last failed probe was answered by something (a tunnel whose PC sleeps,
+   * a router): the phone does have a connection, so it is not the one to blame.
+   */
+  answered: boolean;
   retry: () => void;
 }
 
@@ -41,6 +46,7 @@ export function useConnection(): ConnectionState {
   const [checked, setChecked] = useState(false);
   const [lastOkAt, setLastOkAt] = useState<number | null>(null);
   const [longOffline, setLongOffline] = useState(false);
+  const [answered, setAnswered] = useState(false);
   const failures = useRef(0);
   // when the current run of failures began; a success ends the run
   const failingSince = useRef<number | null>(null);
@@ -54,6 +60,7 @@ export function useConnection(): ConnectionState {
     setOnline(true);
     setChecked(false);
     setLongOffline(false);
+    setAnswered(false);
   }
 
   useEffect(() => {
@@ -72,12 +79,14 @@ export function useConnection(): ConnectionState {
 
     const probe = async (gen: number) => {
       let ok = false;
+      let replied = false;
       try {
         const controller = new AbortController();
         const abort = setTimeout(() => controller.abort(), 6000);
         const sentAt = Date.now();
         const response = await fetch(`${serverUrl}/health`, { signal: controller.signal });
         const receivedAt = Date.now();
+        replied = true;
         ok = response.ok;
         if (ok) {
           // The server's clock rides along (utils/serverClock). A body that is
@@ -109,6 +118,7 @@ export function useConnection(): ConnectionState {
         if (failures.current >= FAILURES_BEFORE_OFFLINE) setOnline(false);
         if (Date.now() - failingSince.current >= LONG_OFFLINE_MS) setLongOffline(true);
       }
+      setAnswered(replied && !ok);
       setChecked(true);
       timer = setTimeout(() => void probe(gen), ok ? HEALTHY_INTERVAL_MS : UNHEALTHY_INTERVAL_MS);
     };
@@ -131,5 +141,5 @@ export function useConnection(): ConnectionState {
     };
   }, [serverUrl, nonce, token]);
 
-  return { online, checked, lastOkAt, longOffline, retry: () => setNonce((n) => n + 1) };
+  return { online, checked, lastOkAt, longOffline, answered, retry: () => setNonce((n) => n + 1) };
 }
