@@ -7,6 +7,7 @@ import {
   type ChallengeSummary,
   type ChallengeType,
   type Entry,
+  type EntrySource,
 } from '@koydum/shared';
 
 import { clampToMyDays, cutShortOn, resolveTimezone, safeDayKey, safeDayKeysBetween, safeTodayKey } from '@/utils/datetime';
@@ -22,6 +23,9 @@ import { dropFloatNoise } from '@/utils/format';
  * pure: the clock, the day and the entries come in, so both screens and the
  * tests ask the same question.
  */
+
+/** Rows the phone writes itself (the server's `fanOutDeviceDays`), as opposed to a number somebody typed. */
+export const PHONE_SOURCES: ReadonlySet<EntrySource> = new Set(['pedometer', 'health_connect', 'usage_stats']);
 
 /** What the reader's hands have to do for one day of a çelınc. */
 export type JobKind =
