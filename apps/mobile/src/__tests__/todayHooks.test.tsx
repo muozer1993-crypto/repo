@@ -70,14 +70,16 @@ function detailWith(myEntries: Entry[]): ChallengeDetail {
 }
 
 const mounted: ReactTestRenderer[] = [];
+const clients: QueryClient[] = [];
 
 /** Renders a hook and hands back its latest value. */
-function renderHook<T>(hook: () => T, client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })) {
+function renderHook<T>(hook: () => T, client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })) {
   const seen: { current: T | undefined } = { current: undefined };
   function Probe() {
     seen.current = hook();
     return null;
   }
+  clients.push(client);
   act(() => {
     mounted.push(
       create(
@@ -108,6 +110,7 @@ afterEach(() => {
   act(() => {
     for (const tree of mounted.splice(0)) tree.unmount();
   });
+  for (const client of clients.splice(0)) client.clear();
 });
 
 describe('useCheckin', () => {
@@ -341,10 +344,12 @@ describe('usePhoneCounts', () => {
 
   it('asks again when the app comes back to the front', async () => {
     const listeners: ((state: AppStateStatus) => void)[] = [];
-    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
-      listeners.push(listener as (state: AppStateStatus) => void);
-      return { remove: () => {} } as ReturnType<typeof AppState.addEventListener>;
-    });
+    // swapped by hand: restoring a spy on the test setup's own mock would leave it returning nothing
+    const original = AppState.addEventListener;
+    AppState.addEventListener = ((_type: string, listener: (state: AppStateStatus) => void) => {
+      listeners.push(listener);
+      return { remove: () => {} };
+    }) as typeof AppState.addEventListener;
     try {
       mockSteps.mockResolvedValueOnce({ available: false, reason: 'denied' });
       const { result } = renderHook<PhoneCounts>(() => usePhoneCounts());
@@ -358,7 +363,7 @@ describe('usePhoneCounts', () => {
       await settle();
       expect(result.current.steps).toBe(true);
     } finally {
-      spy.mockRestore();
+      AppState.addEventListener = original;
     }
   });
 });
