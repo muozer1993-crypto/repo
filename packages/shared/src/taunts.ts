@@ -119,7 +119,7 @@ export const TAUNTS: readonly TauntTemplate[] = [
   { id: "l3_win_st_01", level: 3, context: "win", title: "Üstünde yumurta pişer 🍆", body: "Günde {loserScore} {unit} ne lan {loser}? Telefon alev aldı. {winner} kazandı.", metrics: ["manual_lower_is_better"] },
   { id: "l3_winbig_01", level: 3, context: "win_big", title: "{diff} {unit} fark ne lan?", body: "Ulan {loser}, {winner} Mersin’e vardı lan." },
   { id: "l3_winbig_02", level: 3, context: "win_big", title: "Tren geçti üstünden", body: "{winner} çuf çuf geçti {loser}. Düdüğü de çaldı, duymadın mı?" },
-  { id: "l3_winbig_03", level: 3, context: "win_big", title: "{winner}: {loserScore} {unit} ne?", body: "Ulan {loser}, evindeki buzdolabı titreye titreye geçti seni.", metrics: ["auto_steps"] },
+  { id: "l3_winbig_03", level: 3, context: "win_big", title: "{winner}: ne bu lan?", body: "Ulan {loser}, evindeki buzdolabı titreye titreye geçti seni.", metrics: ["auto_steps"] },
   { id: "l3_winbig_04", level: 3, context: "win_big", title: "Gümbür gümbür", body: "{winner} gümbür gümbür geldi, {winnerScore} - {loserScore}. Sen nerdeydin lan {loser}?" },
   { id: "l3_winclose_01", level: 3, context: "win_close", title: "Ekmeği sen alaydın", body: "{winner} {diff} {unit} ile geçti. Ekmeği sen alsan kazanıyodun lan {loser}.", metrics: ["auto_steps"] },
   { id: "l3_winclose_02", level: 3, context: "win_close", title: "Kapıda yakalandın", body: "Tam kaçıyodun {loser}, {winner} donundan tuttu lan." },
