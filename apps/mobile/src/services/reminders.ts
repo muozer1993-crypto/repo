@@ -5,7 +5,16 @@ import type { ApiClient } from '@/lib/api';
 import { StorageKeys, getItem, removeItem, setItem } from '@/lib/storage';
 import { localNotifications, type LocalNotifications } from '@/services/expoNotifications';
 import { ANDROID_CHANNEL_ID, ensureAndroidChannel, installNotificationHandler } from '@/services/notifications';
+import { currentOwnerId, ownerOfToken } from '@/services/offlineQueue';
 import { saveChallengeDetail, syncSavedWithList } from '@/services/savedDetails';
+import {
+  addPokeWish,
+  forgetPokeWishes,
+  pokeWishes,
+  prunePokeWishes,
+  removePokeWish,
+  type PokeWish,
+} from '@/services/tomorrowPoke';
 import {
   clampToMyDays,
   cutShortOn,
@@ -15,6 +24,7 @@ import {
   safeTodayKey,
   zonedInstant,
 } from '@/utils/datetime';
+import { ASKED_POKE_MINUTES, askedPokeInstant } from '@/utils/tomorrowPoke';
 
 /**
  * Local reminders scheduled on the device itself.
@@ -33,6 +43,13 @@ import {
  * Only çelınclar the reader accepted get them: the list also carries the ones
  * they were merely invited to, and an unanswered invite has no deadline to miss.
  * Nor does one still waiting for a second yes: it has not started.
+ *
+ * A fourth rings only for somebody who asked: "Yarın 06.45’te dürt beni" on a
+ * check-in çelınc's card, a quarter of an hour before the next day's deadline
+ * and on top of that day's own half-hour poke. Every refresh clears what is
+ * scheduled and plans it again from the list, which knows nothing of it, so
+ * the wish is kept on the phone (services/tomorrowPoke) and planned with the
+ * rest; the same switch, cap and logout apply to it.
  *
  * `expo-notifications` is reached through `services/expoNotifications` rather
  * than imported: the barrel throws at import time in Expo Go on Android, and a
@@ -126,6 +143,11 @@ export interface ReminderChallenge {
   tz: string;
   /** the reader's scored days (`ChallengeSummary.myDays`); absent from an older server */
   myDays?: ChallengeSummary['myDays'];
+  /**
+   * The days the reader asked a later poke for on top of this çelınc's own
+   * (services/tomorrowPoke), each with the deadline the card showed them.
+   */
+  asked?: readonly Pick<PokeWish, 'day' | 'deadline'>[];
 }
 
 const MINUTES_BEFORE_DEADLINE = 30;
@@ -145,6 +167,11 @@ function checkinIdentifier(challengeId: string, dayKey: string): string {
   return `koydum-checkin-${challengeId}-${dayKey}`;
 }
 
+/** The poke the reader asked for that day, beside the çelınc's own: either can be taken back alone. */
+function askedIdentifier(challengeId: string, dayKey: string): string {
+  return `koydum-asked-${challengeId}-${dayKey}`;
+}
+
 /**
  * Today's slots the reader checked in for on this phone. A refresh that read
  * the list just before the check-in landed would put the slot right back.
@@ -152,6 +179,14 @@ function checkinIdentifier(challengeId: string, dayKey: string): string {
  * logout (`clearReminders`) forgets them with the alarms.
  */
 const checkedInHere = new Set<string>();
+
+/**
+ * What the last list read in this run of the app knew of the çelınclar it
+ * sets reminders for, and whose list it was. A poke asked for on a çelınc's
+ * card is checked against it there and then (`askedRing`): the card knows the
+ * day and the hour, not where the çelınc ends.
+ */
+let lastList: { ownerId: string | null; byId: Map<string, ReminderChallenge> } | null = null;
 
 /** False once the reader switched the alerts off in Ayarlar; on until then. */
 export async function deviceRemindersEnabled(): Promise<boolean> {

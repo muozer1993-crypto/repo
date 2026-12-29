@@ -95,6 +95,8 @@ export const StorageKeys = {
   dismissedNotifCard: 'koydum.dismissedNotifCard',
   /** the last detail of each running check-in çelınc, for one account (see services/savedDetails) */
   savedDetails: 'koydum.savedDetails',
+  /** the pokes a reader asked for ("Yarın 06.45’te dürt beni"), each with its account (see services/tomorrowPoke) */
+  askedPokes: 'koydum.askedPokes',
   /**
    * '1' once this install has shown the notification permission dialog. Kept on
    * logout: the permission belongs to the phone, not the account.
