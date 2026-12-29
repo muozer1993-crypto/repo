@@ -1,0 +1,117 @@
+TASK "today": REWRITE THE ÇELINC SCREEN'S "TODAY" CARD
+======================================================
+Read first: briefs/common.txt. Then maps/challenge.txt sections 2 (today's
+state and its button per type: all of it), 9.12-9.19 and 10.1-10.4, 10.12; of
+maps/data.txt sections 2 and 4.3.
+
+You own apps/mobile/src/components/challenge/TodayCard.tsx (about 1060 lines:
+TodayCard and one component per metric type: StepsAction, FocusAction,
+CheckinAction, BooleanAction / BooleanRow, CountAction, LowerAction). It was
+moved out of the çelınc screen's file unchanged; the screen mounts
+<TodayCard id detail type level today yesterday dayKeys tz /> for an accepted
+player of a çelınc that takes entries and for nobody else. Keep that props
+interface exactly (another implementer is rewriting the screen around it right
+now and treats this component as a black box that draws ONE card and nothing
+outside it). New pieces go under components/challenge/today/.
+New tests: apps/mobile/src/__tests__/todayCard.test.tsx.
+Docs: do not edit SPEC.md / README.md / ARCHITECTURE.md (the screen's
+implementer rewrites those passages). Write the replacement text for the
+sentences that describe the action area into <output dir>/docs.txt, each as
+"OLD: ... / NEW: ...", and the coordinator applies them.
+
+THE IDEA
+This card becomes the FIRST thing on the çelınc screen: today's state in big
+plain words, one sentence, and the button. The drawing shows a morning
+check-in çelınc in its LATE state:
+      Şu an 07.22            (small, quiet: the time now, in the çelınc's zone)
+      Bugün yandı            (big)
+      one sentence
+      [ Yarın 06.45’te dürt beni ]
+and says: once the hour has passed the "Geldim" button goes away; today's
+screen says "Bugün geldin ✅" and "Geç kaldın" at the same time, which is wrong.
+"Other types keep the same order: today's state and its button first."
+
+So every type gets the same anatomy inside one Panel:
+   a quiet line (the time now / the day / the unit),
+   the state as a big line (a sentence-case title or the big number),
+   at most one or two short sentences,
+   the action(s).
+No "Senin sıran" label, no coloured edge, no chips, no capitals, no emoji on
+buttons (the old "İçmedim ✅" / "İçtim ❌" lose the emoji).
+
+USE THE SHARED MODEL. utils/todayJob.ts and hooks/today.ts were written for this
+card and the home screen's rows together: checkinToday, yesNoDay, countToday,
+typedToday, focusToday, dayContextOf / DayContext, nextCheckinDay, quickAdds;
+useNow, useParkedEntries, useCheckin, useYesNo, useQuickAdd, usePhoneCounts.
+The home screen sends the same taps through the same hooks, so the two screens
+cannot disagree. Replace this file's own copies of that logic (the local
+`result` state of the check-in, its own queue reads, its own toasts) with them.
+If the model lacks a state you need, that is a defect of the model: fix it
+there with a test and report it.
+The clock: useNow() (server-corrected, ticking). The day and the hour are the
+çelınc's zone (`tz`), as dayContextOf does it. Never Date.now() in render.
+
+CHECK-IN, state by state (checkinToday):
+  outside   not one of the reader's days: say so, with the sentences this file
+            already has for "your first day is tomorrow" / "your last day was
+            yesterday". No button.
+  early     the window has not opened: when it opens ("04.00’te açılır") and
+            until when. No button (the server refuses a tap now).
+  open      "Şu an 06.41", how long is left to the hour, the button "Geldim".
+            On a day the çelınc's end cuts short, the real limit.
+  queued    tapped with no connection: say it is waiting to be sent
+            (CHECKIN_QUEUED), the button stays as the retry.
+  done      came in time: "Bugün geldin", the recorded time ("Kayıt saati
+            06.52"). No button for today.
+  late      tapped after the hour: ONLY "Geç kaldın" (never "Bugün geldin"),
+            the recorded time, that today did not count.
+  missed    the hour passed with nothing: "Şu an 07.22" / "Bugün yandı" / one
+            sentence. NO "Geldim" button.
+  rejected  thrown out by itiraz: say so (the sentence exists). No button.
+  In done / late / missed, when there is a next check-in day (nextCheckinDay),
+  one sentence about it ("Yarın 07.00’den önce.") and the poke:
+  THE POKE "Yarın 06.45’te dürt beni": hooks/tomorrowPoke.ts gives
+  useTomorrowPoke(target) -> a state: 'none' (draw nothing) | 'offer' (the
+  button; set()) | 'set' ("Yarın 06.45’te dürteceğim" and a small "Vazgeç";
+  clear()) | 'blocked' (reason 'permission' or 'switch': one line saying what
+  is off and a small button that calls fix()). Another implementer is writing
+  the hook's inside right now; today it always answers 'none'. Wire all four
+  states against the TYPES in that file, mock the hook in your tests, and say
+  "Yarın" only when `day` is tomorrow (otherwise name the day). Times with
+  timeLocativeTr.
+YES / NO (yesNoDay, for today and for yesterday):
+  the type's own question and its own two words as buttons, the scoring one
+  primary. Answered: the answer stands out and the other button still changes
+  it (keep that, and its toast). Yesterday stays answerable and changeable as a
+  second, smaller row ("Dün"). A day thrown out by itiraz: its sentence, no
+  buttons. "Not your day" sentences as today. Parked: say it is waiting.
+COUNT (countToday): the day's total as the big number with the unit; the
+  quick-add steps as small buttons ("+1", "+5", "+10": plain small Buttons, not
+  Chips), greyed over the room left; "Elle gir" opening the entry form; with a
+  photo required no quick adds and the sentence saying why; the cap sentences.
+STEPS, SCREEN TIME, FOCUS: the same anatomy (the number first, one sentence,
+  the buttons), and every branch they have today: map 9.16 and 9.17 list them
+  (Senkronla, Beyan et, Eksik günü yaz, the phone-versus-server line, the three
+  screen-time branches, the usage-access help, the re-read on foreground).
+  Behaviour unchanged; words in sentence case and in the voice.
+
+KEEP (map 9.12-9.19): the day sent is the çelınc-zone day; a parked tap keeps
+the first tap's time and today's reminder; a tap the server took cancels
+today's reminder; "sırada" does not survive the day turn; entries with no
+connection are parked and say so; no quick adds when a photo is required.
+
+TESTS
+  screens.test.tsx: the tests that render the çelınc screen and assert what
+  THIS card says or sends ("a check-in", "a morning check-in with the server
+  out of reach", "a yes/no day", "the screen-time card", "step days the phone
+  never counted", "the phone's step count beside the server's", "two buttons
+  side by side on a narrow phone", "the first morning of a check-in çelınc",
+  "effort that would not count", "a pull-to-refresh with an entry parked",
+  the permission and usage-access ones where they read this card). Keep each
+  behaviour, move the assertion to the new words. Assertions about the rest of
+  the screen are not yours: do not touch them.
+  New file todayCard.test.tsx (render <TodayCard/> alone with a detail fixture
+  and a fixed clock): every check-in state above incl. no "Geldim" after the
+  hour and never both "geldin" and "geç kaldın"; the four poke states; yes/no
+  today and yesterday; count with and without steps; level 1 without "lan" /
+  🍆; every button has an accessible label that stands alone.

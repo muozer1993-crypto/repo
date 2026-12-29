@@ -1,0 +1,235 @@
+--- a/apps/mobile/src/components/OfflineBanner.tsx	2026-12-28 20:51:33.000000000 +0000
++++ b/apps/mobile/src/components/OfflineBanner.tsx	2026-12-28 22:25:06.990918088 +0000
+@@ -94,11 +94,12 @@
+   text: string;
+   label: string;
+ } {
+-  if (at.home && !at.answered) {
++  // whatever answered at a home address, another network can hold that address too
++  if (at.home) {
+     return at.moved
+       ? {
+-          text: 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →',
+-          label: 'Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak, aynı ağdaysan yeni adresi yaz',
++          text: 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan sunucu kapalı ya da adresi değişmiş olabilir, sunucuyu açan kankana sor →',
++          label: 'Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak; aynı ağdaysan sunucu kapalı olabilir, adresi değiştiyse yenisini yaz',
+         }
+       : {
+           text: 'Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.',
+@@ -106,22 +107,29 @@
+         };
+   }
+   if (at.moved) {
+-    return {
+-      text: at.answered
+-        ? 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →'
+-        : 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →',
+-      label: 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz',
+-    };
++    return at.answered
++      ? {
++          text: 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →',
++          label: 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz',
++        }
++      : {
++          text: 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →',
++          label: 'Sunucuya ulaşılamıyor. Önce internetine bak, internetin varsa yeni adresi yaz',
++        };
+   }
+   const lead = at.answered ? 'Sunucuya bağlanamıyorum.' : 'Sunucuya bağlanamıyorum, internetin var mı?';
+   return at.editable
+     ? {
+         text: `${lead} Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →`,
+-        label: 'Sunucuya ulaşılamıyor, adresi düzenle',
++        label: at.answered
++          ? 'Sunucuya ulaşılamıyor, adresi düzenle'
++          : 'Sunucuya ulaşılamıyor. Önce internetine bak, sonra adresi düzenle',
+       }
+     : {
+         text: `${lead} Girdiklerin kaydedildi, bağlanınca gönderilir.`,
+-        label: 'Sunucuya ulaşılamıyor, girdiklerin kaydedildi',
++        label: at.answered
++          ? 'Sunucuya ulaşılamıyor, girdiklerin kaydedildi'
++          : 'Sunucuya ulaşılamıyor, önce internetine bak. Girdiklerin kaydedildi',
+       };
+ }
+ 
+--- a/apps/mobile/src/lib/api.ts	2026-12-28 20:51:33.000000000 +0000
++++ b/apps/mobile/src/lib/api.ts	2026-12-28 22:25:06.991505557 +0000
+@@ -22,7 +22,7 @@
+ } from '@koydum/shared';
+ 
+ import { stripTrailingSlash } from '@/lib/config';
+-import { needsSameNetwork } from '@/utils/url';
++import { isLoopbackUrl, needsSameNetwork } from '@/utils/url';
+ 
+ /**
+  * A proxy's own "the server behind me is gone": 502/503/504 from any gateway,
+@@ -170,8 +170,11 @@
+       // so there the PC or its changed address is the suspect.
+       const home = needsSameNetwork(this.baseUrl);
+       const unreachable = home
+-        ? 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.'
+-        : 'Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.';
++        ? 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan sunucu kapalı olabilir, adresi de kontrol et.'
++        : isLoopbackUrl(this.baseUrl)
++          ? // this very device: neither a Wi-Fi nor the internet is in between
++            'Sunucuya ulaşamadım. Adres doğru mu, sunucu açık mı?'
++          : 'Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.';
+       throw new ApiError(
+         aborted ? 'timeout' : 'network',
+         aborted && !home ? 'Sunucu cevap vermedi. Bağlantını kontrol et.' : unreachable,
+--- a/apps/mobile/src/utils/url.ts	2026-12-28 20:51:33.000000000 +0000
++++ b/apps/mobile/src/utils/url.ts	2026-12-28 22:25:06.991984080 +0000
+@@ -47,7 +47,17 @@
+  * to its server), where no Wi-Fi is in between.
+  */
+ export function needsSameNetwork(url: string): boolean {
+-  return isLocalNetworkUrl(url) && !isLoopbackUrl(url);
++  if (isLoopbackUrl(url)) return false;
++  const rest = url.replace(/^https?:\/\//i, '');
++  const host = rest.split(/[/:]/)[0] ?? '';
++  return (
++    isLocalNetworkUrl(url) ||
++    // a name with no dot is a machine on this network (lib/config normalizeServerUrl)
++    (host !== '' && !host.startsWith('[') && !host.includes('.')) ||
++    // link-local IPv4, and IPv6 link-local and unique-local literals
++    /^169\.254\./.test(host) ||
++    /^\[(fe[89ab]|f[cd])/i.test(rest)
++  );
+ }
+ 
+ /** "1.10.0" > "1.9.2"; missing parts count as 0; anything unparsable compares as equal. */
+--- a/apps/mobile/src/__tests__/components.test.tsx	2026-12-28 20:51:33.000000000 +0000
++++ b/apps/mobile/src/__tests__/components.test.tsx	2026-12-28 22:25:28.872977073 +0000
+@@ -987,7 +987,60 @@
+ 
+     mockConnection.longOffline = true;
+     tree = render();
+-    expect(wordsOf(tree).props.children).toMatch(/^Önce Wi-Fi’ye bak.*adres değişmiş olabilir/);
++    expect(wordsOf(tree).props.children).toMatch(/^Önce Wi-Fi’ye bak.*sunucu kapalı ya da adresi değişmiş olabilir/);
++    expect(stripOf(tree)[0]!.props.accessibilityLabel).toMatch(/Önce Wi-Fi’ye bak; aynı ağdaysan sunucu kapalı olabilir/);
++    act(() => tree.unmount());
++  });
++
++  // another device can hold that address on another Wi-Fi: an answer from it
++  // says nothing about being on the server's own network
++  it('says the Wi-Fi first for a home address whatever answered there', () => {
++    mockAuth.serverUrl = 'http://192.168.1.20:4000';
++    mockConnection.online = false;
++    mockConnection.answered = true;
++    let tree = render();
++    expect(wordsOf(tree).props.children).toMatch(/^Sunucuya bağlanamıyorum\. Önce Wi-Fi’ye bak/);
++    act(() => tree.unmount());
++
++    mockConnection.longOffline = true;
++    tree = render();
++    expect(wordsOf(tree).props.children).toMatch(/^Önce Wi-Fi’ye bak/);
++    act(() => tree.unmount());
++  });
++
++  // the web build next to its server: neither a Wi-Fi nor the internet is in between
++  it('asks about neither the Wi-Fi nor the internet for a server on this very device', () => {
++    mockAuth.serverUrl = 'http://localhost:4000';
++    mockConnection.online = false;
++    let tree = render();
++    expect(wordsOf(tree).props.children).toBe(
++      'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →'
++    );
++    act(() => tree.unmount());
++
++    mockConnection.longOffline = true;
++    tree = render();
++    expect(wordsOf(tree).props.children).toBe('Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →');
++    act(() => tree.unmount());
++  });
++
++  // a screen reader hears the label in place of the words
++  it('reads out what to check first, as the words do', () => {
++    mockConnection.online = false;
++    let tree = render();
++    expect(stripOf(tree)[0]!.props.accessibilityLabel).toBe('Sunucuya ulaşılamıyor. Önce internetine bak, sonra adresi düzenle');
++    act(() => tree.unmount());
++
++    mockConnection.longOffline = true;
++    tree = render();
++    expect(stripOf(tree)[0]!.props.accessibilityLabel).toBe(
++      'Sunucuya ulaşılamıyor. Önce internetine bak, internetin varsa yeni adresi yaz'
++    );
++    act(() => tree.unmount());
++
++    mockConnection.answered = true;
++    tree = render();
++    expect(stripOf(tree)[0]!.props.accessibilityLabel).toBe('Sunucunun adresi değişmiş olabilir, yeni adresi yaz');
+     act(() => tree.unmount());
+   });
+ 
+@@ -1018,7 +1071,7 @@
+       'Sunucuya bağlanamıyorum, internetin var mı? Girdiklerin kaydedildi, bağlanınca gönderilir.'
+     );
+     const [strip] = stripOf(tree);
+-    expect(strip!.props.accessibilityLabel).toBe('Sunucuya ulaşılamıyor, girdiklerin kaydedildi');
++    expect(strip!.props.accessibilityLabel).toBe('Sunucuya ulaşılamıyor, önce internetine bak. Girdiklerin kaydedildi');
+     act(() => tree.unmount());
+   });
+ 
+--- a/apps/mobile/src/__tests__/api.test.ts	2026-12-28 20:51:33.000000000 +0000
++++ b/apps/mobile/src/__tests__/api.test.ts	2026-12-28 22:25:28.873518064 +0000
+@@ -312,5 +312,11 @@
+     expect(tunnel.isNetwork).toBe(true);
+     expect(tunnel.message).not.toMatch(/aynı ağda/i);
+     expect(tunnel.message).toMatch(/İnternetin açık mı/);
++
++    // this very device: neither a Wi-Fi nor the internet is in between
++    const here = (await new ApiClient({ baseUrl: 'http://localhost:4000' }).me().catch((e: unknown) => e)) as ApiError;
++    expect(here.message).toBe('Sunucuya ulaşamadım. Adres doğru mu, sunucu açık mı?');
++    // the server stopped on the right Wi-Fi fails the same way as a phone off it
++    expect(home.message).toMatch(/Aynı ağdaysan sunucu kapalı olabilir/);
+   });
+ });
+--- a/apps/mobile/src/__tests__/invite.test.ts	2026-12-28 20:51:33.000000000 +0000
++++ b/apps/mobile/src/__tests__/invite.test.ts	2026-12-28 22:25:28.873950630 +0000
+@@ -14,7 +14,7 @@
+   sendInvite,
+   serverFromInviteLink,
+ } from '@/services/invite';
+-import { compareVersions, isLocalNetworkUrl, resolveServerUrl } from '@/utils/url';
++import { compareVersions, isLocalNetworkUrl, needsSameNetwork, resolveServerUrl } from '@/utils/url';
+ 
+ function client(overrides: Partial<Record<'invite' | 'requestFriend', jest.Mock>> = {}) {
+   const invite = overrides.invite ?? jest.fn(async () => ({ code: 'ABC234', inviter: { username: 'ali', displayName: 'Ali', avatarEmoji: '🐐' } }));
+@@ -191,6 +191,34 @@
+     expect(isLocalNetworkUrl('https://abc.trycloudflare.com')).toBe(false);
+   });
+ 
++  it('knows which servers are only reached from their own network', () => {
++    for (const home of [
++      'http://192.168.1.142:4000',
++      'http://10.0.0.2:4000',
++      'http://172.20.10.2:4000',
++      'http://macbook.local:4000',
++      // what normalizeServerUrl makes of a bare machine name
++      'http://macbook:4000',
++      'http://169.254.10.20:4000',
++      'http://[fe80::1]:4000',
++      'http://[fd12:3456::20]:4000',
++    ]) {
++      expect([home, needsSameNetwork(home)]).toEqual([home, true]);
++    }
++    for (const other of [
++      'http://localhost:4000',
++      'http://127.0.0.1:4000',
++      'http://[::1]:4000',
++      'http://0.0.0.0:4000',
++      'https://abc.trycloudflare.com',
++      'https://koydum.example.com',
++      'http://[2001:db8::1]:4000',
++      'http://100.101.102.103:4000',
++    ]) {
++      expect([other, needsSameNetwork(other)]).toEqual([other, false]);
++    }
++  });
++
+   it('compares versions numerically', () => {
+     expect(compareVersions('1.10.0', '1.9.2')).toBe(1);
+     expect(compareVersions('1.1', '1.1.0')).toBe(0);

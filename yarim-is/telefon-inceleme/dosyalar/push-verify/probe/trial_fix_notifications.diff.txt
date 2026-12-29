@@ -1,0 +1,46 @@
+--- src/apps/mobile/src/services/notifications.ts	2026-12-28 20:51:33.000000000 +0000
++++ fix/apps/mobile/src/services/notifications.ts	2026-12-28 22:31:25.127221309 +0000
+@@ -1,5 +1,6 @@
+ import Constants from 'expo-constants';
+ import * as Device from 'expo-device';
++import { requireOptionalNativeModule } from 'expo-modules-core';
+ import { Platform } from 'react-native';
+ 
+ import { StorageKeys, getItem, setItem } from '@/lib/storage';
+@@ -108,6 +109,22 @@
+   return (await getItem(StorageKeys.pushToken)) !== deviceToken;
+ }
+ 
++/**
++ * Android's device token, asked of the phone on every call. The library's own
++ * getter keeps a failed fetch for the rest of the run (getDevicePushTokenAsync.js
++ * clears its promise only after a success), so a phone that started without
++ * signal got the same "Fetching the token failed" on every later try, the next
++ * foreground and "Tekrar dene" included. Not on iOS: its native side holds one
++ * promise and rejects the older of two calls, and the library asks on its own
++ * at start, so there the library's shared getter stays in charge (null).
++ */
++async function freshAndroidDeviceToken(): Promise<string | null> {
++  if (Platform.OS !== 'android') return null;
++  const native = requireOptionalNativeModule<{ getDevicePushTokenAsync?: () => Promise<string> }>('ExpoPushTokenManager');
++  if (!native?.getDevicePushTokenAsync) return null;
++  return native.getDevicePushTokenAsync();
++}
++
+ export async function registerForPush(options: { askAgain?: boolean } = {}): Promise<PushRegistration> {
+   if (Platform.OS === 'web') return { token: null, granted: false, reason: 'web' };
+ 
+@@ -149,7 +166,12 @@
+       return { token: null, granted: true, reason: 'no-project-id' };
+     }
+ 
+-    const result = await push.getExpoPushTokenAsync({ projectId: id });
++    const deviceToken = await freshAndroidDeviceToken();
++    const result = await push.getExpoPushTokenAsync({
++      projectId: id,
++      // handed over, the library skips its own (cached) fetch
++      ...(deviceToken ? { devicePushToken: { type: 'android' as const, data: deviceToken } } : {}),
++    });
+     return { token: result.data, granted: true };
+   } catch (error) {
+     const detail = error instanceof Error ? error.message : String(error);

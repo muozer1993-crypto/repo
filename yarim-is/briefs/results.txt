@@ -1,0 +1,116 @@
+TASK "results": REWRITE THE RESULT SCREEN OF A FINISHED ÇELINC
+==============================================================
+Read first: briefs/common.txt. Then maps/results.txt whole (five kinds of
+reader, guard states, laf rules, rematch states, sharing, the stake logic, the
+tests), and of maps/data.txt section 6.
+
+You own apps/mobile/src/app/(app)/challenge/[id]/results.tsx (about 1270 lines)
+and the result needles of e2e/smoke.mjs (it looks for 'SAPLANDIN', 'REZİL',
+'FINAL TABLOSU', 'LAF HAKKI', 'KOYDUM MU' on this screen: give it needles of
+the new screen; do not run the smoke test, it needs a full web export).
+New pieces go under apps/mobile/src/components/results/.
+New tests: apps/mobile/src/__tests__/resultsScreen.test.tsx.
+Docs: the result screen's passages in SPEC.md, README.md, docs/ARCHITECTURE.md.
+Do NOT touch packages/shared/src/taunts.ts (the ready-made laf lines), nor
+challenge/[id]/taunt.tsx (the picker).
+
+THE DRAWING (a 3-morning "Erken Kalkan" the reader lost 3-0)
+   "Erken Kalkan bitti"
+   two big circles with the score between them:   (K)  3   0  (M)
+   one line for the others
+   the winner's laf in a BIG PINK SPEECH BUBBLE, "Cevap ver" under it
+   a card "Kahvaltı borcun var"  (the reward)
+   a card "Rövanş": the circles of those who would be invited, and "Rövanş
+   isterim"
+   at the bottom "Gruba at" and "Ayrıntılar" (opens the old detail screen)
+The trophy / shame headers, the podium, the confetti, the final table and the
+summary card are gone. Tapping a finished çelınc anywhere opens THIS screen.
+
+THE SCREEN, TOP TO BOTTOM
+1. Back, then "<the çelınc's title> bitti" and the dates it ran (small, quiet).
+2. THE DUEL: two big initial circles (Avatar, about 72) with the two scores
+   between them in the biggest type, names under the circles. Who the two are
+   depends on the reader (the map's five readers; the pairing follows today's
+   gap lines):
+     the reader lost            the winner and the reader
+     the reader won             the reader and the runner-up
+     a tie at the top, reader in it   the reader and a co-leader
+     reader behind a tied top   one of the top and the reader
+     reader did not play        first and second
+   The reader's own side says "sen". Scores with the type's own format
+   (formatScore / scoreLabel: steps, minutes, days); long numbers shrink to fit,
+   they never wrap or clip on a 360 dp phone.
+   Under it ONE verdict line in the voice (won / lost / tie / watched), then
+   ONE line for everybody else when there are more than two players ("Serkan
+   2, Emre 1, Tolga 0"; many players: the first few and "+3 kişi"). Each name
+   there and each circle opens that person's profile, as the final table's rows
+   did (the reader's own does not).
+3. THE LAF: the bubble (TauntBubble with `loud` gives the pink ground; if its
+   glow or gradient breaks the "no glow, no crimson gradient" rule, draw the
+   bubble flat pink (Colors.accent, white text, big type, a tail towards the
+   speaker's circle) in a component of your own instead of changing
+   TauntBubble). Every rule of today stays (map: one laf per pair; "Cevap ver"
+   only after the winner's laf and until the reader answered; the winner's way
+   to the picker; the loser's waiting text; a tie's "Laf at"; a block hides
+   it; level 1 never sees 🍆 or "lan" even inside a laf written at level 3 -
+   whatever the screen does today for that, keep it).
+4. THE STAKE CARD: the reward and the penalty, said as what is OWED, for the
+   reader's side:
+     loser, reward      "<reward> borcun var"-like: the çelınc's own reward text
+                        is a whole sentence somebody typed ("Kaybeden kazanana
+                        bir sabah kahvaltı getirir."), so do NOT glue a suffix
+                        onto it: a short heading in the voice ("Borcun var" /
+                        "Ödeme vakti") and the typed text under it, verbatim.
+     winner, reward     heading "Alacağın var"-like + the text
+     penalty            heading + the text ("Ceza")
+     a tie              no stake (as today)
+     neither            no card
+   The logic of which reader sees what is today's (map: stake logic); only the
+   wording and the look are new.
+5. THE REMATCH CARD: heading "Rövanş"; the circles of exactly the people a
+   rematch opened by the reader would invite; the button with today's role and
+   level wording in sentence case ("Rövanş isterim" for the loser ...). All four
+   states of today's button stay (open / sending / nobody to invite -> disabled
+   with the reason / a rematch already exists -> it becomes the LINK with
+   rematchLinkTitle and rematchLinkNote), and startRematch's side effects
+   (haptic, the toast naming who was invited, router.replace to the new
+   çelınc, the 409 path).
+   WHO IS INVITED: results.rematchInvitees (string[] of user ids, optional) is
+   being added by the server's implementer right now; the type is final. When
+   it is there, the circles are those ids in that order (names from
+   results.standings). An older server leaves it out: then the accepted
+   players minus the reader, minus rematchLeftOut, minus rematchZoneShort.
+   THE RULE IS CHANGING ON THE SERVER: until now a rematch invited only the
+   opener's FRIENDS among the players, and the note said "... kankan değil".
+   From now it invites EVERYBODY who played, except somebody who said no to the
+   opener before (ended the friendship or turned a request down) - those few
+   still arrive in rematchLeftOut. So LEFT_OUT_NOTE no longer says "is not your
+   friend"; it says, without blame, that this person is not called and that
+   becoming kanka first would change it. ZONE_SHORT_NOTE keeps its meaning.
+6. BOTTOM: "Gruba at" (shareResult exactly as today: players only, the fresh
+   invite link, clipboard on the web, Share.share on a phone) and "Ayrıntılar"
+   (what "Çelınca dön" did: router.dismissTo('/challenge/[id]')).
+7. Guard states (no id, loading, 404, error + "Tekrar dene", a cancelled
+   çelınc, one that has not finished) and pull-to-refresh: behaviour unchanged,
+   new look.
+
+LOOK: Screen without `glow`; Panels; no gradient, no shadow glow, no confetti,
+no capitals, Buttons upper={false}. Haptics as today (never on the web).
+Motion: the old screen animated its header; a calm fade-in of the duel is
+enough, and "reduce motion" is respected as today.
+
+TESTS
+  screens.test.tsx: the describe blocks about this screen ("a loser still
+  waiting for the winner to talk", "answering back, and a tie", "a loser the
+  winner has a block with", "motion on the winner's results", "a tie shared
+  with somebody across a block", "a group rival who is not a friend", "a rematch
+  somebody already opened", "a result sent to the WhatsApp group", "the results
+  of a çelınc the reader walked out of", "a tie at the top, read by somebody who
+  was not in it", and the result lines inside "API errors" / "missing route
+  params" / "unusable server data" / "empty lists"). Keep each behaviour, move
+  the assertion to the new look. The picker's tests are not yours.
+  New file resultsScreen.test.tsx: the duel's pairing for each of the five
+  readers; the others' line (two players: none; many: cut); the stake card's
+  cases; the rematch circles with and without rematchInvitees; the left-out
+  note's new meaning; "Ayrıntılar"; level 1 clean; a 360 dp phone with seven
+  digit scores and thirty-character names.

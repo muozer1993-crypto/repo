@@ -1,0 +1,166 @@
+################ tree: src (07c1863 head)
+---- probe_card_real.test.tsx
+PROBE C1 on opening Ayarlar {"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":[]}
+PROBE C1 tap 1 on "Health Connect’i bağla" (says no to Health Connect) {"shown":["HC-steps-dialog"],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":["Health Connect bağlanmadı"]}
+PROBE C1 tap 2 on "Health Connect’i bağla" (says no to Health Connect) {"shown":["HC-steps-dialog"],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":["Health Connect bağlanmadı"]}
+PROBE C1 tap 3 on "Health Connect’i bağla" (says no to Health Connect) {"shown":[],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":["Health Connect bağlanmadı"]}
+PROBE C1 after the toast's way to Health Connect and back ("Health Connect’i bağla") {"toastTapped":true,"hcOpened":1,"line":["Health Connect’e adım yazan bir uygulama yok; adımlarını telefonun kendisi sayıyor."],"watchHint":false,"buttons":[],"toast":[]}
+PROBE C2 on opening Ayarlar {"line":["Health Connect’e adım yazan bir uygulama yok; adımlarını telefonun kendisi sayıyor."],"watchHint":false,"buttons":[],"toast":[]}
+PROBE C3 on opening Ayarlar {"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["İzin ver","Health Connect’i aç"],"toast":[]}
+PROBE C3 after "İzin ver" {"shown":["HC-steps-dialog","AR-dialog"],"line":["Health Connect’e adım yazan bir uygulama yok; adımlarını telefonun kendisi sayıyor."],"watchHint":false,"buttons":[],"toast":["İzin alındı"]}
+PROBE C4 after "İzin ver" {"shown":["HC-steps-dialog","AR-dialog"],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":["İzin alındı"]}
+PROBE C5 on opening Ayarlar {"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["İzin ver","Health Connect’i aç"],"toast":[]}
+PROBE C5 after "İzin ver" {"shown":["AR-dialog"],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":[],"toast":["İzin alındı"]}
+PROBE C6 on opening Ayarlar {"line":["Hareket/aktivite izni verilmemiş. İzni ver, adımların otomatik sayılsın."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C6 after "İzin ver" {"shown":[],"line":["Hareket/aktivite izni verilmemiş. İzni ver, adımların otomatik sayılsın."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin verilmedi"]}
+PROBE C6 back from the settings page {"toastTapped":true,"settingsOpened":1,"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":[]}
+PROBE C7 on opening Ayarlar {"line":["Health Connect’ten günlük adımların otomatik geliyor."],"watchHint":false,"buttons":[],"toast":[]}
+PROBE C8 on opening Ayarlar {"line":["Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin."],"watchHint":false,"buttons":[],"toast":[]}
+PROBE C9 on opening Ayarlar {"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":[]}
+PROBE C10 on opening Ayarlar {"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":[],"toast":[]}
+PROBE C11 on opening Ayarlar {"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["İzin ver","Health Connect’i aç"],"toast":[]}
+PROBE C11 after "İzin ver" {"shown":["HC-steps-dialog","AR-dialog"],"chip":["Yaklaşık","Kapalı"],"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":["İzin alındı"]}
+PROBE C12 after "İzin ver" {"shown":["AR-dialog"],"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["Health Connect’i aç"],"toast":["İzin alındı"]}
+PROBE C13 on opening Ayarlar {"line":["Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":[]}
+PROBE C13 after "Health Connect’i bağla" (no to Health Connect, yes to activity) {"shown":["HC-steps-dialog","AR-dialog"],"ar":"granted","line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":true,"buttons":["Health Connect’i bağla"],"toast":["Health Connect bağlanmadı"]}
+PROBE C14 on opening Ayarlar {"line":["Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin."],"watchHint":false,"buttons":[],"toast":[]}
+PROBE step card over the real step service
+✓ C1 the phone as reported: activity granted, Health Connect on the phone but not connected (1431 ms)
+✓ C2 activity granted, Health Connect connected but empty (109 ms)
+✓ C3 a phone never asked: yes to both (210 ms)
+✓ C4 a phone never asked: yes to activity, no to Health Connect (201 ms)
+✓ C5 a phone never asked, no Health Connect on it (Android 13 and older): yes (160 ms)
+✓ C6 activity refused for good, then switched on in the phone settings (185 ms)
+✓ C7 Health Connect has a watch writing into it, activity refused (91 ms)
+✓ C8 no step sensor, activity never asked, Play services can record, no Health Connect (99 ms)
+✓ C9 no Play services (foreground count only), activity granted, Health Connect on the phone (89 ms)
+✓ C10 Android 9: no runtime permission, no Health Connect (114 ms)
+✓ C11 the day the permission is given (recording starts today): yes to activity, no to Health Connect (222 ms)
+✓ C12 the day the permission is given, no Health Connect on the phone (150 ms)
+✓ C13 no step sensor, activity refused once, Play services can record, Health Connect on the phone (146 ms)
+✓ C14 no step sensor, activity refused for good, Play services can record, no Health Connect (59 ms)
+Tests:       14 passed, 14 total
+---- probe_card_mock.test.tsx
+PROBE B1 {"izinVer":false,"cardStillLoading":true}
+PROBE B2 {"second":"tapped again","settingsOpened":2,"listenersAfterToastTaps":2,"listenersAfterBackground":2,"listenersAfterActive":0,"rereadsOnReturn":2,"izinVerAfterReturn":false}
+PROBE B3 {"listenersHeldWhileAway":1,"listenersAfterScreenClosed":1,"listenersAfterReturn":0,"readsAfterUnmount":1,"threw":null,"consoleErrors":[]}
+PROBE B4 {"listeners":0,"saysItCouldNotOpen":false}
+PROBE B5 {"izinVer":false,"hcBagla":false,"hcAc":false,"cardText":true}
+PROBE step card over a mocked step service
+✓ B1 a mount read that never settles: is "İzin ver" there? (762 ms)
+✓ B2 the listener openStepSettings adds (348 ms)
+✓ B3 the screen is closed before the person comes back (240 ms)
+✓ B4 the settings page will not open (205 ms)
+✓ B5 the web build (108 ms)
+Tests:       5 passed, 5 total
+################ tree: parent (cf80024 parent)
+---- probe_card_real.test.tsx
+PROBE C1 on opening Ayarlar {"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C1 tap 1 on "İzin ver" (says no to Health Connect) {"shown":["HC-steps-dialog"],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C1 tap 2 on "İzin ver" (says no to Health Connect) {"shown":["HC-steps-dialog"],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C1 tap 3 on "İzin ver" (says no to Health Connect) {"shown":[],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C1 after the toast's way to Health Connect and back ("İzin ver") {"toastTapped":false,"hcOpened":0,"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C2 on opening Ayarlar {"line":["Health Connect’e adım yazan bir uygulama yok; adımlarını telefonun kendisi sayıyor."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C2 after "İzin ver" {"line":["Health Connect’e adım yazan bir uygulama yok; adımlarını telefonun kendisi sayıyor."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C3 on opening Ayarlar {"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["İzin ver","Health Connect’i aç"],"toast":[]}
+PROBE C3 after "İzin ver" {"shown":["HC-steps-dialog","AR-dialog"],"line":["Health Connect’e adım yazan bir uygulama yok; adımlarını telefonun kendisi sayıyor."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C4 after "İzin ver" {"shown":["HC-steps-dialog","AR-dialog"],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C5 on opening Ayarlar {"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["İzin ver","Health Connect’i aç"],"toast":[]}
+PROBE C5 after "İzin ver" {"shown":["AR-dialog"],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C6 on opening Ayarlar {"line":["Hareket/aktivite izni verilmemiş. İzni ver, adımların otomatik sayılsın."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C6 after "İzin ver" {"shown":[],"line":["Hareket/aktivite izni verilmemiş. İzni ver, adımların otomatik sayılsın."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin verilmedi"]}
+PROBE C6 back from the settings page {"toastTapped":true,"settingsOpened":1,"line":["Hareket/aktivite izni verilmemiş. İzni ver, adımların otomatik sayılsın."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C7 on opening Ayarlar {"line":["Health Connect’ten günlük adımların otomatik geliyor."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C8 on opening Ayarlar {"line":["Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C8 after "İzin ver" {"shown":["AR-dialog"],"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C9 on opening Ayarlar {"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["İzin ver","Health Connect’i aç"],"toast":[]}
+PROBE C10 on opening Ayarlar {"line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C11 on opening Ayarlar {"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["İzin ver","Health Connect’i aç"],"toast":[]}
+PROBE C11 after "İzin ver" {"shown":["HC-steps-dialog","AR-dialog"],"chip":["Yaklaşık","Kapalı"],"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["İzin ver","Health Connect’i aç"],"toast":["İzin alındı"]}
+PROBE C12 after "İzin ver" {"shown":["AR-dialog"],"line":["Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur."],"watchHint":false,"buttons":["İzin ver","Health Connect’i aç"],"toast":["İzin alındı"]}
+PROBE C13 on opening Ayarlar {"line":["Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C13 after "İzin ver" (no to Health Connect, yes to activity) {"shown":["HC-steps-dialog","AR-dialog"],"ar":"granted","line":["Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin alındı"]}
+PROBE C14 on opening Ayarlar {"line":["Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE C14 after "İzin ver" {"shown":[],"line":["Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin."],"watchHint":false,"buttons":["İzin ver"],"toast":["İzin verilmedi"]}
+PROBE C14 after the toast, the settings page and back {"toastTapped":true,"line":["Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin."],"watchHint":false,"buttons":["İzin ver"],"toast":[]}
+PROBE step card over the real step service
+✓ C1 the phone as reported: activity granted, Health Connect on the phone but not connected (1141 ms)
+✓ C2 activity granted, Health Connect connected but empty (178 ms)
+✓ C3 a phone never asked: yes to both (185 ms)
+✓ C4 a phone never asked: yes to activity, no to Health Connect (160 ms)
+✓ C5 a phone never asked, no Health Connect on it (Android 13 and older): yes (147 ms)
+✓ C6 activity refused for good, then switched on in the phone settings (130 ms)
+✓ C7 Health Connect has a watch writing into it, activity refused (43 ms)
+✓ C8 no step sensor, activity never asked, Play services can record, no Health Connect (105 ms)
+✓ C9 no Play services (foreground count only), activity granted, Health Connect on the phone (70 ms)
+✓ C10 Android 9: no runtime permission, no Health Connect (88 ms)
+✓ C11 the day the permission is given (recording starts today): yes to activity, no to Health Connect (188 ms)
+✓ C12 the day the permission is given, no Health Connect on the phone (179 ms)
+✓ C13 no step sensor, activity refused once, Play services can record, Health Connect on the phone (187 ms)
+✓ C14 no step sensor, activity refused for good, Play services can record, no Health Connect (169 ms)
+Tests:       14 passed, 14 total
+---- probe_card_mock.test.tsx
+PROBE B1 {"izinVer":true,"cardStillLoading":true}
+PROBE B1 after tap {"toast":true,"cardStillLoading":false}
+PROBE B2 skipped: no stepPermissionToAsk in this source
+PROBE B3 skipped: no stepPermissionToAsk in this source
+PROBE B4 skipped: no stepPermissionToAsk in this source
+PROBE B5 {"izinVer":true,"hcBagla":false,"hcAc":false,"cardText":true}
+PROBE step card over a mocked step service
+✓ B1 a mount read that never settles: is "İzin ver" there? (781 ms)
+✓ B2 the listener openStepSettings adds (4 ms)
+✓ B3 the screen is closed before the person comes back (2 ms)
+✓ B4 the settings page will not open (3 ms)
+✓ B5 the web build (119 ms)
+Tests:       5 passed, 5 total
+################ tree: src (head) service-level probes
+---- probe_steps_ios.test.ts
+PROBE IOS [{"sensor":true,"motion":"undetermined","say":"yes","before":"steps","card":"on","toast":"İzin alındı","prompts":1,"after":null,"flag":""},{"sensor":true,"motion":"undetermined","say":"no","before":"steps","card":"on","toast":"İzin verilmedi","prompts":1,"after":"steps","flag":""},{"sensor":true,"motion":"granted","say":"yes","before":null,"card":"on","toast":null,"prompts":0,"after":null,"flag":""},{"sensor":true,"motion":"granted","say":"no","before":null,"card":"on","toast":null,"prompts":0,"after":null,"flag":""},{"sensor":true,"motion":"denied","say":"yes","before":"steps","card":"off:denied","toast":"İzin verilmedi","prompts":0,"after":"steps","flag":""},{"sensor":true,"motion":"denied","say":"no","before":"steps","card":"off:denied","toast":"İzin verilmedi","prompts":0,"after":"steps","flag":""},{"sensor":false,"motion":"undetermined","say":"yes","before":null,"card":"off:no-sensor","toast":null,"prompts":0,"after":null,"flag":""},{"sensor":false,"motion":"undetermined","say":"no","before":null,"card":"off:no-sensor","toast":null,"prompts":0,"after":null,"flag":""},{"sensor":false,"motion":"granted","say":"yes","before":null,"card":"off:no-sensor","toast":null,"prompts":0,"after":null,"flag":""},{"sensor":false,"motion":"granted","say":"no","before":null,"card":"off:no-sensor","toast":null,"prompts":0,"after":null,"flag":""},{"sensor":false,"motion":"denied","say":"yes","before":null,"card":"off:no-sensor","toast":null,"prompts":0,"after":null,"flag":""},{"sensor":false,"motion":"denied","say":"no","before":null,"card":"off:no-sensor","toast":null,"prompts":0,"after":null,"flag":""}]
+PROBE IOS throw -> "steps"
+✓ walks the iPhone states (28 ms)
+✓ a pedometer that throws keeps the button (2 ms)
+Tests:       2 passed, 2 total
+---- probe_steps_throw.test.ts
+PROBE T1 {"toast":"İzin alındı","after":"steps"}
+PROBE T2 {"toast":"İzin alındı","after":null}
+PROBE T3 {"before":null,"toast":"İzin verilmedi","after":null}
+✓ T1 the permission request itself throws (46 ms)
+✓ T2 the permission read throws on both sides (2 ms)
+✓ T3 Health Connect is connected and holds steps, but its request throws; activity refused for good (2 ms)
+Tests:       3 passed, 3 total
+---- probe_steps_matrix.test.ts
+✓ walks every constellation (168 ms)
+Tests:       1 passed, 1 total
+---- matrix summary: total runs 1120 distinct 664
+{
+ "F4:hc-button-showed-no-hc-dialog": 104,
+ "F8:no-button-while-off": 36,
+ "F7:hc-button-while-card-says-off": 228,
+ "I1:izin-ver-turned-into-hc-button": 48,
+ "F3:nothing-to-ask-but-activity-permission-missing": 28,
+ "F6:izin-ver-showed-nothing": 16,
+ "F3b:null-no-sensor-activity-missing": 68,
+ "F5:hc-button-raised-activity-dialog": 128
+}
+{
+ "Health Connect’i bağla / Health Connect bağlandı => button after: null": 112,
+ "Health Connect’i bağla / Health Connect bağlanmadı => button after: health-connect": 216,
+ "İzin ver / İzin alındı => button after: null": 64,
+ "İzin ver / İzin verilmedi => button after: steps": 128,
+ "İzin ver / İzin alındı => button after: health-connect": 48
+}
+################ new tests of 05d17c7 against the PARENT source (tree parent_nt = cf80024 + the two test files of 05d17c7)
+steps.test.ts -t 'what Ayarlar still has to ask for': 4 failed, 32 skipped; each: TypeError: (0 , _steps.stepPermissionToAsk) is not a function
+screens.test.tsx -t 'a step permission refused in Ayarlar|the step card takes|offers Health Connect under its own name': 3 failed, 398 skipped; each: 'Received function did not throw' at screens.test.tsx:7964:68, 7982:68, 7994:68
+################ React Compiler over settings.tsx (tools/compiler_check.js)
+tree parent:
+{"file":"apps/mobile/src/app/(app)/settings.tsx","kinds":{"CompileSuccess":4,"CompileError":2}}
+   CompileError  line 284 (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause
+   CompileError  line 554 React Compiler has skipped optimizing this component because one or more React ESLint rules were disabled
+   compiled output uses the compiler runtime: true
+tree src:
+{"file":"apps/mobile/src/app/(app)/settings.tsx","kinds":{"CompileSuccess":4,"CompileError":2}}
+   CompileError  line 299 (BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause
+   CompileError  line 569 React Compiler has skipped optimizing this component because one or more React ESLint rules were disabled
+   compiled output uses the compiler runtime: true
+################ mutation checks: see mutations.txt

@@ -1,0 +1,168 @@
+--- src/apps/mobile/src/app/(app)/settings.tsx	2026-12-28 20:51:33.000000000 +0000
++++ fix/apps/mobile/src/app/(app)/settings.tsx	2026-12-28 22:27:46.749949982 +0000
+@@ -11,7 +11,7 @@
+ } from '@koydum/shared';
+ import * as Application from 'expo-application';
+ import { router } from 'expo-router';
+-import { useEffect, useRef, useState } from 'react';
++import { useEffect, useEffectEvent, useRef, useState } from 'react';
+ import {
+   AppState,
+   Linking,
+@@ -129,9 +129,10 @@
+  * has nothing to retry. A push slot the server said nothing about (`null`, an
+  * older one) keeps it.
+  */
+-function pushRetryHelps(push: PushRegistration | null, slotHere: boolean | null): boolean {
++function pushRetryHelps(push: PushRegistration | null, slotHere: boolean | null | undefined): boolean {
+   if (!push) return false;
+-  if (push.token) return slotHere !== true;
++  // undefined: the slot read is still out, and nobody knows yet whose it is
++  if (push.token) return slotHere === false || slotHere === null;
+   return push.reason === undefined || push.reason === 'denied' || push.reason === 'error';
+ }
+ 
+@@ -602,8 +603,8 @@
+   /** Android's battery and alarm switches; null where there are none (iOS, web, Expo Go) */
+   const [background, setBackground] = useState<BackgroundHealth | null>(null);
+   const [deleting, setDeleting] = useState(false);
+-  /** whether the account's push slot is this phone's; null until known (`readPushSlot`) */
+-  const [slotHere, setSlotHere] = useState<boolean | null>(null);
++  /** whether the account's push slot is this phone's; undefined until read (`readPushSlot`), null when the server does not say */
++  const [slotHere, setSlotHere] = useState<boolean | null | undefined>(undefined);
+   const [passwordOpen, setPasswordOpen] = useState(false);
+   const [serverOpen, setServerOpen] = useState(false);
+ 
+@@ -623,8 +624,9 @@
+    */
+   const refreshPush = async (
+     options: { askAgain?: boolean } = {}
+-  ): Promise<{ result: PushRegistration; sendFailed: boolean } | null> => {
++  ): Promise<{ result: PushRegistration; sendFailed: boolean; sendMessage?: string } | null> => {
+     let sendFailed = false;
++    let sendMessage: string | undefined;
+     const signedInAs = useAuth.getState().me?.id;
+     setPushBusy(true);
+     try {
+@@ -642,14 +644,20 @@
+           // as the bridge does: logout clears only the token stored here
+           await setItem(StorageKeys.pushToken, result.token);
+           setSlotHere(true);
+-        } catch {
++        } catch (err) {
++          // a 401 has ended the session by now (lib/api): nothing is said over the login screen
++          if (!stillSignedInAs(signedInAs)) return null;
+           // the inbox still works without a registered token
+           sendFailed = true;
++          // the server's own words when it did answer; a phone without signal gets the plain advice
++          if (err instanceof ApiError && !err.isNetwork) sendMessage = err.message;
++          // not sent: the slot stays as it was read, or is not known
++          setSlotHere((was) => (was === undefined ? null : was));
+         }
+       } else {
+         setSlotHere(slotIsHere(fresh));
+       }
+-      return { result, sendFailed };
++      return { result, sendFailed, sendMessage };
+     } finally {
+       setPushBusy(false);
+     }
+@@ -660,11 +668,11 @@
+   const retryPush = async () => {
+     const outcome = await refreshPush();
+     if (!outcome) return;
+-    const { result, sendFailed } = outcome;
++    const { result, sendFailed, sendMessage } = outcome;
+     if (sendFailed) {
+       toast({
+         title: 'Sunucuya haber veremedim',
+-        body: 'Bağlantın gelince bir daha bas.',
++        body: sendMessage ?? 'Bağlantın gelince bir daha bas.',
+         kind: 'danger',
+       });
+     } else if (result.reason === 'denied') {
+@@ -778,6 +786,7 @@
+           if (!cancelled) setSlotHere(true);
+         } catch {
+           // the inbox still works without a registered token
++          if (!cancelled) setSlotHere(null);
+         }
+       } else if (!cancelled) {
+         setSlotHere(slotIsHere(fresh));
+@@ -789,6 +798,19 @@
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, []);
+ 
++  // The permission and the slot change outside the app (the phone's settings,
++  // another phone of the account), and a card without a button has no other
++  // way to notice. Looks, never asks, and not while a try is already running.
++  const lookAtPushAgain = useEffectEvent(() => {
++    if (!pushBusy) void refreshPush({ askAgain: false });
++  });
++  useEffect(() => {
++    const sub = AppState.addEventListener('change', (state) => {
++      if (state === 'active') lookAtPushAgain();
++    });
++    return () => sub.remove();
++  }, []);
++
+   const save = (body: Parameters<typeof updateMe.mutate>[0], okMessage: string) => {
+     updateMe.mutate(body, {
+       onSuccess: () => toast({ title: okMessage, kind: 'success' }),
+@@ -918,8 +940,8 @@
+     }
+   };
+ 
+-  // The notification switch lives in system settings too: open KOYDUM's page,
+-  // look again when the user comes back.
++  // The notification switch lives in system settings too: open KOYDUM's page.
++  // The screen looks again by itself on the way back (`lookAtPushAgain`).
+   const openPushSettings = async () => {
+     if (!(await openAppSettings())) {
+       toast({
+@@ -927,14 +949,7 @@
+         body: 'Ayarlar → Uygulamalar → KOYDUM → Bildirimler yolundan aç.',
+         kind: 'danger',
+       });
+-      return;
+     }
+-    const sub = AppState.addEventListener('change', (state) => {
+-      if (state !== 'active') return;
+-      sub.remove();
+-      // looks, never asks: a switch left off over there is not met by a dialog here
+-      void refreshPush({ askAgain: false });
+-    });
+   };
+ 
+   // The switch lives in system settings; we can only open the page and look
+@@ -1288,12 +1303,13 @@
+         <Text variant="tiny" muted style={styles.blockTop}>
+           {pushStatus.detail}
+         </Text>
+-        <View style={styles.buttonRow}>
+-          {/* Android stops asking after the second no; from then on only this page can fix it */}
+-          {push?.reason === 'denied' ? (
+-            <Button title="Ayarları aç" size="sm" onPress={() => void openPushSettings()} />
+-          ) : null}
+-          {pushRetryHelps(push, slotHere) ? (
++        {/* no row without a button: its top margin alone left a blank strip under the text */}
++        {pushRetryHelps(push, slotHere) ? (
++          <View style={styles.buttonRow}>
++            {/* Android stops asking after the second no; from then on only this page can fix it */}
++            {push?.reason === 'denied' ? (
++              <Button title="Ayarları aç" size="sm" onPress={() => void openPushSettings()} />
++            ) : null}
+             <Button
+               title="Tekrar dene"
+               variant="secondary"
+@@ -1301,8 +1317,8 @@
+               loading={pushBusy}
+               onPress={() => void retryPush()}
+             />
+-          ) : null}
+-        </View>
++          </View>
++        ) : null}
+       </Card>
+ 
+       {/* ------------------------------------- background: Android build only */}

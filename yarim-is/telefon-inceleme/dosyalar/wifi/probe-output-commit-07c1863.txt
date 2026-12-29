@@ -1,0 +1,119 @@
+PASS src/__tests__/probe.expofetch.test.ts
+  ● Console
+      http://192.168.1.20:4000 [hang]
+         raw fetch rejection: name=Error instanceofError=true message=fetch failed: Fetch request has been canceled
+         ApiError: code=network status=0 message=Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.
+      http://192.168.1.20:4000 [refuse]
+         raw fetch rejection: name=Error instanceofError=true message=fetch failed: Failed to connect to /192.168.1.20:4000
+         ApiError: code=network status=0 message=Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.
+      https://abc.trycloudflare.com [hang]
+         raw fetch rejection: name=Error instanceofError=true message=fetch failed: Fetch request has been canceled
+         ApiError: code=network status=0 message=Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.
+      https://abc.trycloudflare.com [refuse]
+         raw fetch rejection: name=Error instanceofError=true message=fetch failed: Failed to connect to /192.168.1.20:4000
+         ApiError: code=network status=0 message=Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.
+PASS src/__tests__/probe.wifi.test.tsx
+  ● Console
+      A home address, phone on mobile data (request hangs until the 6 s abort)  (http://192.168.1.20:4000)
+      t=0s  (no strip)
+      t=20s  Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.  [label: Sunucuya ulaşılamıyor, önce Wi-Fi’ye bak]
+      t=132s  Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →  [label: Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak, aynı ağdaysan yeni adresi yaz]
+      B home address, another Wi-Fi (connection refused at once)  (http://192.168.1.20:4000)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.  [label: Sunucuya ulaşılamıyor, önce Wi-Fi’ye bak]
+      t=120s  Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →  [label: Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak, aynı ağdaysan yeni adresi yaz]
+      C home address, another device answers 404 at that address  (http://192.168.1.20:4000)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →  [label: Sunucuya ulaşılamıyor, adresi düzenle]
+      t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →  [label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz]
+      D home address, a portal answers 511  (http://192.168.1.20:4000)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →  [label: Sunucuya ulaşılamıyor, adresi düzenle]
+      t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →  [label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz]
+      E home address, a page answers 200 (portal or another host)  (http://192.168.1.20:4000)
+      t=0s  (no strip)
+      F bare host name on the home network, phone on mobile data  (http://macbook:4000)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum, internetin var mı? Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →  [label: Sunucuya ulaşılamıyor, adresi düzenle]
+      t=120s  Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →  [label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz]
+      G router-given name (.lan), phone on mobile data  (http://sunucu.lan:4000)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum, internetin var mı? Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →  [label: Sunucuya ulaşılamıyor, adresi düzenle]
+      t=120s  Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →  [label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz]
+      H tunnel, phone has no internet  (https://abc.trycloudflare.com)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum, internetin var mı? Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →  [label: Sunucuya ulaşılamıyor, adresi düzenle]
+      t=120s  Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →  [label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz]
+      I tunnel, Cloudflare answers 530  (https://abc.trycloudflare.com)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →  [label: Sunucuya ulaşılamıyor, adresi düzenle]
+      t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →  [label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz]
+      J web build next to its own server, server stopped  (http://localhost:4000)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →  [label: Sunucuya ulaşılamıyor, adresi düzenle]
+      t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →  [label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz]
+      K IPv6 home address (ULA)  (http://[fd12:3456::20]:4000)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum, internetin var mı? Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →  [label: Sunucuya ulaşılamıyor, adresi düzenle]
+      t=120s  Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →  [label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz]
+      L mDNS name  (http://macbook.local:4000)
+      t=0s  (no strip)
+      t=20s  Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.  [label: Sunucuya ulaşılamıyor, önce Wi-Fi’ye bak]
+      t=132s  Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →  [label: Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak, aynı ağdaysan yeni adresi yaz]
+      M Tailscale address  (http://100.101.102.103:4000)
+      t=0s  (no strip)
+      t=8s  Sunucuya bağlanamıyorum, internetin var mı? Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →  [label: Sunucuya ulaşılamıyor, adresi düzenle]
+      t=120s  Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →  [label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz]
+      baked-in home address, mobile data
+      t=0s  (no strip)
+      t=20s  Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.  [label: Sunucuya ulaşılamıyor, önce Wi-Fi’ye bak]
+      192.168.1.20 -> http://192.168.1.20:4000 | local=true loopback=false needsSameNetwork=true
+      192.168.1.20:4000 -> http://192.168.1.20:4000 | local=true loopback=false needsSameNetwork=true
+      10.0.0.5 -> http://10.0.0.5:4000 | local=true loopback=false needsSameNetwork=true
+      172.16.4.2 -> http://172.16.4.2:4000 | local=true loopback=false needsSameNetwork=true
+      172.31.255.1 -> http://172.31.255.1:4000 | local=true loopback=false needsSameNetwork=true
+      172.32.0.1 -> http://172.32.0.1:4000 | local=false loopback=false needsSameNetwork=false
+      169.254.10.20 -> http://169.254.10.20:4000 | local=false loopback=false needsSameNetwork=false
+      100.64.0.7 -> http://100.64.0.7:4000 | local=false loopback=false needsSameNetwork=false
+      100.101.102.103 -> http://100.101.102.103:4000 | local=false loopback=false needsSameNetwork=false
+      macbook -> http://macbook:4000 | local=false loopback=false needsSameNetwork=false
+      macbook:4000 -> http://macbook:4000 | local=false loopback=false needsSameNetwork=false
+      macbook.local -> http://macbook.local:4000 | local=true loopback=false needsSameNetwork=true
+      MacBook-Pro.local -> http://macbook-pro.local:4000 | local=true loopback=false needsSameNetwork=true
+      sunucu.lan -> https://sunucu.lan | local=false loopback=false needsSameNetwork=false
+      sunucu.home -> https://sunucu.home | local=false loopback=false needsSameNetwork=false
+      pc.fritz.box -> https://pc.fritz.box | local=false loopback=false needsSameNetwork=false
+      sunucu.home.arpa -> https://sunucu.home.arpa | local=false loopback=false needsSameNetwork=false
+      localhost -> http://localhost:4000 | local=true loopback=true needsSameNetwork=false
+      127.0.0.1 -> http://127.0.0.1:4000 | local=true loopback=true needsSameNetwork=false
+      0.0.0.0 -> http://0.0.0.0:4000 | local=false loopback=true needsSameNetwork=false
+      [::1]:4000 -> http://[::1]:4000 | local=false loopback=true needsSameNetwork=false
+      http://[fe80::1]:4000 -> http://[fe80::1]:4000 | local=false loopback=false needsSameNetwork=false
+      http://[fd12:3456::20]:4000 -> http://[fd12:3456::20]:4000 | local=false loopback=false needsSameNetwork=false
+      abc.trycloudflare.com -> https://abc.trycloudflare.com | local=false loopback=false needsSameNetwork=false
+      koydum.example.com -> https://koydum.example.com | local=false loopback=false needsSameNetwork=false
+      10.example.com -> https://10.example.com | local=true loopback=false needsSameNetwork=true
+      http://192.168.1.20.nip.io:4000 -> http://192.168.1.20.nip.io:4000 | local=true loopback=false needsSameNetwork=true
+      http://192.168.1.20:4000
+         failed   [network] Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.
+         timeout  [timeout] Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.
+      http://macbook:4000
+         failed   [network] Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.
+         timeout  [timeout] Sunucu cevap vermedi. Bağlantını kontrol et.
+      http://localhost:4000
+         failed   [network] Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.
+         timeout  [timeout] Sunucu cevap vermedi. Bağlantını kontrol et.
+      http://127.0.0.1:4000
+         failed   [network] Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.
+         timeout  [timeout] Sunucu cevap vermedi. Bağlantını kontrol et.
+      https://abc.trycloudflare.com
+         failed   [network] Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.
+         timeout  [timeout] Sunucu cevap vermedi. Bağlantını kontrol et.
+      http://100.101.102.103:4000
+         failed   [network] Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.
+         timeout  [timeout] Sunucu cevap vermedi. Bağlantını kontrol et.
+Test Suites: 2 passed, 2 total
+Tests:       17 passed, 17 total
+Snapshots:   0 total
+Time:        2.573 s
+Ran all test suites matching /src\/__tests__\/probe.wifi.test.tsx|src\/__tests__\/probe.expofetch.test.ts/i.

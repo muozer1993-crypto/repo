@@ -1,0 +1,1132 @@
+Independent review of the four phone fixes on claude/telefonda-gorulenler (05d17c7, d94210f, 52ee12e, 07c1863).
+One reviewer and one adversarial verifier per fix. Nothing was changed on that branch; no finding below has been fixed.
+
+====================================================================================================
+REVIEW - steps
+====================================================================================================
+commit: 05d17c7
+solves_symptom: yes
+causal_chain: ROOT CAUSE (read, parent cf80024): apps/mobile/src/app/(app)/settings.tsx:1286-1292 rendered the 'İzin ver' button unconditionally in the step card's button row. Nothing could take it away: no grant, no restart, no platform (the web build showed it too). askStepPermission (cf80024 settings.tsx:801-824) showed 'İzin alındı' whenever requestStepPermission() answered true, and on Android that is true on every tap once ACTIVITY_RECOGNITION is granted (steps.native.ts:281-285 answers true on an existing grant, with no dialog). So the phone showed a yes above a button that could not leave. A restart would not have removed it.
+
+REPRODUCED AT THE PARENT (run): the real SettingsScreen over the real steps.native.ts and a simulated Android phone, parent source. In scenarios C1-C5 (Health Connect absent / on the phone / connected and empty; permission granted or just granted) every tap gives 'İzin alındı' and the buttons are still ['İzin ver'].
+
+THE CHANGE: the button is rendered only while stepAsk === 'steps' (07c1863 settings.tsx:1389-1397). stepAsk comes from the new stepPermissionToAsk() (steps.native.ts:490-504). It is read on mount (settings.tsx:748-761), again by refreshSteps() (728-735) after every tap and before the toast (868-869), and on the way back from the settings page that the refusal toast opens (889-896).
+
+WHY TOAST AND BUTTON CANNOT DISAGREE (read, library source): the toast is 'İzin alındı' when ensureAndroidStepPermission() is true, i.e. when Pedometer.getPermissionsAsync(), or the status requestPermissionsAsync() returns, is 'granted' (steps.native.ts:284-290). On API 29+ both are ContextCompat.checkSelfPermission(android.permission.ACTIVITY_RECOGNITION): expo-sensors 57.0.2 PedometerModule.kt:44-60; expo-modules-core 57.0.17 PermissionsService.kt:131-143 (the request resolves with a fresh read), 145-157, 238-250. stepPermissionToAsk() answers 'steps' only when that same getPermissionsAsync() is not 'granted' (steps.native.ts:499, 506-513). The Recording API module checks the same permission (apps/mobile/modules/koydum-steps/android/.../KoydumStepsModule.kt:132-135). The second way to a true, a Health Connect that was granted and holds steps (steps.native.ts:474), is met by :498 (connected and holding steps answers null). Below API 29 expo answers 'granted' with no permission at all, so 'steps' is never answered there.
+
+RUN ON HEAD: (1) A matrix of 1120 runs (664 distinct): API 28/35 x step sensor yes/no x activity permission never asked / granted / refused once / refused for good x Health Connect absent / on the phone / on the phone and no longer asking / connected empty / connected with steps x Play services recording ok / too old / unsupported / no module x the answers given, each walked through the real stepPermissionToAsk, then requestStepPermission, then stepPermissionToAsk again. 0 runs end with 'İzin alındı' and 'steps'; 0 end with 'İzin verilmedi' and anything but 'steps'; every card that reads 'denied' has the button. After 'İzin alındı' the answer is null in 64 runs and 'health-connect' in 48. (2) Screen probes: a phone with the permission already given shows no 'İzin ver' on opening Ayarlar (C1, C2, C9, C10); never asked, then yes: 'İzin alındı' and the button is gone (C3, C4, C5, C11, C12); refused for good, toast, settings page, switched on, back: the card reads itself again and the button is gone (C6; the parent did not read again). (3) iPhone branch: never asked shows the button, allow removes it, refuse keeps it; granted shows none; no pedometer shows none.
+
+WHAT STANDS THERE INSTEAD: nothing when the phone has no Health Connect or it is connected. 'Health Connect’i bağla' with a line about a watch when Health Connect is on the phone and KOYDUM was never allowed in it, which is any Android 14+ phone until it is connected; it does not go away by itself. That button asks Health Connect first (steps.native.ts:452-468) and its toast is decided by what is still left to ask afterwards (settings.tsx:905), so it cannot say yes and stay either.
+
+BUTTON GONE WHILE SOMETHING IS NOT GRANTED: only (a) Health Connect connected and holding steps while the activity permission is missing, on purpose (steps.native.ts:497-498), and (b) phones without a step sensor (finding no-step-sensor-answers).
+
+LEFT ONLY IN THEORY: 'İzin alındı' with the button still up needs the permission request to reject while the permission read answers 'not granted' (probe T1). Expo's request path resolves with a denied answer when it cannot ask (PermissionsService.kt:293-309) and rejects only when its permissions module is missing, where the read rejects as well.
+
+NOT CHECKED: nothing ran on a phone. That a Xiaomi-family system reports the grant through checkSelfPermission like stock Android is platform behaviour I could not check; but toast and button read that same value, so they move together whatever it says.
+findings:
+  [1]
+    id: step-buttons-wait-for-push-registration
+    title: The step card's buttons now wait for push registration to settle
+    severity: low
+    where: apps/mobile/src/app/(app)/settings.tsx:748-761 (state at :597, buttons at :1389-1406)
+    what: stepAsk starts as null and is first set inside the one Promise.all that also awaits registerForPush({ askAgain: false }) and five other reads. Until all seven settle the row has neither 'İzin ver' nor 'Health Connect’i bağla'. At the parent the card's text waited in the same way, but 'İzin ver' was on screen from the first frame and a tap on it read the card again. Met on a build with Firebase when the connection hangs: the push token call is an HTTPS request with no timeout. The owner's APK should not meet it: without Firebase the token call fails before any network (notifications.ts:152-166). A read that throws never hides the button: every one of the seven catches, and stepPermissionToAsk's own catch answers 'steps'.
+    evidence: RUN, probe B1 in dosyalar/steps/src/apps/mobile/src/__tests__/probe_card_mock.test.tsx (same file under dosyalar/steps/parent/apps/mobile/src/__tests__/; output in dosyalar/steps/probe_results.txt): registerForPush left pending, stepPermissionToAsk answering 'steps'. Head: {izinVer:false, cardStillLoading:true}. Parent: {izinVer:true}, and after a tap {toast:true, cardStillLoading:false}. READ: apps/mobile/src/services/notifications.ts:152 awaits getExpoPushTokenAsync; node_modules/expo-notifications/build/getExpoPushTokenAsync.js:71 is a bare fetch; node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/modules/network/OkHttpClientProvider.kt:52-54 sets connect, read and write timeouts to 0. Not established: how long such a request hangs on a real phone before the system gives it up.
+    repro: Android build made with google-services.json, notifications allowed, physical-activity permission not given. Join a Wi-Fi that carries no traffic (not airplane mode, which fails at once) and open Ayarlar: the step card stays on 'Sensöre bakıyorum…' with an empty button row until the token request ends. In jest: let registerForPush return a promise that never settles and render SettingsScreen.
+    suggested_fix: In the mount effect read the step card in its own async block (getStepAvailability, stepPermissionToAsk, healthConnectBackgroundMissing, then setSteps / setStepAsk / setHcBackgroundMissing under the same cancelled flag) instead of inside the Promise.all with registerForPush. That frees the card's text as well.
+  [2]
+    id: install-line-beside-connect-button
+    title: Card says 'Health Connect kur' directly above 'Health Connect’i bağla'
+    severity: low
+    where: apps/mobile/src/app/(app)/settings.tsx:1378 (shown together with :1382-1386 and :1398-1406)
+    what: While the count is 'approximate' and Health Connect is on the phone but not connected, the card reads 'Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur.' and right under it the new line '…Health Connect’i de bağla…' and the new button 'Health Connect’i bağla'. 'kur' (install) is wrong on a phone where the code has just found Health Connect installed, and the two lines give different advice. Who sees it: an Android 14+ user who has not connected Health Connect, on the day the permission is given (recording started today, so the count is still 'approximate'), right after 'İzin alındı'; and for good on a phone whose Play services cannot record. Line 1378 is older than the commit and the parent showed it beside 'Health Connect’i aç'; the commit is what knows Health Connect is there and sets the contradicting line and button next to it.
+    evidence: RUN, probes C11 and C9 in dosyalar/steps/src/apps/mobile/src/__tests__/probe_card_real.test.tsx (the real SettingsScreen over the real steps.native.ts and a simulated Android phone; output in dosyalar/steps/probe_results.txt). C11 (never asked, Health Connect on the phone, recording starts today; no to Health Connect, yes to activity), after 'İzin ver': chip 'Yaklaşık', line 'Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur.', watchHint true, buttons ['Health Connect’i bağla'], toast 'İzin alındı'. C9 (no usable Play services, permission granted, Health Connect on the phone): the same pair on opening. READ: steps.native.ts:419 'approximate: await recordingStartedToday()'.
+    repro: Fresh install (or cleared data) on a phone with Health Connect, Android 14 or newer. Ayarlar, 'İzin ver', cancel Health Connect's screen, allow physical activity. The same day the card shows the 'kur' sentence above the 'bağla' line and button.
+    suggested_fix: When stepAsk === 'health-connect' leave 'Kesin sonuç için Health Connect kur.' out of the approximate line (the line and button below already say what to do), or keep one sentence that says 'bağla'.
+  [3]
+    id: no-step-sensor-answers
+    title: On a phone without a step sensor the button logic and the card disagree
+    severity: low
+    where: apps/mobile/src/services/steps.native.ts:499-500 (against :415-420); apps/mobile/src/services/steps.ts:42-47; SPEC.md:1286
+    what: stepPermissionToAsk asks for the phone's own permission only when Pedometer.isAvailableAsync() is true, while getStepAvailability lets Play services' recording count without looking at the sensor. On a phone with no TYPE_STEP_COUNTER: (a) while the physical-activity permission is missing there is no 'İzin ver' any more, though the parent had it and, in the code's own model, granting it turns recording on. The app still raises the dialog once per start while Android allows it (steps.native.ts:324-332), so the one left with no way on this card is a phone that refused for good. (b) If Health Connect is on the phone, 'health-connect' is answered although the phone does not count: the card reads 'Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin.' above '…Health Connect’i de bağla, onun adımları da sayılsın.', and that button also raises Android's physical-activity dialog. steps.ts:42-47 and SPEC.md:1286 both define 'health-connect' as 'the phone counts by itself'. Rare phones only. Whether Play services can count on a phone with no hardware step counter could not be established here (Google's Recording API guide names only the permission and a Play services version); if it cannot, (a) loses nothing and (b) with the two descriptions remains.
+    evidence: RUN, probes C8, C13, C14 in dosyalar/steps/src/apps/mobile/src/__tests__/probe_card_real.test.tsx, head against parent (output in dosyalar/steps/probe_results.txt). C8 (no sensor, never asked, Play services can record, no Health Connect): head shows the no-sensor line and no button; parent shows 'İzin ver', then Android's dialog, then 'Adımlarını telefon kendisi sayıyor…'. C14 (same, refused for good): head no button; parent 'İzin ver', 'İzin verilmedi', toast, settings. C13 (no sensor, Health Connect on the phone): head shows the no-sensor line, the watch line and 'Health Connect’i bağla'; the tap raises Health Connect's dialog and then Android's. Matrix (dosyalar/steps/probe_matrix.json): 68 runs answer null with no sensor and the permission missing; 228 runs answer 'health-connect' while the card reads no-sensor; in 128 runs the Health Connect button raised the activity dialog, none of them with a sensor. apps/mobile/src/__tests__/steps.test.ts:185-189 pins the null on purpose.
+    repro: Simulated phone (no real one here): Pedometer.isAvailableAsync false, ACTIVITY_RECOGNITION refused for good, KoydumSteps status 'no-permission' and 'ok' once granted, no Health Connect. Open Ayarlar: 'Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin.' and an empty button row; at the parent the same card had 'İzin ver'.
+    suggested_fix: Answer 'steps' when the permission is missing and either the sensor exists or recordingStatus() says 'no-permission' (the recording module is there and only the permission is missing). Describe 'health-connect' in steps.ts and SPEC.md:1286 as 'the phone's own permission is not what is missing', and on a card that reads no-sensor word the Health Connect line without 'de/da'.
+tests_checked: RUN AGAINST THE PARENT SOURCE: a plain copy of cf80024 with only apps/mobile/src/__tests__/steps.test.ts and screens.test.tsx replaced by their 05d17c7 versions (dosyalar/steps/parent_nt; settings.tsx, steps.native.ts and steps.ts checked byte-identical to cf80024).
+- steps.test.ts, describe 'what Ayarlar still has to ask for' (4 tests; lines 156-190 at 07c1863): all 4 FAIL there, but only with 'TypeError: stepPermissionToAsk is not a function'. The export does not exist at the parent, so this failure says nothing about behaviour.
+- screens.test.tsx, the three tests of the commit ('a step permission refused in Ayarlar leaves a toast that opens the settings page', 'the step card takes "İzin ver" away once it is given', 'offers Health Connect under its own name when only that is left, and says if it was refused'; lines 8000, 8024, 8042 at 07c1863): all 3 FAIL there at the assertion that 'İzin ver' is absent ('Received function did not throw', lines 7964, 7982, 7994 of the 05d17c7 file). These do catch the reported bug.
+
+RUN ON THE COMMIT AND ON HEAD: at 05d17c7 the 4 service tests and the related screen tests pass; on head steps.test.ts passes 36/36 and the describes 'a permission the phone said no to' and the Health Connect background one pass (28 tests). Later commits of the branch change neither the step card nor these tests (git diff 05d17c7 07c1863).
+
+MUTATIONS (run in a copy of 05d17c7, each file restored afterwards; log in dosyalar/steps/mutations.txt).
+Caught: the mount read no longer sets stepAsk (3 fail); the refusal toast opens settings without the read on return (1 fails); the sensor gate removed (1 fails); '!connected' removed (1 fails); 'connected with steps answers null' removed (1 fails).
+NOT caught, every test stays green: the iPhone branch inverted (granted asks, not granted does not); the catch answering null instead of 'steps'; androidStepsGranted's catch answering false; openStepSettings never removing its listener (whole screens.test.tsx 401/401); 'Health Connect’i aç' no longer hidden at 'health-connect' (401/401); the watch line deleted (401/401).
+
+GAPS: no test walks requestStepPermission() and stepPermissionToAsk() over the same phone. The screen tests mock the whole step service and set both answers by hand, so the agreement that is the heart of the fix is pinned only piece by piece (my matrix probe did walk it: 0 disagreements in 1120 runs). No iPhone test at all. No test of 'a phone that will not answer keeps the button'. None of 'health-connect' on a phone without a sensor, of the listener's removal, of unmount, of a second tap on the toast, or that the web card has no button (the default mock is the web answer, but nothing asserts it). The React Compiler is not applied under jest; I ran babel-plugin-react-compiler over settings.tsx at both commits: it skips SettingsScreen at both (eslint-disable at settings.tsx:789), so the app runs this screen as the tests do.
+ships_by:
+  eas_update_enough: True
+  needs_new_apk: False
+  needs_server_update: False
+  evidence: RUN (git, read-only): 'git show --name-only 05d17c7' lists five files, all JS/TS under apps/mobile/src: app/(app)/settings.tsx, services/steps.native.ts, services/steps.ts and two test files. 'git diff --stat cf80024 07c1863' over apps/mobile/app.json, apps/mobile/package.json, package.json, package-lock.json, apps/mobile/modules and apps/mobile/eas.json is empty: no native dependency, permission, plugin or module changes on the whole branch. The only change outside the app on the branch is apps/server/src/routes/invites.ts with its test, from another commit; the step card calls no server route. Native calls the new code makes, each counted with 'git grep -c -F' in non-test source at cf80024: Pedometer.isAvailableAsync 3, Pedometer.getPermissionsAsync 3, hc.getSdkStatus 2, hc.initialize 2, hc.getGrantedPermissions 2, hc.aggregateRecord 2, hc.requestPermission 2, openHealthConnectSettings 7, AppState.addEventListener 15, Linking.openSettings 1. All of them were already called by the JavaScript the installed binary runs; the only import the commit adds is a type. READ: apps/mobile/app.json at 07c1863 has version 1.1.1, runtimeVersion '1.1.0', updates.url and fallbackToCacheTimeout 0; apps/mobile/eas.json's preview profile has channel 'preview' and buildType apk; README.md:312 gives 'eas update --channel preview --message ...'. The update carries the whole bundle of the branch, not this commit alone; this commit adds no need of its own. NOT ESTABLISHED: that the APK on the phone was built with the preview profile (README.md:260 says to); one built with another profile listens to another channel and would not receive it.
+device_checks:
+  - 1. Get the fix onto the phone. After 'eas update --channel preview' has been published from the branch: open KOYDUM, wait for the yellow 'Güncelleme hazır' card on the home screen and tap 'Yenile' (or close the app completely and open it twice). Expected: the app restarts by itself; the version at the bottom of Ayarlar still reads 1.1.1. If nothing arrives after several minutes on a working connection, the APK is not listening to the preview channel.
+  - 2. Starting state as reported (physical-activity permission already given). Open Ayarlar and look at 'Adım sayacı'. Expected: there is no 'İzin ver' button. Either the row under the text is empty, or, on a phone that has Health Connect where KOYDUM was never allowed in it, there is the line 'Kolunda saat ya da bileklik varsa Health Connect’i de bağla, onun adımları da sayılsın.' and one button 'Health Connect’i bağla'. Write down which of the two the phone shows and the text line above it.
+  - 3. Only if 'Health Connect’i bağla' is there: tap it. Expected: Health Connect's own permission screen for KOYDUM (Adımlar) opens, not Android's 'Fiziksel aktivite' window. Cancel it: toast 'Health Connect bağlanmadı', the button stays. Allow it instead: toast 'Health Connect bağlandı', and the button and the watch line go at once. If no screen opens and 'Health Connect bağlanmadı' comes immediately, Health Connect has stopped asking (it does after two refusals): go on with step 4.
+  - 4. Tap the 'Health Connect bağlanmadı' toast within 8 seconds. Expected: Health Connect opens. Check that the way the toast names exists on this phone under these names: 'Uygulama izinleri', then KOYDUM, then Adımlar. Switch Adımlar on and go back to KOYDUM. Expected: without touching anything the button and the watch line are gone; the text is now 'Health Connect’e adım yazan bir uygulama yok; adımlarını telefonun kendisi sayıyor.' or, once Health Connect holds steps, 'Health Connect’ten günlük adımların otomatik geliyor.' (then perhaps with 'Arka planda da okusun').
+  - 5. Bring 'İzin ver' back. Phone settings, Uygulamalar, KOYDUM, İzinler, Fiziksel aktivite, İzin verme (Android closes the app). Open KOYDUM; if the physical-activity window comes up by itself, refuse it. Open Ayarlar. Expected: chip 'Kapalı', text 'Hareket/aktivite izni verilmemiş. İzni ver, adımların otomatik sayılsın.', and 'İzin ver' is shown. (If Health Connect is connected and already holds steps, the card stays 'Açık' with no 'İzin ver': intended, the steps come from there.)
+  - 6. The reported fault. Tap 'İzin ver' and allow in Android's window (where Health Connect is not connected its screen comes first; answer it either way). Expected: toast 'İzin alındı / Adımların artık otomatik sayılabilir.' and at the same moment, without leaving the screen or restarting, 'İzin ver' is gone (nothing in its place, or 'Health Connect’i bağla' as in step 2). If no window appears and 'İzin verilmedi' comes instead, Android has stopped asking: do step 7 and expect the same end.
+  - 7. Refusal. Repeat step 5, then tap 'İzin ver' and refuse until Android no longer shows its window (at most twice). Expected each time: toast 'İzin verilmedi / Dokun, ayarları açayım: Fiziksel aktivite iznini aç.' and the button stays. Tap the toast: KOYDUM's page in the phone's settings opens. Under İzinler switch Fiziksel aktivite on and come back with the back key. Expected: without tapping anything the card reads itself again; 'İzin ver' is gone and the chip is no longer 'Kapalı'. Before the fix the card stayed as it was.
+  - 8. Close KOYDUM completely, open it, go to Ayarlar. Expected: the same card as before closing, still without 'İzin ver'.
+  - 9. Airplane mode on, open Ayarlar. Expected: the step card leaves 'Sensöre bakıyorum…' within a second or two and shows the same buttons as online.
+  - 10. Only on a fresh install or after clearing KOYDUM's data, on the day the permission is given: read the card right after 'İzin alındı'. Expected with the code as it is: chip 'Yaklaşık' and 'Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur.', on a phone with Health Connect directly above 'Health Connect’i bağla' (finding install-line-beside-connect-button). From the next day: 'Açık' and 'Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir.'
+  - 11. If other devices are at hand. An Android 13 or older phone without the Health Connect app: after step 6 there is no button in the row at all (on the first day only the grey 'Health Connect’i aç'). An iPhone build: before Motion is answered 'İzin ver' is shown; tap and allow: 'İzin alındı' and the button goes; refuse: 'İzin verilmedi', the button stays and the toast opens Settings.
+notes: ANSWERS TO THE SPECIFIC QUESTIONS NOT COVERED ABOVE
+- Which permission: android.permission.ACTIVITY_RECOGNITION on API 29+, read with checkSelfPermission. It is the one requested and the one the Recording API module checks (read; see causal_chain). Below API 29 expo-sensors passes no permission and the answer is 'granted' (PedometerModule.kt:47-50, PermissionsService.kt:107); it does not throw, so the comments at steps.native.ts:292 and :510 ('an older Android with no runtime permission at all answers here') are inaccurate. Those catches are reached only if expo's permissions module is missing; then 'İzin alındı' shows with nothing granted and the button goes (probe T2, run). Not reachable on a built app.
+- 'Health Connect’i bağla' does open Health Connect's request: requestStepPermission asks Health Connect first and independently of the phone's own permission (steps.native.ts:452-468, read; probe C1, run: taps 1 and 2 raise the Health Connect dialog). It shows nothing only when Health Connect itself has stopped asking after two refusals (104 matrix runs, all in that state); then 'Health Connect bağlanmadı' comes at once and its tap opens Health Connect (settings.tsx:913, 1014-1029; react-native-health-connect HealthConnectManager.kt:40-43 needs no client and no grant). With a step sensor present the button never raises Android's activity dialog (0 of 80 runs).
+- openStepSettings' listener (settings.tsx:889-896): added only after the settings page opened, removed at the first 'active'. Nothing else removes it: not unmount, not a second tap. Run (probes B2, B3): two taps inside the toast's 180 ms fade open settings twice and leave two listeners, both removed on the first return (two reads). Ayarlar closed before coming back leaves one listener until the next 'active', which then runs one read and the setState calls on the unmounted screen: no throw, no console error (React 19 ignores them). refreshSteps (728-735) has no mounted guard, like the older listener at 1023-1027. If the settings page cannot be opened it returns silently (890; the parent was silent too, probe B4), where its neighbours at 924-930 and 962-968 say 'Ayarlar açılamadı'.
+- Web (run, probe B5; read, steps.ts:50-52): no step button at all; the card reads 'Kapalı' and 'Tarayıcıda adım sayacı yok. Adım çelınclarında adımını elle girebilirsin.' (settings.tsx:142, 1381). The removed toast carried that same sentence and can no longer be reached: its only caller needs stepAsk === 'steps' and the web stub answers null. The parent's web build showed 'İzin ver', which could only answer no.
+- iPhone (run, the real service over a simulated iPhone): shown while Motion is not 'granted' (never asked or refused), hidden once granted and on a device with no pedometer. Refused: no prompt (iOS asks once), 'İzin verilmedi', the toast opens Settings. The toast still says 'Fiziksel aktivite' (settings.tsx:878, older text), which iOS calls 'Hareket ve Fitness'.
+- Hidden for good? A read that throws cannot do it (all seven mount reads catch; a rejecting Pedometer.isAvailableAsync answers 'steps', run). A read that never settles hides it for as long as it hangs: finding step-buttons-wait-for-push-registration.
+- Signed out: Ayarlar sits behind Stack.Protected guard={!!token} (src/app/_layout.tsx:102-105), the card cannot be reached. Offline: all step reads are local; only the push read in the same Promise.all touches the network.
+
+OLDER, OUT OF SCOPE
+- Home's twin of this path does not read again: apps/mobile/src/app/(app)/(tabs)/index.tsx:445 opens settings with a bare openAppSettings(), and the step header is read only on mount, on pull-to-refresh and after its own actions (index.tsx:353-391, 114). After a yes given on the settings page, home keeps 'İZİN VER' until a pull or a tap. Same family as the symptom fixed here.
+- A phone never asked reads as counting: getStepAvailability treats only 'denied' as off (steps.native.ts:425-426), so the card says 'Yaklaşık' and 'uygulama açıkken sayılıyor' while nothing is counted yet (probe C3). The new function exists to work around exactly this.
+- On the day of the grant the card says 'uygulama açıkken sayılıyor (yaklaşık)' (steps.native.ts:419) right under a toast that says 'otomatik'; recording does run in the background from that moment.
+- expo's permission service marks a dismissed dialog as refused for good (PermissionsService.kt:78), so the app stops raising a dialog Android would still show; the toast's way to settings covers it.
+- 'health-connect-missing' is produced by no service, so that arm of settings.tsx:1419 is dead.
+- Health Connect on Android 14 with SDK extension 20+ counts the phone's own steps once any app holds READ_STEPS (Google's Health Connect steps guide, read today). After connecting, the card may therefore turn to 'Health Connect’ten günlük adımların otomatik geliyor.' with no watch at all, and docs/ARCHITECTURE.md's 'empty unless an app writes into it' no longer holds everywhere. The watch line is not wrong, only narrower than the truth.
+- SPEC.md:924 describes getStepAvailability and requestStepPermission but not the new stepPermissionToAsk (named only at 1286). README.md:1158-1168 matches the code.
+- Cosmetic, read only: the watch line (settings.tsx:1383) has no top margin; the button row keeps its top margin when it is empty (1387, 1569).
+- Repo rules: the commit adds no useMemo, useCallback or React.memo; its new strings are Turkish, its comments and identifiers English.
+
+COULD NOT BE ESTABLISHED HERE
+- Anything on a real phone: the Xiaomi-family dialogs, whether the process survives the trip to the settings page, the Turkish names of Health Connect's screens ('Uygulama izinleri' in the toast), whether Health Connect on this phone still asks.
+- Whether Play services' Recording API counts on a phone with no hardware step counter.
+- How long a hanging push-token request lasts on a Firebase build.
+- Which update channel the installed APK listens to.
+
+HOUSEKEEPING: /home/user/repo was only read. Probes, their output and the mutation log are under dosyalar/steps/ (probe_results.txt, probe_matrix.json, mutations.txt, tools/, and probe_*.test.ts(x) inside the copies' apps/mobile/src/__tests__). I wrote no .md file; the repo's own .md files that came with the plain copies were deleted from the copies. No process of mine is left running.
+
+====================================================================================================
+VERIFY - steps
+====================================================================================================
+symptom_verdict: gone
+symptom_reasoning: MY OWN CHECK, made before weighing the reviewer's argument. Each claim is marked RUN (I ran it), READ (code or library source), or NOT CHECKED.
+
+ROOT CAUSE (READ, parent cf80024): apps/mobile/src/app/(app)/settings.tsx:1286-1292 drew <Button title="İzin ver"> with no condition at all. askStepPermission (801-824) shows "İzin alındı" whenever requestStepPermission() answers true, and on Android that is every tap once ACTIVITY_RECOGNITION is granted (steps.native.ts ensureAndroidStepPermission answers true on an existing grant, with no dialog). Nothing could take the button away; a restart would not have either.
+
+REPRODUCED AT THE PARENT (RUN, my own probes): the real SettingsScreen over the real steps.native.ts, with a simulated Android phone that follows expo's permission service. R1 (permission already given, no Health Connect): every tap gives "İzin alındı / Adımların artık otomatik sayılabilir." and the row is still ["İzin ver"]. Same in R2 and R3. A walk of the real step service through 14,400 phone states (API 28/33/35 x step sensor yes/no x 5 permission states x 5 Health Connect states x 4 Play-services states x the answers given x watch x first day), each as Ayarlar does it (read what to ask, tap, read again): at the parent 9,600 walks end with "İzin alındı" and the button still up.
+
+WHY THE CHANGE REMOVES IT (READ + RUN, head 07c1863; git diff 05d17c7 07c1863 touches neither the step service nor any step-card line): the button is drawn only while stepAsk === 'steps' (settings.tsx:1389-1397). stepAsk comes from the new stepPermissionToAsk() (steps.native.ts:490-504). It is read on mount (settings.tsx:752, 761), after every tap and before the toast (refreshSteps 728-735, called from askStepPermission at 865), and on the first AppState 'active' after the settings page that the refusal toast opens (889-896). On Android it answers 'steps' only at :499, when the sensor exists and Pedometer.getPermissionsAsync() is not 'granted', or in its catch. The toast's yes is that same read being 'granted', or the answer of the request, which expo resolves with a fresh read of the same permission (expo-modules-core PermissionsService.kt:131-143 and 238-250, expo-sensors PedometerModule.kt:44-60), or a connected Health Connect that holds steps, which :498 answers with null before the permission is looked at. So the toast and the button read one value. The same 14,400 walks at head: 0 end with "İzin alındı" and 'steps', 0 with "İzin verilmedi" and anything but 'steps', 0 cards read "permission missing" without the button. Screen probes at head: R1 no "İzin ver" on opening; R3 and R4 (never asked, allow): "İzin alındı" and the button is gone in the same render; R5 (refused twice, third tap without a dialog, toast, settings page, switched on, back): the button is gone without a tap and the listener is removed, where the parent stayed on "Kapalı" with the button. iPhone branch (RUN, 12 states over the real service): no disagreement. The commit's three screen tests fail on the parent's source exactly at "İzin ver is absent" and pass at 05d17c7 and at head (RUN).
+
+STATES I TRIED TO BREAK IT WITH. (1) The permission request rejecting while the read says not granted: "İzin alındı" with the button up (RUN, X1), at head and at the parent alike; expo rejects only when its permissions manager is missing, where the read rejects as well (READ). (2) Pedometer.isAvailableAsync rejecting while the permission is granted: the catch answers 'steps', so the symptom is back (RUN, X2); on a built app that call is getDefaultSensor(...) != null and cannot throw (READ, expo-sensors SensorProxy.kt:115-118). (3) An older read landing after a newer one (RUN, M4): only when I held a read open by hand across a whole dialog; refreshSteps has no sequencing, but its reads are local and take milliseconds. (4) Health Connect granted with steps while the activity permission is refused, and Health Connect's read failing between two calls made within the same second (READ only). None of these is a state a phone reaches by using the app.
+
+WHAT STANDS THERE INSTEAD (RUN, R2 and R4): on a phone that has Health Connect and never connected it, which is any Android 14+ phone, "Health Connect’i bağla" with a line about a watch takes the place of "İzin ver" and stays until Health Connect is connected. It is a different button, and its toast is decided from the very value the button is drawn from (settings.tsx:905), so that pair cannot say yes and stay.
+
+NOT CHECKED: nothing ran on a phone. That a Xiaomi-family system reports the grant through checkSelfPermission as stock Android does is platform behaviour; the toast and the button read the same value, so they move together whatever it reports. Whether the fix reaches the phone depends on the APK's update channel (see ships_by_check).
+verdicts:
+  [1]
+    id: step-buttons-wait-for-push-registration
+    verdict: confirmed
+    severity: low
+    reasoning: RUN: my probe M1 (registerForPush never settling, stepPermissionToAsk answering 'steps'). Head: chip "…", "Sensöre bakıyorum…" and an empty button row. Parent: "İzin ver" is there, and a tap on it reads the card ("Açık"). M2: at head the button appears only once the push read answers.
+
+READ: settings.tsx:748-761 sets stepAsk inside the one Promise.all that also awaits registerForPush. notifications.ts:152 awaits getExpoPushTokenAsync, which ends in a fetch with no timeout (expo-notifications/build/getExpoPushTokenAsync.js:71). The reviewer cites React Native's fetch; on SDK 57 the global fetch is expo's (expo/src/winter/runtime.native.ts:52), but it builds on the same client (expo ExpoFetchModule.kt:27-28), whose connect, read and write timeouts are 0 (react-native OkHttpClientProvider.kt:52-54), so the conclusion holds. All seven mount reads catch (I read each), so only a hang, never a throw, hides the buttons.
+
+Older or new: the card's text waited in the same way at the parent, but the button did not. The commit put stepPermissionToAsk() into that Promise.all and made both buttons depend on it, so the missing button is this commit's.
+
+Reachable: only on a build with Firebase. On the owner's APK the token call fails before any network: PushTokenModule.kt:87-98 rejects at once with "Unable to get Firebase Messaging instance…", which notifications.ts:163 turns into 'no-fcm' (READ; that FirebaseMessaging.getInstance() throws without a Firebase config is library behaviour I could not run). NOT CHECKED: how long a stalled request lasts on a phone before the system gives it up.
+
+Low is right: an optional configuration that README.md documents, a bad connection, and the button comes once the request ends.
+    fix_notes: TRIED in a scratch copy of 07c1863. Read the step card in its own block in the mount effect (replaces settings.tsx:747-761; the rest of the second block is unchanged):
+
+    (async () => {
+      const [stepResult, stepAskResult, hcBackgroundResult] = await Promise.all([
+        getStepAvailability(),
+        stepPermissionToAsk(),
+        healthConnectBackgroundMissing(),
+      ]);
+      if (cancelled) return;
+      setSteps(stepResult);
+      setStepAsk(stepAskResult);
+      setHcBackgroundMissing(hcBackgroundResult);
+    })();
+    (async () => {
+      const [pushResult, screenTimeResult, alertsOn, backgroundResult] = await Promise.all([
+        registerForPush({ askAgain: false }),
+        getScreenTimeAvailability(),
+        deviceRemindersEnabled(),
+        getBackgroundHealth(),
+      ]);
+      if (cancelled) return;
+      setPush(pushResult);
+      setScreenTime(screenTimeResult);
+      setDeviceAlerts(alertsOn);
+      setBackground(backgroundResult);
+      // ...push slot code as before
+
+Result (RUN): with the push read still out, M1 now shows "Kapalı", "Hareket/aktivite izni verilmemiş. İzni ver, adımların otomatik sayılsın." and "İzin ver". A new test, 'shows the step card’s button while the push read is still out' (registerForPush.mockReturnValue(new Promise(() => {}))), fails on unfixed head with 'title="İzin ver" bulunamadı' and passes with the fix. With all three fixes in the copy: steps.test.ts 37/37, screens.test.tsx 411/411, tsc 0 errors, eslint clean on the four changed files. Patch with the three fixes and their tests, applies cleanly to 07c1863 (dry run): dosyalar/steps-verify/out/fix_all.diff.txt
+  [2]
+    id: install-line-beside-connect-button
+    verdict: confirmed
+    severity: low
+    reasoning: RUN: R4 (never asked, Health Connect on the phone, its screen cancelled, activity allowed, first day of recording): right after "İzin alındı" the card reads "Yaklaşık", "Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur.", then "Kolunda saat ya da bileklik varsa Health Connect’i de bağla, onun adımları da sayılsın." and the one button "Health Connect’i bağla". F2c: the same pair on opening Ayarlar on the first day. F2a: for good where Play services cannot record. F2b (Play services too old) shows the Play-services sentence instead and F2d (no Health Connect on the phone) keeps "kur" with no connect button; both are fine. The repo's own screen harness prints the same card (failure output of my added test on head).
+
+READ: 'health-connect' is answered only when healthConnectOnPhone() is true (steps.native.ts:500, 516-524), so in exactly that state the code knows Health Connect is installed and still prints "kur".
+
+Older or new: the sentence is older (parent settings.tsx:1281), and it already showed on a phone with Health Connect, then beside "Health Connect’i aç". The commit's part is the line and the button that say "bağla" directly under it (settings.tsx:1382-1386, 1398-1406), in a state the commit introduced. That is the visible contradiction, and it is not a point of style: the text tells the reader to install what the code has just found.
+
+Who sees it: an Android 14+ user who has not connected Health Connect, on the day recording first starts, and for good where Play services cannot record. On a real phone only on that first day: the start day is stored once per install and survives a revoked permission (recordingSteps.ts:82). Low is right.
+    fix_notes: TRIED in the same scratch copy. settings.tsx:1378 becomes:
+
+                      : stepAsk === 'health-connect'
+                        ? // it is on the phone: the line and the button below say what to do with it
+                          'Adımlar uygulama açıkken sayılıyor (yaklaşık).'
+                        : 'Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur.'
+
+Result (RUN): R4, F2a and F2c read "Adımlar uygulama açıkken sayılıyor (yaklaşık)." above the watch line and the connect button; F2d (no Health Connect) keeps the "kur" sentence. A new test, 'does not say "kur" above "Health Connect’i bağla"', fails on unfixed head and passes with the fix. Totals as in the first finding; same patch file.
+  [3]
+    id: no-step-sensor-answers
+    verdict: confirmed
+    severity: low
+    reasoning: WHAT I ESTABLISHED.
+RUN: F3a (no sensor, never asked, no Health Connect, Play services able to record): head shows "Bu cihazda adım sensörü bulamadım. Adımları elle gireceksin." and no button; the parent had "İzin ver", and allowing it turned the card to counting. F3b (refused for good): head has no button; the parent's button led to the toast and the settings page. F3c (Health Connect on the phone): head answers 'health-connect', so the no-sensor line stands above "…Health Connect’i de bağla…", and the tap raises Health Connect's screen and then Android's activity dialog. F3d (permission given): "Açık" and "Adımlarını telefon kendisi sayıyor…" with no sensor. In the 14,400 walks at head every case of "permission missing and no İzin ver offered" has no sensor (3,072), and 'health-connect' is answered over a card that reads no-sensor in 2,544. With a sensor the Health Connect button never raised the activity dialog.
+READ: stepPermissionToAsk asks for the phone's own permission only if Pedometer.isAvailableAsync() is true (steps.native.ts:499), while getStepAvailability lets Play services' recording count before it looks at the sensor (:415-420), and README.md:1148 calls that source "Android, her telefonda". steps.ts:42-47 (added by this commit) and SPEC.md:1286 (from 52ee12e) describe 'health-connect' as "the phone counts", which is not what the code answers. steps.test.ts:185-189 pins the null, but on a phone with no recording module, which no 1.1.x APK is. Other ways to the dialog remain whatever the sensor: the welcome slide and one prompt per start (steps.native.ts:332). So the phone left with no way in the app is one that refused for good, or dismissed the dialog once (expo stores a dismissal as blocked, PermissionsService.kt:73-87).
+
+WHAT I COULD NOT ESTABLISH: that a phone without a hardware step counter counts at all through Play services. KoydumStepsModule.status() does not look at the sensor, and Google's Recording API guide and LocalRecordingClient reference (both read today) name only the permission and a Play services version. If it does not count, part (a) loses nothing and only the two descriptions are wrong. What settles it: a phone whose sensor list has no step counter, with current Play services; give Fiziksel aktivite, walk with the app closed, and see whether steps arrive.
+
+ONE MORE REASON THE GATE MATTERS, beyond the reviewer's "rare phones": the gate relies on the system listing the step counter to an app that lacks the permission. Stock Android 10 to 15 does (READ, SensorService::getSensorList in AOSP 10-15 adds every sensor). On a system that did not, every phone would read as "no sensor" until the permission is given, and head would offer no button (RUN on such a hypothetical phone: head answers null, the fix answers 'steps'). NOT CHECKED for HyperOS; device step 3 in the notes settles it for a real phone.
+
+Low is right: rare phones, and a description that does not match the code.
+    fix_notes: TRIED (code). steps.native.ts:499 becomes:
+
+    // without a sensor Play services may still count, once it is allowed to
+    if (!(await androidStepsGranted()) && (sensor || (await recordingStatus()) === 'no-permission')) return 'steps';
+
+Result (RUN): F3a, F3b and F3c show "İzin ver" again; a new service test (no sensor, permission refused, KoydumSteps status 'no-permission') fails on unfixed head ("Expected: steps, Received: null") and passes with the fix; the pinned 'is nothing on a phone with no sensor and no Health Connect' still passes, since that phone has no recording module. Totals as in the first finding; same patch file.
+
+NOT TRIED (wording only; no .md may be written here):
+- steps.ts:42-47: "What Ayarlar still has to ask for, read without asking: 'steps' while the phone's own permission is missing and something on the phone would count with it, 'health-connect' when that is not what is missing and a Health Connect on the phone is not connected, null when there is nothing left to grant."
+- SPEC.md:1286: replace "(the phone counts by itself, its Health Connect is not connected)" with "(the phone's own permission is not what is missing, its Health Connect is not connected)". SPEC.md:924 lists the step service's functions without stepPermissionToAsk; add it there.
+
+Caveat: on a sensor-less phone where Play services cannot count, the code line only brings back the parent's button; it does not make such a phone count. The wording fix is right either way.
+new_findings:
+ships_by_check: I agree with the reviewer: eas update is enough for this commit. No new APK, no server update.
+
+RUN (git, read-only):
+- git show --name-only 05d17c7 lists five files, all JS/TS under apps/mobile/src: app/(app)/settings.tsx, services/steps.native.ts, services/steps.ts and two test files. The only import the commit adds is a type.
+- git diff --stat cf80024 07c1863 over apps/mobile/app.json, apps/mobile/package.json, package.json, package-lock.json, apps/mobile/modules, apps/mobile/eas.json and apps/mobile/plugins is empty: nothing native changes on the whole branch.
+- Every native call the new JavaScript makes was already made by non-test source at cf80024 (git grep -c -F): Pedometer.isAvailableAsync 3, Pedometer.getPermissionsAsync 3, hc.getSdkStatus 2, hc.initialize 2, hc.getGrantedPermissions 2, hc.aggregateRecord 2, hc.requestPermission 2, openHealthConnectSettings 7, AppState.addEventListener 15, Linking.openSettings 1.
+- git diff 05d17c7 07c1863 changes neither the step service, nor its tests, nor any step-card line of settings.tsx.
+- The step card calls no server route. The branch's only server change (apps/server/src/routes/invites.ts with its test, from 52ee12e) belongs to another fix.
+
+READ: apps/mobile/app.json has version 1.1.1, runtimeVersion "1.1.0", updates.url and fallbackToCacheTimeout 0. apps/mobile/eas.json's preview profile has channel "preview" and buildType apk. README.md:312 gives "eas update --channel preview --message ..."; README.md:325-331 says the 1.1.0 and 1.1.1 APKs take the same update. A downloaded update runs after the home screen's "Güncelleme hazır" card and "Yenile", or after the next full restart (README.md:315-320, src/components/OtaReadyCard.tsx).
+
+Two things to keep in mind. The update carries the whole branch's bundle, not this commit alone; this commit adds no need of its own. And the one-line change I tried for no-step-sensor-answers calls recordingStatus(), which looks the module up with requireOptionalNativeModule and was already called at cf80024, so it ships the same way.
+
+NOT ESTABLISHED: that the APK on the phone was built with the preview profile. One built with another profile listens to another channel and would not receive the update; then a new APK is the only way.
+notes: WHAT TO TRY ON THE PHONE (nothing here can run Android)
+1. Publish from the branch (cd apps/mobile, eas update --channel preview --message "..."). Open KOYDUM, wait for the yellow "Güncelleme hazır" card on the home screen, tap "Yenile" (or close the app fully and open it twice). Expected: the app restarts; the bottom of Ayarlar still reads 1.1.1. If no card comes within a few minutes on a working connection, the APK does not listen to the preview channel.
+2. The state as reported (physical activity already allowed): Ayarlar, "Adım sayacı". Expected: no "İzin ver". Either the row under the text is empty, or, on a phone with a Health Connect that was never connected, there is the line "Kolunda saat ya da bileklik varsa Health Connect’i de bağla, onun adımları da sayılsın." and one button, "Health Connect’i bağla". Write down the chip and the text.
+3. Bring the button back: phone settings, apps, KOYDUM, permissions, Fiziksel aktivite, İzin verme (Android closes the app). Open KOYDUM; if Android's window comes by itself, refuse it. Open Ayarlar. Expected: chip "Kapalı", "Hareket/aktivite izni verilmemiş. İzni ver, adımların otomatik sayılsın.", and "İzin ver" IS shown. If instead the card reads "Bu cihazda adım sensörü bulamadım…" with no "İzin ver", this system hides the step counter from an app without the permission, and the code line under no-step-sensor-answers is needed on this very phone. (Exception: a Health Connect that is connected and holds steps keeps the card "Açık" with no "İzin ver"; that is intended.)
+4. The reported fault: tap "İzin ver" (if Health Connect's own screen comes first, answer it either way) and allow in Android's window. Expected: the toast "İzin alındı / Adımların artık otomatik sayılabilir." and, at the same moment, without leaving the screen, "İzin ver" is gone; nothing in its place, or "Health Connect’i bağla" as in step 2.
+5. Refusal: repeat step 3, tap "İzin ver" and refuse until Android no longer shows its window (at most twice). Each time: "İzin verilmedi / Dokun, ayarları açayım: Fiziksel aktivite iznini aç." and the button stays. Tap the toast within 8 seconds: KOYDUM's page in the phone's settings opens. Allow Fiziksel aktivite there and go back. Expected: without tapping anything "İzin ver" is gone and the chip is no longer "Kapalı".
+6. Only if "Health Connect’i bağla" is shown: tap it. Expected: Health Connect's permission screen for KOYDUM, not Android's activity window. Cancel: "Health Connect bağlanmadı…", the button stays. Allow: "Health Connect bağlandı / Oraya yazılan adımların da artık sayılıyor.", and the button and the watch line go. If no screen opens and "Health Connect bağlanmadı" comes at once, Health Connect has stopped asking (it does after two refusals, which earlier taps on the old "İzin ver" may already have used up): tap the toast, check that the way it names exists on this phone ("Uygulama izinleri", KOYDUM, Adımlar), switch it on and go back. Expected: the button and the line are gone without a tap.
+7. Close KOYDUM fully, open it, Ayarlar. Expected: the same card, still without "İzin ver".
+8. Airplane mode, or a Wi-Fi with no internet, then open Ayarlar. Expected: the step card leaves "Sensöre bakıyorum…" within a second or two, with the same buttons. This checks that the push read does not hold the card on this APK.
+9. Only after a reinstall or cleared data, on the day the permission is first given, on a phone with an unconnected Health Connect: right after "İzin alındı" the card reads "Yaklaşık" and "…Kesin sonuç için Health Connect kur." directly above "…Health Connect’i de bağla…" and "Health Connect’i bağla" (finding install-line-beside-connect-button). From the next day: "Açık".
+10. If a phone without a step counter is at hand: see the no-step-sensor-answers verdict for what to try.
+
+THE COMMIT'S TESTS (RUN)
+- Parent source with only the commit's two test files: the four service tests fail only with "stepPermissionToAsk is not a function", which says nothing about behaviour. The three screen tests fail at the assertion that "İzin ver" is absent, so they do catch the reported bug.
+- At 05d17c7: steps.test.ts 36/36, the screen describe 17 passed. At head: 36/36 and 24 passed.
+- I did not re-run the reviewer's mutation list. By reading: steps.test.ts mocks the platform as Android, so no test reaches the iPhone branch, and none makes a read throw.
+
+DOCS (READ)
+The commit itself touched no docs. SPEC.md:1286 and README.md:1163-1167 were brought in line by 52ee12e on the same branch. They match the code at head except for the description of 'health-connect' (no-step-sensor-answers).
+
+OLDER THAN THE COMMIT, OUT OF SCOPE
+- Home's twin does not read again: (tabs)/index.tsx:445 opens settings with a bare openAppSettings(), and that file has no AppState listener (READ).
+- A phone never asked reads as counting ("Yaklaşık", "uygulama açıkken sayılıyor"), because getStepAvailability treats only 'denied' as off (RUN, R3 and R4 before the tap).
+- expo stores a dismissed dialog as refused for good, so the next tap shows no dialog (RUN, R6, at head and parent; PermissionsService.kt:73-87). The toast's way to the settings page covers it.
+- openStepSettings: silent if the settings page cannot be opened (RUN, same at the parent). Two taps on the toast open settings twice and both listeners go on the first return. With Ayarlar closed meanwhile the listener removes itself on the next 'active' with no console error (RUN).
+- components/Button.tsx:72 has a hand-written useCallback, older than the branch. The commit adds no useMemo, useCallback or React.memo (RUN, grep). Its new strings are Turkish, its comments English.
+- The React Compiler skips SettingsScreen at the parent and at head because of the eslint-disable at settings.tsx:789 (RUN, babel-plugin-react-compiler over both files), so the app runs this screen as jest does.
+
+COULD NOT BE ESTABLISHED HERE
+Anything on a real phone: the Xiaomi-family dialogs, the Turkish names of Health Connect's screens, whether Health Connect there still asks. Whether Play services counts on a phone without a hardware step counter. Whether a vendor system lists the step counter to an app without the permission (stock Android 10 to 15 does). How long a stalled push-token request lasts. Which update channel the installed APK listens to.
+
+WHERE THINGS ARE
+/home/user/repo was only read (git show, log, diff, archive, grep); no file in its tree is newer than my first copy. Everything of mine is under dosyalar/steps-verify/ :
+- plain copies of 07c1863 (src, head_nt), cf80024 (parent, parent_nt), 05d17c7 (c05) and the fix copy (fix), with node_modules as a link;
+- probe sources in dosyalar/steps-verify/tools/ (body_real.tsx.txt, body_mock.tsx.txt, make_probe.js, vprobe_hidden_sensor.test.ts.txt) and dosyalar/steps-verify/src/apps/mobile/src/__tests__/vprobe_matrix.test.ts and vprobe_ios.test.ts;
+- results in dosyalar/steps-verify/out/ (head_real.json, parent_real.json, head_mock.json, parent_mock.json, head_matrix.json, parent_matrix.json, head_ios.txt, fix_real.json, fix_mock.json, fix_matrix.json);
+- the patch dosyalar/steps-verify/out/fix_all.diff.txt.
+jest resolved @koydum/shared to the repo's working tree, whose packages/shared is identical to 07c1863 and unchanged on the branch (RUN, git diff). I wrote no .md file; the .md files that came with the archives were deleted from the copies. No process of mine is left running. From outside I fetched only AOSP's SensorService.cpp for Android 10 to 15 and two Google developer pages; no project data was sent.
+
+====================================================================================================
+REVIEW - push
+====================================================================================================
+commit: d94210f
+solves_symptom: yes
+causal_chain: ROOT CAUSE (parent 05d17c7). apps/mobile/src/app/(app)/settings.tsx:1242-1248 drew "Tekrar dene" on the Bildirimler card in every state, wired to refreshPush() (:610-637), which did `setPush(result); if (!result.token) return;` (:615-616) and never said a word. On an Android APK built without google-services.json, registerForPush (apps/mobile/src/services/notifications.ts:111-168) answers {token:null, granted:true, reason:'no-fcm'} on every call once the permission is granted: expo-notifications PushTokenModule.kt:87-97 catches the IllegalStateException of FirebaseMessaging.getInstance() and rejects with the fixed sentence "Unable to get Firebase Messaging instance. Did you configure `googleServicesFile`...", expo-modules-core PromiseImpl.kt:53-56 passes that message to JS unchanged, and notifications.ts:85-86 with :163-164 matches it. Same answer, same state, same card; only the button's spinner blinked. READ: the Kotlin and JS named. RUN: probe on the parent source (zzprobe_parent.test.tsx): with 'no-fcm' a press calls registerForPush({}) and the rendered screen text is identical before and after.
+
+WHY THE CHANGE REMOVES IT. settings.tsx:132-136 (pushRetryHelps) and :1296 draw the button only where another try can end differently. For 'no-fcm' it is false, so a "Gecikmeli" card has no button, and its text (PUSH_REASONS['no-fcm'], :120-121, older than this commit) says why: no Firebase setting in this build, notifications still come by the roughly 15-minute background check (services/background.ts:52 agrees), README has the Firebase steps. "Gecikmeli" is shown only for !token && reason 'no-fcm' (:1109-1113), exactly where pushRetryHelps is false, so no state leaves a button on that card. RUN: the commit's tests pass at d94210f and at 07c1863 (24/24 in the describe); probe P1.
+
+WHAT registerForPush RETURNS ON THAT APK. RUN (zzprobe_register.test.ts: the real service and the installed expo-notifications JS, only the native token call mocked to reject with the Kotlin sentence; permission answers as NotificationPermissionsModule.kt:53-89 and PermissionsService.kt:73-87,267-281 produce them, READ). Granted: 'no-fcm', granted:true, for a look (askAgain:false) and for a tap, nothing asked. Never asked (Android 13+ reads 'denied', canAskAgain true): a look asks once per app run (notifications.ts:127), a tap always asks; yes gives 'no-fcm', no gives {granted:false, reason:'denied'}; a look after something already asked this run gives 'denied' with no dialog. Refused once: the same, Android shows the dialog a second time. Refused for good: 'denied' in every mode; a tap still calls requestPermissionsAsync and Android answers at once. The permission step (:125-135) comes before the token step (:152), so 'no-fcm' always means the permission is there, and a phone without it reads 'denied', where "Ayarları aç" and "Tekrar dene" both stay (:1293-1304). Hiding the button therefore took no way to grant away. No-Firebase is told apart by expo's own sentence, not by the word Firebase: a configured build's failures start with "Fetching the token failed" (PushTokenModule.kt:60,64) or come from the HTTPS step; the probe classifies five such messages as 'error'.
+
+retryPush (:660-691), each branch against what happened. "Tamamdır / Bildirimler artık bu telefona geliyor." only after POST /me/push-token answered 2xx (setItem cannot throw, lib/storage.ts:29-42). "İzin verilmedi / Dokun, ayarları açayım" only after a real request came back not granted; its tap opens the settings page (the commit's test). "İzin alındı" is true after a refusal turned into a yes (probe P1); after an 'error' card it appears though nothing was asked (probe P3; needs a non-Firebase throw first, rare). "Sunucuya haber veremedim / Bağlantın gelince bir daha bas." follows every throw of the POST, not only a lost connection (finding 4). "Yine olmadı" covers 'error'. Session ended meanwhile: null, no POST, no toast (probe P5). Tapped twice: the Button is disabled while pushBusy (components/Button.tsx:70,86; P5 reads loading=true during the try).
+
+pushRetryHelps, every value. push null: hidden. Token: slotHere true hidden; false shown ("Başka cihazda"); null shown (older server, /me unread, a failed send, or the read still out, finding 3). No token: 'denied' and 'error' shown, undefined shown but cannot occur; 'no-fcm', 'no-project-id', 'unavailable', 'expo-go-android', 'simulator', 'web' hidden. Server lost the token, another phone holds the slot, the token changed: the mount effect (:744-790) sends it or sets slotHere false/null, so the button is there. Hidden though a new look would help: only a card gone stale while Ayarlar stays open (finding 2). Shown where it cannot help: 'error' from the phone's own token service for the rest of the app run (finding 1).
+
+NOT CHECKABLE HERE: what FirebaseMessaging.getInstance() really throws (Firebase's jar is not in node_modules), Android's and the Xiaomi ROM's dialogs.
+findings:
+  [1]
+    id: error-retry-repeats-cached-failure
+    title: After a token error from the phone's own push service "Tekrar dene" cannot succeed in the same app run, yet the button stays and the toast says to try later
+    severity: low
+    where: apps/mobile/src/app/(app)/settings.tsx:135 and :684-690 (cause: node_modules/expo-notifications/build/getDevicePushTokenAsync.js:16-25)
+    what: On a build that has Firebase, or an iPhone, when the first device-token request of an app run fails (Google's push service out of reach at that moment), expo-notifications keeps the rejected promise and hands the same failure to every later call without asking the phone again. The card keeps "Tekrar dene" for reason 'error' because another try is supposed to be able to end differently, and each tap answers "Yine olmadı / Bildirim servisi cevap vermiyor. Biraz sonra bir daha dene." Trying later cannot work until KOYDUM is closed and opened again. The reported phone does not meet it: without Firebase the cached failure is the 'no-fcm' one, where the button is hidden. Before this commit the same tap was silent, so nothing got worse; the new advice is what is wrong.
+    evidence: RUN: dosyalar/push/src/apps/mobile/src/__tests__/zzprobe_sticky.test.ts (real services/notifications.ts and the installed expo-notifications JS; native module mocked so that its first call rejects "Fetching the token failed: java.io.IOException: SERVICE_NOT_AVAILABLE" and every later call would return a token). Output: "native getDevicePushTokenAsync calls: 1" and three identical results {token:null, granted:false, reason:'error', detail:'Fetching the token failed: ...SERVICE_NOT_AVAILABLE'}. READ: getDevicePushTokenAsync.js: `nativeTokenPromise = PushTokenManager.getDevicePushTokenAsync(); devicePushToken = await nativeTokenPromise; nativeTokenPromise = null;` - the reset is skipped when the await throws. A failure of the later HTTPS step (getExpoPushTokenAsync.js fetch to exp.host) is not cached.
+    repro: Firebase build or iPhone. Start KOYDUM while the phone cannot reach Google's push service, so the first token fetch fails. Ayarlar shows "Kapalı / Bildirim servisi hata verdi. (Fetching the token failed: ...)". Bring the network back and tap "Tekrar dene" any number of times: same toast, same card. Only restarting the app helps.
+    suggested_fix: In registerForPush, do not go through the library's cached getter: call the native module's own getDevicePushTokenAsync (requireOptionalNativeModule('ExpoPushTokenManager'), present in every installed APK) and pass the result as `devicePushToken: { type: Platform.OS, data }` to getExpoPushTokenAsync, which then skips the cached call (getExpoPushTokenAsync.js, first line of the function). JavaScript only. Failing that, have the 'error' toast say to close and reopen the app.
+  [2]
+    id: hidden-card-never-reread
+    title: A card that lost its button is not read again while Ayarlar stays open
+    severity: low
+    where: apps/mobile/src/app/(app)/settings.tsx:1296 (with :744-790 and :932-937)
+    what: Push state is read when Ayarlar mounts and after "Ayarları aç"; nothing else reads it. Until this commit "Tekrar dene" was the manual re-read in every state. In the states that now have no button ("Gecikmeli", "Açık" with the slot on this phone, "Kısıtlı") a change made outside the app goes unseen: notifications switched off in the phone's settings, then back to the still-open Ayarlar, leaves "Gecikmeli ... Bildirimler yine geliyor" (or "Açık ... Bildirimler telefonuna düşüyor") on screen, with no "Ayarları aç" and nothing to tap, until Ayarlar is closed and opened again. Certain on an iPhone and on Android 12 or older; on Android 13+ it depends on whether Android restarts the app when the notification permission is taken away, which could not be checked here.
+    evidence: RUN: probe P2 in dosyalar/push/src/apps/mobile/src/__tests__/zzprobe_push.test.tsx: mount with 'no-fcm', change the mock to 'denied', fire AppState 'active': "P2 registerForPush calls before/after return: 1 1", the card still reads "Gecikmeli", neither button exists. RUN on parent 05d17c7 (dosyalar/push/parent/apps/mobile/src/__tests__/zzprobe_parent.test.tsx): the same stale card, but a press on "Tekrar dene" brought the denied text and "Ayarları aç".
+    repro: Card on "Gecikmeli" (or "Açık" on an iPhone). Leave KOYDUM open on Ayarlar, switch KOYDUM's notifications off in the phone's settings, return to KOYDUM. The card is unchanged and offers nothing.
+    suggested_fix: One AppState listener for the life of the screen (an effect with cleanup) that calls refreshPush({ askAgain: false }) on every 'active'. It only looks, never asks, and replaces the one-shot listener in openPushSettings; skip it while pushBusy.
+  [3]
+    id: retry-button-flashes-while-slot-read
+    title: On a phone with a working token "Tekrar dene" appears beside "Açık" each time Ayarlar opens and goes when /me answers
+    severity: low
+    where: apps/mobile/src/app/(app)/settings.tsx:134 (with :759, :770, :778-783)
+    what: For iPhones and Firebase builds. slotHere is null from the moment the token is shown (:759) until GET /me, and the POST when one is due, has answered (:770-783). `slotHere !== true` draws the button for that long, then removes it, and the cards below jump up by the height of a button. With the server out of reach it stays for the client's 15 s timeout and then for good, which is the intended meaning of null. Before the commit the button simply stood there. Not on the reported phone, which has no token.
+    evidence: RUN: probe P6 in zzprobe_push.test.tsx: with /me held open the card reads "Bildirimler telefonuna düşüyor." and the "Tekrar dene" button is found; after the answer { pushTokenIsThisPhone: true } it is gone.
+    repro: iPhone or Firebase build, signed in, push working. Open Ayarlar over a slow link and watch the Bildirimler card.
+    suggested_fix: Hold the button back while the slot read is out: a `slotRead` flag set when the mount effect or refreshPush has finished its /me read or its send, and `if (push.token) return slotRead && slotHere !== true;`.
+  [4]
+    id: send-failure-always-told-as-no-connection
+    title: A send the server turned down is told as "Bağlantın gelince bir daha bas", also on the login screen after a 401
+    severity: low
+    where: apps/mobile/src/app/(app)/settings.tsx:645-648 and :664-669
+    what: Every throw of POST /me/push-token sets sendFailed, and the toast then blames the connection. A 429 or any 4xx/5xx with the server's own message gets the same advice, which cannot help there. On a 401 the client has already ended the session (lib/api.ts:228, then store/auth.ts logout sets token and me to null before its first await), but the catch does not check stillSignedInAs as the three checks before it do, so the toast comes up over the login screen instead of the silence the comment at :621-622 promises ("null when the session ended meanwhile").
+    evidence: RUN: probes P4 (ApiError 429, 401, 400, 500: the rendered text holds "Sunucuya haber veremedim" and "Bağlantın gelince bir daha bas.") and P4b (setPushToken signs the mocked store out and throws 401: "P4b toast after a 401: Sunucuya haber veremedim / Bağlantın gelince bir daha bas.") in zzprobe_push.test.tsx.
+    repro: Firebase build or iPhone with a "Başka cihazda" card open. Change the account's password on another phone, then tap "Tekrar dene" before the next poll notices: the login screen appears with the red toast about the connection.
+    suggested_fix: In the catch: `if (!stillSignedInAs(signedInAs)) return null;` and keep the error. In retryPush say "Bağlantın gelince bir daha bas." only for `err instanceof ApiError && err.isNetwork` (lib/api.ts:55-57); otherwise show the server's message.
+tests_checked: RUN. The commit adds 7 tests to apps/mobile/src/__tests__/screens.test.tsx: six parametrised "Ayarlar offers no \"Tekrar dene\" where another try cannot change the answer (reason)" and "every \"Tekrar dene\" ends in a word, whatever came of it". I put d94210f's test file over 05d17c7's source (dosyalar/push/parentx) and ran the describe "a permission the phone said no to": all 7 fail there (the six with "Received function did not throw" at the toThrow on the button, the seventh too), the 17 older tests of the describe pass. At d94210f and at 07c1863 all 24 pass. So the new tests do test the change.
+
+Gaps. (1) The "İzin alındı" branch (settings.tsx:681-683) has no test, and it is the branch a phone without Firebase takes after a refusal; my probe P1 covers it and passes (denied, tap, 'no-fcm': toast "İzin alındı", card "Gecikmeli", both buttons gone). (2) The null outcome (session ended during the try) has no test; probe P5 passes (no POST, no toast). (3) Nothing checks the button while `push` is still null, or while the slot read is out (probe P6, finding 3). (4) The second test's title says "every", but covers four of the five toasts. (5) Older and outside the commit: the 'no-fcm' classification itself (notifications.ts:85-86,163) has no test in the repo, every test mocks registerForPush; my probe zzprobe_register.test.ts runs the real service against the Kotlin sentence and passes, rows in dosyalar/push/probe/register_rows.txt.
+
+All probes are characterisations that pass on the code as it is; none was added to the repo.
+ships_by:
+  eas_update_enough: True
+  needs_new_apk: False
+  needs_server_update: False
+  evidence: For d94210f alone. RUN: `git show --stat d94210f` lists two files, apps/mobile/src/app/(app)/settings.tsx and apps/mobile/src/__tests__/screens.test.tsx; nothing under apps/server. RUN: `git diff --stat cf80024 07c1863 -- apps/mobile/app.json apps/mobile/package.json apps/mobile/eas.json apps/mobile/modules package.json package-lock.json apps/mobile/src/services/notifications.ts apps/mobile/src/services/expoNotifications.ts apps/mobile/src/components/Toast.tsx apps/mobile/src/providers` is empty. READ: the new JavaScript calls registerForPush (service unchanged since cf80024: expo-notifications getPermissionsAsync, requestPermissionsAsync, setNotificationChannelAsync, getExpoPushTokenAsync), api.setPushToken (HTTP), AsyncStorage through setItem, the JS toast, and openPushSettings -> openAppSettings -> Linking.openSettings of React Native core, which the same card already called at cf80024 (settings.tsx:828-829 and services/deviceHealth.ts:106-114 there). No native call is new. runtimeVersion has been "1.1.0" since 250a4e6, so 1.1.0 and 1.1.1 APKs both take the update (README.md:324-330). Not established here: which channel the installed APK listens on (eas.json gives "preview" to the preview and play-internal profiles). An `eas update` from the branch head also carries the JavaScript of the other three commits; whether those need more is for their reviews.
+device_checks:
+  - 1. Publish from the branch head: `cd apps/mobile && eas update --channel preview --message "..."`. On the phone open KOYDUM and stay on the home screen for about a minute. Expected: the yellow update card appears; tap "Yenile" and the app restarts. Ayarlar still shows 1.1.1 at the bottom. If the card never comes even after closing and opening the app twice, this APK is not listening on the preview channel and the fix cannot arrive this way.
+  - 2. The reported state, notifications allowed: Ayarlar -> Bildirimler. Expected: chip "Gecikmeli", the text beginning "Anlık push için bu sürümde Firebase ayarı yok. Bildirimler yine geliyor: ...", and no button on the card, neither "Tekrar dene" nor "Ayarları aç". Look at the bottom edge of the card: a slightly larger empty strip than on other cards is the empty button row, cosmetic.
+  - 3. Check the card's claim once: leave KOYDUM in the background and have a friend send a dürtme. Expected: a phone notification within roughly 15 to 30 minutes (longer if "Arka plan" shows a battery restriction).
+  - 4. A refusal Android can still ask about: clear KOYDUM's data in the phone's settings (or reinstall), sign in, answer the notification dialog "İzin verme", and in the same run of the app open Ayarlar -> Bildirimler. Expected: no dialog just from opening Ayarlar; chip "Kapalı", text "Bildirim iznini vermemişsin. “Ayarları aç”a bas, ...", and two buttons, "Ayarları aç" and "Tekrar dene".
+  - 5. Tap "Tekrar dene". Expected: Android's dialog comes a second time. Tap "İzin ver". Expected: a green toast "İzin alındı" at the top, the card turns to "Gecikmeli" and both buttons disappear.
+  - 6. Repeat step 4, tap "Tekrar dene" and answer "İzin verme" again. Expected: a red toast "İzin verilmedi / Dokun, ayarları açayım: KOYDUM’un bildirimlerini aç." for about 8 seconds, the card stays "Kapalı" with both buttons. Tap "Tekrar dene" once more. Expected: no Android dialog this time, the same red toast at once; the tap is not dead.
+  - 7. Tap that toast while it is up (or "Ayarları aç"). Expected: KOYDUM's page in the phone's settings opens. Switch notifications on and go back. Expected: without tapping anything the card reads "Gecikmeli" with no button, and the home screen's "Bildirimlerin kapalı" card is gone.
+  - 8. In the "Kapalı" state tap "Tekrar dene" twice quickly. Expected: one dialog or one toast, and a spinner in the button while the first try runs.
+  - 9. To settle finding 2 on this phone: with the card on "Gecikmeli" and Ayarlar open, press Home, switch KOYDUM's notifications off in the phone's settings, return to KOYDUM from the recent apps. Note which happens: either Android has restarted KOYDUM (it opens on the home screen with the "Bildirimlerin kapalı" card, and Ayarlar then says "Kapalı"), or Ayarlar is still open and still says "Gecikmeli / Bildirimler yine geliyor" with no button. The second is finding 2.
+  - 10. On a friend's phone with the 1.1.0 APK take the same update and open Ayarlar. Expected: the same card behaviour, no crash.
+  - 11. Cannot be tried on this phone, needs a Firebase build or an iPhone: the button flashing beside "Açık" on opening Ayarlar (finding 3), "Başka cihazda" with "Tekrar dene" ending in "Tamamdır / Bildirimler artık bu telefona geliyor.", "Sunucuya haber veremedim" with the server off, and the repeated "Yine olmadı" after a failed first token fetch (finding 1).
+notes: Older than the branch or outside what the commit touches. (a) A tap during the mount's /me read is later overruled by that read's stale answer: the toast says "Bildirimler artık bu telefona geliyor." and the card then says "Başka cihazda" although the server holds this phone's token (settings.tsx:770-783; probe P7 prints "Başka cihazda"). The race is the parent's; the commit only added the toast that contradicts the card. (b) The mount effect waits for seven reads in one Promise.all (settings.tsx:748-757), so one read that hangs keeps the push card on "Bakılıyor…"; since this commit that state has no button either. (c) NotificationBridge's "next foreground retries" (providers/NotificationBridge.tsx:159-160) is defeated by the same cached rejection as finding 1. (d) With a token but no `me` in the store (signedInAs undefined, settings.tsx:628,636) a tap returns null and says nothing; reachable only when the stored profile is missing, read, not run. (e) "İzin alındı" after an 'error' card where nothing was asked (probe P3) needs a non-Firebase throw first on the same binary, rare. (f) The card's empty button row keeps its 12 dp top margin (styles.buttonRow, settings.tsx:1569; probe P8 counts 2 such rows, the step card's too). (g) components/Button.tsx:72 and components/Toast.tsx:108,120,152 use useCallback/useMemo by hand against the repo rule; neither file is in the branch's diff. The new code in settings.tsx keeps the rules: strings Turkish, identifiers and comments English, no hand memoisation.
+
+Docs: SPEC.md:1286 at 07c1863 already describes the new button rule and matches the code; README.md:1377-1379 ("Tekrar dene" to take pushes back on an old phone) still holds, because the button stays when the slot is another device's or unknown; docs/ARCHITECTURE.md:662 and :1315 agree. No contradiction found.
+
+Could not be established here: what FirebaseMessaging.getInstance() throws without google-services.json (expo's catch block and the owner's "Gecikmeli" card both point to the matched sentence); whether Android 13+ restarts the app when notifications are switched off in settings; how the Xiaomi ROM shows the permission dialog; the real texts of FCM failures (the tails after "Fetching the token failed:" in my probe are examples I supplied, not Firebase source); which update channel the installed APK listens on.
+
+Housekeeping: /home/user/repo was only read (git status clean). Probe files stay in my directory: dosyalar/push/src/apps/mobile/src/__tests__/zzprobe_push.test.tsx, dosyalar/push/src/apps/mobile/src/__tests__/zzprobe_register.test.ts, dosyalar/push/src/apps/mobile/src/__tests__/zzprobe_sticky.test.ts, dosyalar/push/parent/apps/mobile/src/__tests__/zzprobe_parent.test.tsx. `git archive` had put the repo's own .md files into my copies; I deleted those copies, and wrote no .md file myself. No process of mine is left running.
+
+====================================================================================================
+VERIFY - push
+====================================================================================================
+symptom_verdict: gone
+symptom_reasoning: Gone on the phone described, once the new JavaScript reaches it (see ships_by_check). Tags: [RUN] = I ran it in my own plain copies, [READ] = read in code, [PLATFORM] = rests on device behaviour not checkable here.
+
+Cause at the parent 05d17c7 [READ + RUN]: apps/mobile/src/app/(app)/settings.tsx:1237-1248 drew "Tekrar dene" on the push card in every state, with onPress={() => void refreshPush()}, and refreshPush (610-637) did `setPush(result); if (!result.token) return;` (615-616). A build without Firebase gets the same { token: null, granted: true, reason: 'no-fcm' } from registerForPush on every call (apps/mobile/src/services/notifications.ts:85-86 and 163-164), so the tap stored an equal state and said nothing. My screen probe on a copy of the parent: the button is drawn on the "Gecikmeli" card; one tap takes registerForPush calls from 1 to 2, the whole screen text is identical before and after, and no toast is raised. That is the reported symptom, reproduced.
+
+Removal at d94210f [READ + RUN]: the button is rendered only when pushRetryHelps(push, slotHere) (settings.tsx:132-136, used at 1296), which is false for 'no-fcm'; pushLine (1093-1117) draws the "Gecikmeli" chip only for !token && reason === 'no-fcm'. So "Gecikmeli" and "Tekrar dene" cannot be on the card together. Probe at the branch head 07c1863 (push code identical to d94210f): the card reads "Gecikmeli" plus the text saying this build has no Firebase and that notifications still arrive about every 15 minutes; "Tekrar dene" drawn: false, "Ayarları aç" drawn: false. The commit's 7 new tests pass at d94210f (24/24 in their describe), all 7 fail when the same test file runs over the parent's source, and forcing pushRetryHelps to return true fails all six "offers no Tekrar dene" cases, so the tests do test the change.
+
+That this phone is in 'no-fcm' [RUN with the native module stubbed; READ for Kotlin]: real notifications.ts and real expo-notifications 57.0.17 JS, Platform android, native rejection = the sentence PushTokenModule.kt:87-97 builds when FirebaseMessaging.getInstance() throws ("Unable to get Firebase Messaging instance. Did you configure `googleServicesFile` ..."): look, tap, tap, look all return no-fcm with granted true. The owner's own report is the device evidence: the chip "Gecikmeli" is drawn for no other reason.
+
+Looked for a state where it still shows [RUN]: permission refused gives "Kapalı" with "Ayarları aç" and "Tekrar dene"; a refused tap ends in the red toast "İzin verilmedi" (tapping it opens KOYDUM's system page); a tap answered yes ends in "İzin alındı" and the card turns "Gecikmeli" with no buttons; "Bakılıyor…" has no button. On a no-Firebase build I found no state where a visible "Tekrar dene" ends without a word.
+
+Not checkable here [PLATFORM]: what FirebaseMessaging.getInstance() really throws on the device (no Firebase jar in this container), how the Xiaomi permission dialog behaves, and whether the update reaches the installed APK.
+verdicts:
+  [1]
+    id: error-retry-repeats-cached-failure
+    verdict: confirmed
+    severity: low
+    reasoning: [RUN] Real notifications.ts + real expo-notifications 57.0.17 JS on Android, first native token fetch rejecting with "Fetching the token failed: java.io.IOException: SERVICE_NOT_AVAILABLE" and every later one set to succeed: three registerForPush calls in a row return the identical reason 'error' with that detail, native calls = 1, requests to exp.host = 0. [READ] node_modules/expo-notifications/build/getDevicePushTokenAsync.js:4 and 16-24 clears nativeTokenPromise only after a successful await, so a rejected fetch is handed back for the rest of the app run. [RUN, screen] the 'error' card keeps "Tekrar dene" (pushRetryHelps is true for 'error', settings.tsx:135) and the tap ends in "Yine olmadı / Bildirim servisi cevap vermiyor. Biraz sonra bir daha dene." (settings.tsx:685-688).
+
+What is older and what is this commit's: the library cache and the untouched service are older, and at the parent the same tap did the same nothing, silently. New in d94210f are the rule that the button stays only "where another try can end differently" and the toast that tells the user to try again a little later. For a failure at the device-token step both are false for this app run: only closing and reopening the app can change the answer. Text that contradicts what the code does, in lines the commit wrote, so it stands as this commit's.
+
+Limits: not the reported phone (no Firebase gives 'no-fcm', no button). Needs a Firebase build whose first token fetch of the run fails. A failure at the later exp.host step is not cached (the promise is cleared after a successful native fetch), so there the retry does help. [PLATFORM] How often FCM fails that way on a real phone is not checkable here; on iPhone the native side waits for APNs instead of failing without signal [READ PushTokenModule.swift], so the no-network case is an Android one. Low: rare state, a restart cures it, and the commit made it better than it was.
+    fix_notes: Tried, in apps/mobile/src/services/notifications.ts (the commit's two files need no change):
+
+import { requireOptionalNativeModule } from 'expo-modules-core';   // as deviceHealth.ts, screenTime.ts and recordingSteps.ts already do
+
+/** Android's device token, asked of the phone on every call: the library's own getter keeps a failed fetch for the rest of the run. Not on iOS, whose native side rejects the older of two calls; there the library's shared getter stays in charge (null). */
+async function freshAndroidDeviceToken(): Promise<string | null> {
+  if (Platform.OS !== 'android') return null;
+  const native = requireOptionalNativeModule<{ getDevicePushTokenAsync?: () => Promise<string> }>('ExpoPushTokenManager');
+  if (!native?.getDevicePushTokenAsync) return null;
+  return native.getDevicePushTokenAsync();
+}
+
+and line 152, `const result = await push.getExpoPushTokenAsync({ projectId: id });`, becomes
+
+    const deviceToken = await freshAndroidDeviceToken();
+    const result = await push.getExpoPushTokenAsync({
+      projectId: id,
+      // handed over, the library skips its own (cached) fetch
+      ...(deviceToken ? { devicePushToken: { type: 'android' as const, data: deviceToken } } : {}),
+    });
+
+Result [RUN]: same probe, first call 'error', second and third return the token (native calls 3, exp.host requests 2); a no-Firebase build still answers 'no-fcm' on every call; two overlapping calls both resolve. permissionPrompts, notificationsFallback, expoGoAndroid, expoGo, notificationReplay and pushRegistration tests pass (32/32 in the last run); tsc --noEmit and eslint are clean on my scratch copy only. Uses a native module already in the APK, so it still ships by eas update.
+
+Caveat on calling the native module on both platforms without sharing the call: iOS keeps one promise and rejects the older of two overlapping calls with E_PROMISE_REPLACED [READ], and NotificationBridge and Ayarlar can overlap. Hence Android only.
+
+Smaller alternative, not run: only make the toast true, settings.tsx:687 -> body: 'Bildirim servisi cevap vermiyor. Uygulamayı kapatıp yeniden aç, sonra bir daha dene.' (the commit's test asserts the title only). It leaves the tap a no-op in that state.
+  [2]
+    id: hidden-card-never-reread
+    verdict: confirmed
+    severity: low
+    reasoning: [RUN, head] With the card on "Gecikmeli": AppState listeners held by the screen while idle = 0; after the permission turns to refused and the app comes back to 'active', registerForPush calls stay 1, the card still says "Gecikmeli" and has no button. [RUN, parent] The card was just as stale on return (the only listener is the one-shot that "Ayarları aç" adds, settings.tsx:923-938), but a tap on the always-present "Tekrar dene" read again and brought "Kapalı ... AYARLARI AÇ TEKRAR DENE".
+
+So the staleness on return is older; what d94210f took away is the only in-place way to read again, in every state where pushRetryHelps is false: 'no-fcm', 'no-project-id', 'unavailable', 'expo-go-android', 'simulator', 'web', and a token whose slot is this phone's ("Açık" stays after another phone of the account takes the slot). This does reach the reported phone's card.
+
+Why low: [READ] Ayarlar is a Stack screen (apps/mobile/src/app/(app)/_layout.tsx:16), so the stale card lasts only while Ayarlar stays open; going back and in again remounts and reads again (mount effect, settings.tsx:744-790). [PLATFORM, not checked] On Android 13+ switching the notification permission off in system settings very probably kills the app process, in which case the refused state cannot go stale there at all; Android 12 and older and iOS do not kill. Step 5 of the phone check in notes settles it for a real phone.
+    fix_notes: Tried in my scratch copy of settings.tsx: one always-on listener that looks (never asks), and the one-shot listener in openPushSettings removed so the return is not read twice.
+
+import { useEffect, useEffectEvent, useRef, useState } from 'react';   // useEffectEvent is already used in components/Sheet.tsx
+
+  // after the mount effect
+  const lookAtPushAgain = useEffectEvent(() => {
+    if (!pushBusy) void refreshPush({ askAgain: false });
+  });
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') lookAtPushAgain();
+    });
+    return () => sub.remove();
+  }, []);
+
+  const openPushSettings = async () => {
+    if (!(await openAppSettings())) {
+      toast({ title: 'Ayarlar açılamadı', body: 'Ayarlar → Uygulamalar → KOYDUM → Bildirimler yolundan aç.', kind: 'danger' });
+    }
+  };
+
+Result [RUN]: probe shows 1 listener, registerForPush 1 -> 2 on return, the card turns "Kapalı" with both buttons. The whole screens.test.tsx passes (409/409), including "looks again on return" and the logout-during-read tests; tsc and eslint clean on the scratch copy. Cost to weigh: while Ayarlar is open, each return to the app does one more registerForPush look and, on builds with a token, one more GET /me next to the bridge's own; the button spins briefly, as it already did after "Ayarları aç".
+  [3]
+    id: retry-button-flashes-while-slot-read
+    verdict: confirmed
+    severity: low
+    reasoning: [RUN, head] With a token and the mount's /me read still out, the card reads "Açık Bildirimler telefonuna düşüyor." with "Tekrar dene" under it; once /me answers that the slot is this phone's, the button goes (POSTs = 0). [RUN, parent] The button was always there, so nothing appeared and vanished: new with this commit. [READ] pushRetryHelps (settings.tsx:134) returns `slotHere !== true`, and slotHere starts as null (606), so "not read yet" is treated like "the server does not say".
+
+Reach: every opening of Ayarlar on a build that does get a token (Firebase Android builds, iPhones), for the length of one /me round trip; the card changes height when the button goes. Not the reported phone, which has no token. A tap inside that window sends the token and toasts "Tamamdır", after which the late mount read can put the card back to "Başka cihazda" [RUN]; that race is older (same at the parent), only the toast that contradicts it is new. Cosmetic, low.
+    fix_notes: Tried in my scratch copy of settings.tsx: a third value for "not read yet".
+
+function pushRetryHelps(push: PushRegistration | null, slotHere: boolean | null | undefined): boolean {
+  if (!push) return false;
+  // undefined: the slot read is still out, and nobody knows yet whose it is
+  if (push.token) return slotHere === false || slotHere === null;
+  return push.reason === undefined || push.reason === 'denied' || push.reason === 'error';
+}
+
+  /** whether the account's push slot is this phone's; undefined until read (`readPushSlot`), null when the server does not say */
+  const [slotHere, setSlotHere] = useState<boolean | null | undefined>(undefined);
+
+and the two places where a send fails must leave "not known" rather than "not read", or an offline phone would lose the button:
+  mount effect catch:   if (!cancelled) setSlotHere(null);
+  refreshPush catch:    setSlotHere((was) => (was === undefined ? null : was));
+
+Result [RUN]: no button while /me is out and none after it says this phone; the button comes when /me says another device, says nothing, or cannot be read; the tap-during-read race can no longer be started. screens.test.tsx 409/409, tsc and eslint clean on the scratch copy.
+  [4]
+    id: send-failure-always-told-as-no-connection
+    verdict: confirmed
+    severity: low
+    reasoning: [RUN, head] On a "Başka cihazda" card, a tap whose POST /me/push-token fails with 429, 400, 500 or status 0 always ends in "Sunucuya haber veremedim / Bağlantın gelince bir daha bas."; the server's own message is never shown. And after a 401 that has already signed the user out, the same toast is still raised. [READ] refreshPush's `catch { sendFailed = true; }` (settings.tsx:645-648) looks at neither the error nor the session; on a tap the POST is the first authenticated request (no /me read on that path, 634), lib/api.ts runs onUnauthorized on a 401 and logout clears the session before the error reaches that catch, and ToastProvider sits at the root (apps/mobile/src/app/_layout.tsx:85), so the toast shows over the login screen. That contradicts the commit's own comment above refreshPush: "null when the session ended meanwhile".
+
+Weighing: [READ] the route has no rate limit and its schema cannot fail for a real token, so 429 and 400 are close to theoretical. The realistic cases are a gateway that says the server is off, a 5xx, and the 401: there "when your connection comes back" is not true, though pressing again later is still sound advice. Only on builds with a token; not the reported phone. Low.
+    fix_notes: Tried in my scratch copy of settings.tsx. The one line that matters, inside refreshPush's catch:
+
+        } catch (err) {
+          // a 401 has ended the session by now (lib/api): nothing is said over the login screen
+          if (!stillSignedInAs(signedInAs)) return null;
+          // the inbox still works without a registered token
+          sendFailed = true;
+          // the server's own words when it did answer; a phone without signal gets the plain advice
+          if (err instanceof ApiError && !err.isNetwork) sendMessage = err.message;
+        }
+
+with `let sendMessage: string | undefined;` beside sendFailed, the return type and value widened to { result, sendFailed, sendMessage }, and in retryPush
+
+    const { result, sendFailed, sendMessage } = outcome;
+    ... body: sendMessage ?? 'Bağlantın gelince bir daha bas.',
+
+The sendMessage part is optional; it follows what the same screen already does at settings.tsx:316, 509, 798, 813 and 836 (ApiError messages are Turkish). Result [RUN]: no toast after the 401; 429/400/500 show the server's message; status 0 keeps the plain advice. screens.test.tsx 409/409, tsc and eslint clean on the scratch copy.
+new_findings:
+  [1]
+    id: push-card-empty-button-row
+    title: The push card keeps an empty button row, so a blank strip is left under the text whenever there is no button
+    severity: low
+    where: apps/mobile/src/app/(app)/settings.tsx:1291-1306 (row), 1577 at d94210f for styles.buttonRow
+    what: The commit made both buttons of the push card conditional but left their container, <View style={styles.buttonRow}>, unconditional. buttonRow carries marginTop: Spacing.md (12), so in every state without a button, the reported "Gecikmeli" card included, an empty row with a 12-point top margin stays under the explanatory text. The reviewer mentioned this in their notes (f) but did not file it, so it would not be triaged; it is cosmetic.
+    evidence: [RUN] Screen probe in the no-Firebase state: at the head 2 button rows are on the screen and both are empty, each with marginTop 12; at the parent 2 rows, 1 empty (the step card's, from the sibling commit 05d17c7, outside this commit). [READ] styles.buttonRow = { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.md, flexWrap: 'wrap' }. [PLATFORM] That an empty View's top margin still takes its 12 points is the layout engine's rule; no pixels were rendered here.
+    fix_notes: Tried in my scratch copy: draw the row only when it has something in it. 'denied' is one of the reasons pushRetryHelps answers true for, so one condition covers both buttons.
+
+        {pushRetryHelps(push, slotHere) ? (
+          <View style={styles.buttonRow}>
+            {/* Android stops asking after the second no; from then on only this page can fix it */}
+            {push?.reason === 'denied' ? (
+              <Button title="Ayarları aç" size="sm" onPress={() => void openPushSettings()} />
+            ) : null}
+            <Button title="Tekrar dene" variant="secondary" size="sm" loading={pushBusy} onPress={() => void retryPush()} />
+          </View>
+        ) : null}
+
+Result [RUN]: the push card's empty row is gone (1 row left, the step card's); screens.test.tsx 409/409.
+ships_by_check: I agree with the reviewer: this commit ships by `eas update` alone. No new APK and no server update are needed for it.
+
+Evidence [RUN, git]: `git show --stat d94210f` lists two files only, apps/mobile/src/app/(app)/settings.tsx and apps/mobile/src/__tests__/screens.test.tsx. Nothing under apps/server or packages/shared. `git diff --stat cf80024 07c1863` over apps/mobile/app.json, package.json, eas.json, modules, assets, index.ts and the root package files is empty, so the native inputs and the fixed runtimeVersion "1.1.0" are unchanged across the whole branch.
+[READ] The changed code calls nothing native that the same card did not already call at cf80024: openAppSettings (Linking.openSettings), AppState, registerForPush, api.setPushToken, the toast host. The two endpoints it uses (GET /me with pushToken, POST /me/push-token) are older than the branch.
+The trial fixes in my verdicts are JavaScript only as well; the one in notifications.ts calls a native module (ExpoPushTokenManager of expo-notifications) that is already inside the APK.
+
+What I could not establish here: whether the side-loaded APK 1.1.1 listens on the channel the update is published to. It receives the update only if it was built by EAS with a channel (eas.json's `preview`, which the README names) and with runtime "1.1.0"; an APK built locally without a channel never asks for it, and then only a new APK delivers the fix. [READ] On the phone the update is fetched at a cold start, and on a return to the front at most once per half hour; the home screen then shows "Güncelleme hazır" and the new code runs after that restart (apps/mobile/src/components/OtaReadyCard.tsx:16, 32-41, 69-84). So "published" is not yet "running": the owner has to see that card and restart, or open the app cold twice.
+notes: WHAT I RAN (all inside dosyalar/push-verify/, plain copies of 05d17c7, d94210f and 07c1863 made with git archive, node_modules by symlink; /home/user/repo was only read: its status is clean and HEAD is still cf80024):
+- screens.test.tsx, the commit's describe, at d94210f and at the head: 24/24. The same test file over the parent's source: the 7 new tests fail. Mutation of pushRetryHelps in my d94210f copy (restored afterwards, byte-identical): the 6 "offers no Tekrar dene" cases fail.
+- My probes, at head, parent and fix copy: dosyalar/push-verify/src/apps/mobile/src/__tests__/zzv_register.test.ts (real service + real library JS, native module stubbed) and dosyalar/push-verify/src/apps/mobile/src/__tests__/zzv_screen.test.tsx (the settings screen in the repo's own harness). Outputs: dosyalar/push-verify/probe/head_screen.txt, parent_screen.txt, fix_screen.txt, head_register.txt, fix_register.txt in the same probe folder.
+- Trial fixes as diffs against the head: dosyalar/push-verify/probe/trial_fix_settings.diff.txt and dosyalar/push-verify/probe/trial_fix_notifications.diff.txt. With all of them applied: screens.test.tsx 409/409 and the six real-service test files pass. I ran tsc --noEmit once and eslint on the two changed files in my fix copy only, to check the code I hand over; not on the branch. The whole suite and the web export were not run. The one-string toast alternative in the first verdict was not run.
+- No process of mine is left running; no .md file exists under my directory; no personal data in any file.
+
+NOT CHECKABLE HERE, and the phone steps that settle it:
+1. Publish from the branch head with `eas update --channel preview`, open KOYDUM, wait for "Güncelleme hazır" on the home screen, restart. If it never comes, the APK is not on that channel or runtime and a new APK is needed.
+2. Ayarlar, Bildirimler, with notifications allowed: chip "Gecikmeli", the Firebase text, no "Tekrar dene". This confirms the real Firebase error is classified as on my stub.
+3. Switch KOYDUM's notifications off in the phone's settings and open Ayarlar again: "Kapalı" with "Ayarları aç" and "Tekrar dene". Tap "Tekrar dene": either Android's dialog or the red toast "İzin verilmedi"; tapping the toast opens KOYDUM's system page.
+4. Allow: "İzin alındı" (through the dialog) or a silent change (through the settings page), then "Gecikmeli" with no buttons.
+5. With Ayarlar open on "Gecikmeli", switch notifications off in the phone's settings and come back. If KOYDUM restarted, the stale-card finding does not apply to this phone; if the card still says "Gecikmeli", it does.
+
+OLDER THAN THE COMMIT, in code it does not touch (not findings):
+- The card's text for 'no-fcm' (PUSH_REASONS, settings.tsx:120-121) and the chip are older; the commit only removed the button.
+- The library's cached failed token fetch also defeats NotificationBridge's "next foreground tries again" for the rest of the run; the Android fix in the first verdict cures both.
+- A stale mount /me read can overwrite the slot after a tap made while it is out; same at the parent. The tri-state fix closes it.
+- If one of the seven reads in the mount effect never settled, the card would stay on "Bakılıyor…", now without a button to rescue it. I found no path that does this; a robustness remark only.
+- The step card's empty button row comes from the sibling commit 05d17c7, same pattern as my new finding.
+- Hand-written useCallback/useMemo in components/Button.tsx, components/Toast.tsx and hooks/useApi.ts are older and outside this commit. The commit itself keeps the repo rules: its strings are Turkish, identifiers and comments English, no memoisation by hand.
+
+SMALL REMARKS:
+- SPEC.md:1286 ("always ending in a toast") was added by the next commit 52ee12e, not this one; the silent outcome when the session has ended is by design, and the fix in the fourth verdict makes the 401 path consistent with it.
+- The test named "every Tekrar dene ends in a word" covers four of the five toasts ("İzin alındı" is not asserted), and no test in the repo drives the real service to 'no-fcm'; my register probe does and could be turned into one.
+- I agree with all four of the reviewer's low ratings; none of the four affects the reported no-Firebase phone except the stale card (second verdict), and that one has a one-step way out (leave Ayarlar and come back).
+
+====================================================================================================
+REVIEW - usage
+====================================================================================================
+commit: 52ee12e
+solves_symptom: yes
+causal_chain: ROOT CAUSE (parent d94210f, read): the only in-app help was one constant paragraph, apps/mobile/src/services/screenTime.ts:112-113 (USAGE_ACCESS_RESTRICTED_HINT), naming a single place: "Ayarlar → Uygulamalar → KOYDUM → sağ üstteki ⋮ → Kısıtlanmış ayarlara izin ver". It was drawn at apps/mobile/src/app/(app)/settings.tsx:1468 and apps/mobile/src/app/(app)/challenge/[id]/index.tsx:1899, each with one button "Uygulama bilgilerini aç" (1471 / 1902); the failure toasts (settings.tsx:965, index.tsx:1834) also said "sağ üstteki ⋮ menüsüne bak". README.md:279 and 1239-1240 and the invite page (apps/server/src/routes/invites.ts:149) named the ⋮ only. On a real phone the maker's App info page holds the item at the bottom, so every text pointed at a menu that does not have it.
+
+WHY THE CHANGE REMOVES IT (read + run): components/UsageAccessHelp.tsx replaces the paragraph on both screens (07c1863: settings.tsx:1465-1470, challenge/[id]/index.tsx:1896-1898) with one line plus "Nasıl açılır?", which opens a Sheet of three steps. Step 2 is chosen by isXiaomi() (UsageAccessHelp.tsx:37-39; services/deviceBrand.ts:4-6): on Xiaomi/Redmi/POCO "en alta in … Altta yoksa sağ üstteki ⋮ menüsündedir", elsewhere the ⋮ first with "Orada yoksa sayfanın en altına in". That matches where the owner found it and the fallback covers the other layout. README.md:279-280 and 1242-1246 and invites.ts:149 add the same sentence; the three texts agree with each other and with the code. The removed constant has no reader left (grep of the whole tip tree: 0 hits).
+
+WHAT THE BUTTONS OPEN (read), same from both screens: onOpenAccess → requestScreenTimePermission (screenTime.ts:86-94) → KoydumScreenTime.requestPermission = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS) + NEW_TASK, NO package (modules/koydum-screen-time/android/.../KoydumScreenTimeModule.kt:101-109): the list of all apps. onOpenInfo → openAppSettings (deviceHealth.ts:108-116) → Linking.openSettings = ACTION_APPLICATION_DETAILS_SETTINGS with package:com.koydum.app, NEW_TASK|NO_HISTORY|EXCLUDE_FROM_RECENTS (react-native IntentModule.kt:169-181).
+
+ORDER (read, AOSP android15-release through a summarising web fetch): OPSTR_GET_USAGE_STATS is in ECM's protected settings; the unlock item is offered only in state GUARDED_AND_ACKNOWLEDGED, which the "Restricted setting" dialog sets when it is shown; AOSP puts it in the App info options menu and confirms with BiometricPrompt. So switch once → App info → switch again is the right order for stock Android. What HyperOS draws could not be checked here.
+
+WHEN IT SHOWS (run, probes P5/P6): only Android (usageAccessMayBeRestricted, screenTime.ts:104-106), only API 35+, only while reason is 'permission'. Below Android 15, and on iOS/web, neither screen shows it and "Kullanım erişimi ver" alone remains; this is the same condition as in the parent, nothing simpler was taken away. An unrestricted Android 15+ phone sees one question line instead of the old paragraph.
+
+THE WAY BACK (run with mocked AppState, probes P1/P2/P3/P8/P9; read for the native side): settings re-reads through a one-shot AppState listener per tap (settings.tsx:952-956, 970-974), the çelınc screen through its effect (index.tsx:1770-1772). The sheet is still open after returning from steps 1 and 2, and goes by itself with the whole block once access is given. Listeners: one per tap, all removed at the next return. Natively the Modal is a Dialog the activity keeps across pause/resume (ReactModalHostView.kt:218-225) and Android back reaches onRequestClose (289-314), which only closes the sheet.
+
+isXiaomi (read + run): expo-device gives Build.BRAND / Build.MANUFACTURER (DeviceModule.kt:41-47) as constants read at import (Device.ts:24,36); the regex answers true for Xiaomi/POCO, Xiaomi/Redmi, Xiaomi/Xiaomi and false for the other makers tried. It is called only in render, after import.
+
+A STATE WHERE THE SYMPTOM STILL SHOWS: none found in the app for the phone described. A server that is not updated keeps the old invite-page sentence. A phone below Android 15 never sees the help (unchanged, by design). Everything about a real phone rests on the device checks below.
+findings:
+  [1]
+    id: step-buttons-blend-into-card
+    title: The three step buttons in the sheet have the same colour as the card they sit on
+    severity: low
+    where: apps/mobile/src/components/UsageAccessHelp.tsx:67 (with :84)
+    what: Inside the sheet, "Anahtara git", "Bilgi sayfasına git" and "Anahtarı aç" are secondary buttons on a step card of the same colour, with no border. They show as bare capital letters, slightly indented, not as buttons. Everyone who opens the help meets this, in a fix whose point is to make the way easy to find. Cosmetic: the taps work.
+    evidence: RUN: probe P7 in dosyalar/usage/probe/apps/mobile/src/__tests__/screens.test.tsx printed "button background: #1F1F29 borderWidth: undefined | card background: #1F1F29". READ: Button.tsx:33 gives secondary Colors.surfaceHigh and only the ghost variant has a border (Button.tsx:135); UsageAccessHelp.tsx:84 gives the step card Colors.surfaceHigh. The outer "Nasıl açılır?" sits on a Card of Colors.surface and is visible.
+    repro: Android 15+, usage access off: Ayarlar → Ekran süresi → "Nasıl açılır?". Look at the action under each step.
+    suggested_fix: Give the step buttons a variant that stands out on that card (primary, or ghost with its border), or draw the step card on Colors.surface with a Colors.border hairline. JavaScript only.
+  [2]
+    id: spec-invite-row-names-old-path-only
+    title: SPEC still describes the invite page's help with the ⋮ path only
+    severity: low
+    where: SPEC.md:524
+    what: The row for GET /davet/:code says the page tells people to go to "Ayarlar → Uygulamalar → KOYDUM → ⋮ → Kısıtlanmış ayarlara izin ver". The page now also says that on Xiaomi, Redmi and POCO the option may be at the bottom of that page. It is the one place left that describes the old path alone; README, the in-app text and the other SPEC lines (926, 1286, 1333) were updated.
+    evidence: READ: grep for ⋮ / Kısıtlanmış / restricted over the whole tip tree; SPEC.md:524 against apps/server/src/routes/invites.ts:149 and apps/server/test/invites.test.ts:182.
+    repro: Compare SPEC.md:524 with the last bullet of INSTALL_HELP in invites.ts.
+    suggested_fix: Add the second place to the parenthesis in SPEC.md:524 (under the ⋮, or at the bottom of that page on a Xiaomi / Redmi / POCO).
+  [3]
+    id: order-test-passes-without-step-one
+    title: The test that claims to guard the order of the steps passes when step 1 is missing
+    severity: low
+    where: apps/mobile/src/__tests__/screens.test.tsx:8128
+    what: The assertion compares two indexOf results. If step 1's sentence is not on screen its index is -1, which is smaller than anything, so the check passes. The comment above it says it guards that the unlock comes only after the grey switch was tapped once. It does catch a reorder, not a lost first step. Nothing committed covers the way back from the system page either.
+    evidence: RUN: mutation in dosyalar/usage/mut/m1 (step 1's text replaced by "Ayarlara bak."): all 5 tests of the describe still pass. Mutation mut/m2 (steps drawn 2, 1, 3): the first test fails, as it should. The suite's own habit elsewhere is to assert toBeGreaterThan(-1) first (screens.test.tsx:1231-1232).
+    repro: cd <copy>/apps/mobile, change the first step's text in src/components/UsageAccessHelp.tsx:32, run npx jest src/__tests__/screens.test.tsx -t 'usage access Android greys out'.
+    suggested_fix: Assert that both sentences are present before comparing their positions. Add a test for the return: with the sheet open, an AppState 'active' that still reads 'permission' leaves it open, and one that reads access as given removes it, on both screens (my probes P1 and P2 can be lifted).
+tests_checked: All run in plain copies under dosyalar/usage (summary in evidence.txt there).
+
+At the tip (07c1863): screens.test.tsx -t 'usage access Android greys out' 5 of 5 pass; server test/invites.test.ts 20 of 20; deviceHealth.test.ts and screenTime.test.ts 21 of 21.
+
+The tip's tests against the parent source (d94210f): mobile 4 of 5 fail, as they should (walks through the unlock; Xiaomi first, where @/services/deviceBrand does not exist; page will not open; the çelınc screen). The fifth, "stays out of the way before Android 15, and once access is given", passes on the parent: it only asserts that "Nasıl açılır?" is absent, which was always true there. It is a guard for the tip, not a test of the new behaviour. Server: the new assertion (invites.test.ts:182) fails on the parent, the other 19 pass. The parent's own 4 tests pass on the parent.
+
+Gaps in the committed tests:
+1. The way back is not covered: that the sheet is still open after the re-read and goes once access is given. My probes P1 (Ayarlar) and P2 (çelınc) pass at the tip.
+2. The back button on this sheet is not covered (probe P3 passes).
+3. The order assertion passes without step 1 (finding 3).
+4. Neither fallback sentence is asserted ("Orada yoksa sayfanın en altına in.", "Altta yoksa sağ üstteki ⋮ menüsündedir."). The Xiaomi test mocks isXiaomi; the regex itself is covered through deviceHealth.test.ts.
+5. The çelınc-screen test presses only "Bilgi sayfasına git", never "Anahtara git" or "Anahtarı aç".
+
+Not run by me: the whole suite, tsc, eslint, the web export (run separately).
+ships_by:
+  eas_update_enough: True
+  needs_new_apk: False
+  needs_server_update: True
+  evidence: Everything that runs on the phone is JavaScript and goes out with eas update --channel preview; the server update is needed only for the invite page's sentence, which is not in the APK and which nothing in the app reads (grep for Kurulmuyor / INSTALL_HELP: server only). A server that is not updated keeps ending that bullet with "Bazı telefonlarda menünün adı biraz farklıdır."
+
+Files the commit touches: README.md, SPEC.md, apps/mobile/src/__tests__/screens.test.tsx, apps/mobile/src/app/(app)/settings.tsx, apps/mobile/src/app/(app)/challenge/[id]/index.tsx, apps/mobile/src/components/UsageAccessHelp.tsx (new), apps/mobile/src/services/deviceBrand.ts (new), deviceHealth.ts, screenTime.ts, apps/server/src/routes/invites.ts, apps/server/test/invites.test.ts. No app.json, plugin, native module, eas.json or dependency change anywhere between cf80024 and 07c1863 (git diff --name-only, run).
+
+Native calls the new JavaScript makes, all already made at cf80024 (git grep, run): KoydumScreenTime.requestPermission through requestScreenTimePermission (cf80024 settings.tsx:848, challenge/[id]/index.tsx:1818); Linking.openSettings through openAppSettings (cf80024 deviceHealth.ts:110, called at settings.tsx:867 and index.tsx:1831); expo-device's manufacturer and brand (cf80024 deviceHealth.ts:1 and :119, dependency at package.json:18); React Native's Modal through Sheet (cf80024 settings.tsx:311, 443). README section 1b says the 1.1.0 and 1.1.1 APKs share runtimeVersion 1.1.0 and receive the same update.
+
+Not established: I could not look inside the installed APK. That it contains ExpoDevice rests on package.json and on the bundle it already runs importing expo-device at the top of deviceHealth.ts.
+device_checks:
+  - 1. Publish from apps/mobile with eas update --channel preview. On the phone open KOYDUM, wait for the yellow update card on the home screen and tap "Yenile" (or close and reopen the app twice). Expected: the new bundle runs; step 2 shows whether it did.
+  - 2. On a real phone, where the switch is already unlocked: in the phone's settings turn KOYDUM's usage access off. Open KOYDUM → Ayarlar → Ekran süresi. Expected: chip "Kapalı", the button "Kullanım erişimi ver", under it the line "Anahtar gri mi, “Kısıtlanmış ayar” mı diyor? Üç adımda açılıyor." and the button "Nasıl açılır?". If the line is missing, the phone reports an Android below 15 and the help will never show on it.
+  - 3. Tap "Nasıl açılır?". Expected: a sheet titled "Gri anahtar nasıl açılır?" with steps 1, 2, 3. On a Xiaomi-family phone step 2 must read "KOYDUM’un bilgi sayfasında en alta in, “Kısıtlanmış ayarlara izin ver”e bas. Altta yoksa sağ üstteki ⋮ menüsündedir." Look at whether "Anahtara git", "Bilgi sayfasına git" and "Anahtarı aç" read as buttons (finding 1).
+  - 4. With the sheet open press the Android back button or do the back gesture. Expected: only the sheet closes, Ayarlar stays. Back once more leaves Ayarlar.
+  - 5. Still on a real phone: tap "Kullanım erişimi ver" (the main button, not the sheet). Expected: the phone's usage-access list opens, KOYDUM's switch is not grey and turns on at once; back in KOYDUM the line and "Nasıl açılır?" are gone and the chip says "Açık". This is the simple path for a phone that is not restricted.
+  - 6. The grey path needs a phone where KOYDUM was never unlocked: a second Android 15+ phone, or uninstall and install again from /indir (the account stays on the server). Order check first, before touching the switch: Ayarlar → "Nasıl açılır?" → "Bilgi sayfasına git". Expected: KOYDUM's App info page opens and "Kısıtlanmış ayarlara izin ver" is NOT there yet, neither at the bottom nor under ⋮. Go back.
+  - 7. Tap "Anahtara git". Expected: the phone's usage-access list of all apps opens (not KOYDUM's own page). Find KOYDUM and tap it: grey, the phone says "Kısıtlanmış ayar". Go back. Expected: KOYDUM is in front with the sheet still open on the three steps.
+  - 8. Tap "Bilgi sayfasına git". Expected: the maker's App info page for KOYDUM; at the bottom an item named exactly "Kısıtlanmış ayarlara izin ver". Tap it and confirm with PIN or fingerprint. Expected: the phone confirms, the page does not close on its own halfway. Go back: the sheet is still open. If the page vanishes right after the PIN and step 9's switch is still grey, report it: the page the button opens is started with a no-history flag and would then behave differently from the one reached by hand.
+  - 9. Tap "Anahtarı aç", find KOYDUM, turn the switch on. Go back. Expected: the sheet is gone by itself, the card says "Açık" and "Ekran süren telefondan okunuyor…", no "Kullanım erişimi ver", no "Nasıl açılır?".
+  - 10. Same from an Ekran Süresi çelınc while access is off: the "Senin sıran" card shows "Kullanım erişimi ver", the same line, "Nasıl açılır?" and "Şimdilik elle gir". Open the sheet, go through a step and return. Expected: sheet still open; after access is given and you return, the card shows today's minutes and "Senkronla" and the sheet is gone.
+  - 11. With the sheet open go to the system page and stay away two or three minutes, opening another app or two, then return. Expected: the sheet is still open. If the phone restarted KOYDUM and the home screen shows instead, note it: the steps are kept only in memory.
+  - 12. If an Android 14 or older phone is at hand: Ayarlar and an Ekran Süresi çelınc show "Kullanım erişimi ver" only, no line and no "Nasıl açılır?".
+  - 13. If a non-Xiaomi Android 15+ phone with the APK from /indir is at hand: step 2 reads "…sağ üstteki ⋮ menüsüne gir, “Kısıtlanmış ayarlara izin ver”e bas. Orada yoksa sayfanın en altına in." and after step 1 the item is under ⋮.
+  - 14. After the server is updated: open the server's /indir page or an invite link in the phone's browser and tap "Kurulmuyor mu?". Expected: the last bullet ends "Xiaomi, Redmi ve POCO'da bu seçenek ⋮ menüsünde değil, aynı sayfanın en altında olabilir." Before the update it ends "Bazı telefonlarda menünün adı biraz farklıdır."
+notes: Could not be established here (no Android): what HyperOS draws on its usage-access list and its App info page, whether its unlock item appears only after the grey switch was tapped (stock Android: yes, read from AOSP through a summarising web fetch, not line-checked by hand), and how it confirms the unlock. Linking.openSettings adds FLAG_ACTIVITY_NO_HISTORY (react-native IntentModule.kt:179). Stock Android confirms with BiometricPrompt, which that flag does not disturb; if a maker's page starts a separate confirmation screen instead, the result could be lost. Device check 8 covers it. This predates the branch: the parent's "Uygulama bilgilerini aç" used the same call.
+
+Older than the branch, in code the commit does not touch:
+- "Anahtara git" and "Anahtarı aç" open the list of all apps, not KOYDUM's own switch (KoydumScreenTimeModule.kt:101-109, no package in the intent). The texts say "KOYDUM'un gri anahtarı", so the user has to find KOYDUM in the list. Opening KOYDUM's page directly needs native code, so a new APK; expo-intent-launcher is not installed.
+- The help is tied to an API-level guess (screenTime.ts:104-106), unchanged: every Android 15+ phone without access sees it, restricted or not, and no phone below 15 does.
+- The one-shot AppState listeners in settings.tsx are not removed when the screen unmounts (942-975); probe P8 shows they are all removed at the next return. A re-read that answers 'error' hides the whole block, sheet included (probe P11), as the paragraph was hidden before.
+- The sheet's open state lives in memory only; if Android restarts the app while the user is in the system pages they walk back in by hand (device check 11).
+- Button.tsx and Toast.tsx memoise by hand (useCallback, useMemo), against the repo rule; the new component itself uses only useState.
+
+About the commit as a unit: it also carries the SPEC and README text for the two earlier commits, which changed no docs themselves (SPEC.md:1286 on "Tekrar dene" and the step card's buttons, README.md:1166-1167 on "Health Connect'i bağla"). Reworking or reverting 52ee12e alone would take those with it. I did not review that text beyond a glance.
+
+On my method: jest in the copies resolves @koydum/shared through the repo's node_modules link to /home/user/repo/packages/shared at cf80024; the branch does not touch packages/, so the result is the same. Nothing was written in /home/user/repo, no server was started, no process is left running. A real phone is presumably already unlocked, so after the update it shows no help at all until usage access is switched off (device check 2).
+
+====================================================================================================
+VERIFY - usage
+====================================================================================================
+symptom_verdict: gone
+symptom_reasoning: My own judgment, reached before weighing the reviewer's argument: the fix removes the reported symptom. Nothing here ran on Android; each claim below says how it was established.
+
+ROOT CAUSE in the parent d94210f (READ). Every text named one place only:
+- apps/mobile/src/services/screenTime.ts:112-113, USAGE_ACCESS_RESTRICTED_HINT: "… KOYDUM → sağ üstteki ⋮ → Kısıtlanmış ayarlara izin ver".
+- It was drawn at apps/mobile/src/app/(app)/settings.tsx:1468 and apps/mobile/src/app/(app)/challenge/[id]/index.tsx:1899, each with one button "Uygulama bilgilerini aç" (1471 / 1902).
+- The failure toasts said "sağ üstteki ⋮ menüsüne bak" (settings.tsx:965, index.tsx:1834).
+- README.md:279 and 1239-1240, and apps/server/src/routes/invites.ts:149, named the ⋮ only.
+On a real phone the option sits at the bottom of the maker's App info page, so all of these pointed at a menu that does not hold it.
+
+WHY THE CHANGE REMOVES IT (READ + RUN).
+- Both screens now render components/UsageAccessHelp (07c1863 settings.tsx:1465-1470, challenge/[id]/index.tsx:1896-1898): one line, "Nasıl açılır?", and a sheet of three steps, each with the button for its page.
+- Step 2 is chosen by isXiaomi() (UsageAccessHelp.tsx:37-39, services/deviceBrand.ts:4-6). On Xiaomi / Redmi / POCO it reads "en alta in … Altta yoksa sağ üstteki ⋮ menüsündedir"; elsewhere the ⋮ comes first with "Orada yoksa sayfanın en altına in".
+- RUN, my probe V6 with the real isXiaomi and expo-device strings: Xiaomi/POCO gives the bottom-first sentence, samsung the ⋮ sentence.
+- The help shows under the same condition as the old paragraph (usageAccessMayBeRestricted, screenTime.ts:104-106, unchanged, and reason 'permission'). A phone that showed the wrong hint therefore shows the new help.
+- README.md:279-280 and 1242-1246 and invites.ts:149 now name the bottom of the page for Xiaomi / Redmi / POCO.
+- No text naming the ⋮ alone is left in the app or README (grep of the whole tip tree). SPEC.md:524 is the one such line left (the reviewer's second finding).
+
+THE BUTTONS AND THE WAY BACK.
+- "Anahtara git" and "Anahtarı aç" call requestScreenTimePermission (READ: KoydumScreenTimeModule.kt:101-109, the usage-access list). "Bilgi sayfasına git" calls Linking.openSettings (READ: react-native IntentModule.kt:169-189, KOYDUM's App info). Both intents are the ones the parent's buttons already sent.
+- RUN, my probes V1 (Ayarlar) and V2 (çelınc), with AppState mocked: the sheet is still open after the return from steps 1 and 2 and goes with the whole block once access is given. Three one-shot listeners were added and none was left.
+- RUN, probe V5: the Modal stays visible across the round trip, and onRequestClose closes only the sheet.
+- READ: on Android the Modal's dialog is kept across pause and resume (ReactModalHostView.kt:218-230).
+
+THE ORDER OF THE STEPS (READ, AOSP android15-release fetched from android.googlesource.com, not a summary).
+- GET_USAGE_STATS is among the protected settings (EnhancedConfirmationService.java:133).
+- An app installed from a local or downloaded file is guarded (270-271).
+- The "Restricted setting" dialog sets the acknowledged state in onCreate (EnhancedConfirmationDialogActivity.kt:82, 96-101).
+- The unlock is an overflow-menu item shown only in that state (AppInfoDashboardFragment.java:408-410, 426, 541-547) and is confirmed with BiometricPrompt (442-480).
+So "tap the grey switch once, then App info, then the switch again", with the ⋮ for stock Android, is right.
+
+STATES I LOOKED FOR IN WHICH THE SYMPTOM WOULD STILL SHOW. None keeps it on the phone described.
+1. A phone not recognised as Xiaomi-family: the other branch still names the bottom of the page as the fallback.
+2. A phone that reports Android below 15: no help at all, unchanged from the parent. Stock Android does not grey the switch there.
+3. A real phone is presumably already unlocked with access given, so it shows no help until usage access is switched off.
+4. A server that is not updated keeps the old sentence on the invite page.
+5. A re-read that answers 'error' hides the block and the open sheet (RUN, probe V4), as the paragraph was hidden before.
+
+RESTS ON THE PHONE, not settled here:
+- that HyperOS routes the App info intent to the page that has the option at the bottom;
+- that its confirmation screen survives the FLAG_ACTIVITY_NO_HISTORY that Linking.openSettings sets. Stock Android's BiometricPrompt does. The parent's "Uygulama bilgilerini aç" sent the same intent.
+verdicts:
+  [1]
+    id: step-buttons-blend-into-card
+    verdict: confirmed
+    severity: low
+    reasoning: RUN, my probe V3 in probe/apps/mobile/src/__tests__/screens.test.tsx: the step button's Pressable has background #1F1F29 and no border, and the step card behind it is #1F1F29. The outer "Nasıl açılır?" sits on the Card's #16161D and is visible. READ: Button.tsx:33 gives secondary Colors.surfaceHigh, and only ghost has a border (Button.tsx:135-138). UsageAccessHelp.tsx:67 uses variant="secondary" and :84 gives the step card Colors.surfaceHigh. Not older than the commit: the component is new in 52ee12e. Reachable by everyone who opens the sheet. I found no other place in the app that puts a secondary button on a surfaceHigh box. Cosmetic: the taps work (probes V1 and V2 press all three), so low is right.
+    fix_notes: Tried in fix/. In apps/mobile/src/components/UsageAccessHelp.tsx, styles.step, replace the fill with a hairline so the buttons sit on the sheet's own surface like every other secondary button:
+
+  step: {
+    flexDirection: 'row',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+
+Result: the 5 committed tests pass, and probe V3b shows each step button #1F1F29 on #16161D. JavaScript only. An alternative I did not try: keep the fill and give the three step buttons variant="primary".
+  [2]
+    id: spec-invite-row-names-old-path-only
+    verdict: confirmed
+    severity: low
+    reasoning: READ. SPEC.md:524 lists what the "Kurulmuyor mu?" help says, and for the grey switch gives "(tap it once, then Ayarlar → Uygulamalar → KOYDUM → ⋮ → **Kısıtlanmış ayarlara izin ver**, then switch it on)". The row is byte-identical in the parent. The commit added "Xiaomi, Redmi ve POCO'da bu seçenek ⋮ menüsünde değil, aynı sayfanın en altında olabilir." to the page (apps/server/src/routes/invites.ts:149) and pinned it in apps/server/test/invites.test.ts:182. It also updated SPEC.md:926, 1286 and 1333 for the same change, but not this row. It is an omission, not a contradiction: the page still says what the row says. The line is old, but the mismatch is made by this commit. Doc mismatch, low.
+    fix_notes: Doc only; applied in fix/SPEC.md, nothing to run. In SPEC.md:524 replace
+
+  (tap it once, then Ayarlar → Uygulamalar → KOYDUM → ⋮ → **Kısıtlanmış ayarlara izin ver**, then switch it on)
+
+with
+
+  (tap it once, then Ayarlar → Uygulamalar → KOYDUM → ⋮ → **Kısıtlanmış ayarlara izin ver**, which on a Xiaomi / Redmi / POCO may be at the bottom of that page instead, then switch it on)
+  [3]
+    id: order-test-passes-without-step-one
+    verdict: confirmed
+    severity: low
+    reasoning: RUN. In mut/ I replaced step 1's sentence in UsageAccessHelp.tsx:32 with 'Ayarlara bak.': all 5 tests of the describe still pass. screens.test.tsx:8128 compares two indexOf results, and a missing first sentence reads -1, which is below any index. The comment above it says it guards that the unlock comes only after the grey switch was refused once. The state is plausible: a separate effort is rewriting the copy, and the first reworded step 1 would leave this check passing while guarding nothing. A missing second sentence does fail it (-1 on the right). The test is new in this commit.
+
+The reviewer's side remarks also hold. The "stays out of the way before Android 15" test passes on the parent (RUN in pnt/: 4 of 5 fail, that one passes). No committed test covers the return from the system page.
+    fix_notes: Tried. In apps/mobile/src/__tests__/screens.test.tsx, before line 8128, add the presence check:
+
+      expect(text).toContain('gri anahtarına bir kere bas');
+      expect(text.indexOf('gri anahtarına bir kere bas')).toBeLessThan(text.indexOf('“Kısıtlanmış ayarlara izin ver”'));
+
+Result: on the mutant the first test now fails ("Expected substring: gri anahtarına bir kere bas"); on the unmutated tip all 5 pass (fix/).
+
+Optional, for the gap on the way back: my probes V1 (Ayarlar) and V2 (çelınc) in dosyalar/usage-verify/probe_block.tsx can be lifted as tests. They are self-contained and pass at the tip. They fire AppState 'active' with the sheet open, assert it stays while access is missing and goes when access is given, and that no listener is left.
+new_findings:
+ships_by_check: I agree with the reviewer: the phone part goes out with eas update, no new APK is needed, and the server needs updating only for the invite page's sentence.
+
+Evidence, all RUN with git or READ:
+- Files of 52ee12e: README.md, SPEC.md, the mobile test, settings.tsx, challenge/[id]/index.tsx, components/UsageAccessHelp.tsx (new), services/deviceBrand.ts (new), deviceHealth.ts, screenTime.ts, apps/server/src/routes/invites.ts and its test.
+- git diff cf80024..07c1863 is empty for apps/mobile/app.json, eas.json, package.json, modules/, and the root package.json and package-lock.json. So there is no plugin, native module, dependency or runtimeVersion change (still "1.1.0"; eas.json has the preview channel). No asset was added.
+- Every native call the new JavaScript makes was already made at cf80024:
+  - KoydumScreenTime.requestPermission, through requestScreenTimePermission (cf80024 settings.tsx:848, challenge/[id]/index.tsx:1818; screenTime.ts:90).
+  - Linking.openSettings, through openAppSettings (cf80024 deviceHealth.ts:110, called at settings.tsx:867 and index.tsx:1831).
+  - expo-device's manufacturer and brand (cf80024 deviceHealth.ts:1 and :119, also notifications.ts:2; package.json:18).
+  - React Native's Modal, through Sheet (cf80024 settings.tsx:311 and 443). Sheet.tsx, Button.tsx and the theme are unchanged on the branch.
+- The 1.1.0 APK shares the runtime and takes the same update. README 1b says the screen-time module arrived with 1.1.0.
+- The invite page text lives only in apps/server/src/routes/invites.ts and nothing in the app reads it. A server that is not updated keeps ending that bullet with "Bazı telefonlarda menünün adı biraz farklıdır."
+
+Not established: I could not look inside the installed APK. That it contains ExpoDevice and KoydumScreenTime rests on the JavaScript it already runs importing and calling both.
+notes: WHAT MUST BE TRIED ON A REAL PHONE
+
+Getting the update
+1. From apps/mobile run eas update --channel preview. Open KOYDUM, wait for the yellow "Güncelleme hazır" card on Ana sayfa and tap "Yenile". Expected: the app restarts on the new bundle; step 3 shows whether it did.
+
+On a Xiaomi-family phone (restriction already lifted)
+2. In the phone's settings switch KOYDUM's usage access off.
+3. KOYDUM → Ayarlar → "Ekran süresi". Expected: chip "Kapalı", "Kullanım erişimi ver", the line "Anahtar gri mi, “Kısıtlanmış ayar” mı diyor? Üç adımda açılıyor." and "Nasıl açılır?". If the button is there but the line is not, the phone reports an Android below 15 and the help can never show on it: report that.
+4. Tap "Nasıl açılır?". Expected: a sheet "Gri anahtar nasıl açılır?" with steps 1, 2, 3. Step 2 reads "KOYDUM’un bilgi sayfasında en alta in, “Kısıtlanmış ayarlara izin ver”e bas. Altta yoksa sağ üstteki ⋮ menüsündedir." If it starts with the ⋮ instead, the phone was not recognised as Xiaomi-family. Look at whether the three actions read as buttons (first finding).
+5. Back gesture. Expected: only the sheet closes.
+6. Open the sheet again and tap "Bilgi sayfasına git". Expected: the same App info page on which the owner found the option at the bottom. Back: KOYDUM in front, sheet still open.
+7. Tap "Anahtara git", find KOYDUM in the list, switch it on (not grey now), go back. Expected: the sheet is gone by itself, the chip says "Açık", and there is no "Kullanım erişimi ver" and no "Nasıl açılır?".
+
+The grey path
+This needs an install that was never unlocked: a second Android 15+ phone, or uninstall KOYDUM and install it again from /indir. Uninstalling drops what is stored on the phone; sign in again.
+8. Before touching the switch: Ayarlar → "Nasıl açılır?" → "Bilgi sayfasına git". Note whether "Kısıtlanmış ayarlara izin ver" is already there. Stock Android: not yet (AOSP source). HyperOS: unknown. If it is there, step 1 is harmless but not needed on that phone. Go back.
+9. "Anahtara git" → KOYDUM → tap the grey switch. Expected: the phone says "Kısıtlanmış ayar". Go back: sheet still open.
+10. "Bilgi sayfasına git" → bottom of the page → "Kısıtlanmış ayarlara izin ver" → confirm with PIN or fingerprint. Expected: the phone confirms. Go back: sheet still open.
+    Failure to watch for: the page closes during the confirmation and the switch in step 11 is still grey. Then do the same by hand (phone settings → Uygulamalar → KOYDUM). If it works by hand but not through the button, the no-history flag of Linking.openSettings is the cause, and step 2 must name the way by hand. Nothing in the installed APK opens that page without the flag.
+11. "Anahtarı aç" → KOYDUM → switch on → back. Expected: the sheet is gone, the card says "Açık".
+12. The same from an Ekran Süresi çelınc while access is off. Expected: the sheet stays across the returns; after access is given the card shows today's minutes and "Senkronla".
+13. With the sheet open, stay in the system pages two or three minutes, then return. Expected: the sheet is still open. If the phone restarted KOYDUM, note it: the steps live in memory only.
+
+Other phones, if at hand
+14. Android 14 or older: "Kullanım erişimi ver" alone, no line, no "Nasıl açılır?".
+15. A non-Xiaomi Android 15+ phone with the APK from /indir: step 2 starts with the ⋮, and after step 9 the option is under the ⋮.
+
+Server
+16. After the server update, open /indir or an invite link → "Kurulmuyor mu?". Expected: the last bullet ends "Xiaomi, Redmi ve POCO'da bu seçenek ⋮ menüsünde değil, aynı sayfanın en altında olabilir."
+
+ON THE REVIEWER
+- All three findings hold, at the severity given.
+- The line references in the causal chain and in the shipping evidence check out against d94210f and cf80024.
+- One loose sentence: "on iOS/web … 'Kullanım erişimi ver' alone remains". On iOS and the web there is no such button either, because the block needs reason 'permission'. Nothing depends on it.
+- The AOSP order claim, which the reviewer had from a summarising fetch, I read in the source files myself. It holds.
+
+OUT OF SCOPE: older than the branch, or not defects
+- The sheet no longer spells out the way by hand (Ayarlar → Uygulamalar → KOYDUM); only the 4-second failure toast does. This matters only if device check 10 fails.
+- "Anahtara git" opens the list of all apps, not KOYDUM's own switch (no package in the native intent). Opening it directly needs native code, so a new APK.
+- The help is tied to an API-level guess (screenTime.ts:104-106), unchanged.
+- The one-shot AppState listeners in settings.tsx are not removed on unmount; all are removed at the next return (probe V1).
+- Button.tsx and Toast.tsx memoise by hand; the new component does not.
+- 52ee12e also carries the SPEC and README text for the two earlier commits (SPEC.md:1286 on "Tekrar dene" and the step card, README.md:1166-1167). Reverting or reworking it alone would take those with it. I compared that text with settings.tsx (pushRetryHelps at 132-136, the stepAsk branches at 1382-1400) and found no contradiction.
+- The task's list of places names Sheet.tsx; the branch does not change it.
+
+METHOD
+- Plain copies only, under dosyalar/usage-verify/ (src, parent, pnt, probe, mut, fix). My summary is evidence.txt there and my probes are probe_block.tsx.
+- Nothing was written in /home/user/repo. No server was started and no process of mine is left; the jest and vitest processes still running belong to other agents and I left them alone.
+- Not run by me: the whole suite, tsc, eslint, the web export.
+- The AOSP files are in aosp/ and were only read.
+
+====================================================================================================
+REVIEW - wifi
+====================================================================================================
+commit: 07c1863
+solves_symptom: yes
+causal_chain: ROOT CAUSE (parent 52ee12e; read, and reproduced by a run). apps/mobile/src/components/OfflineBanner.tsx:37 sets moved = signedIn && longOffline && editable, and :42-43 then shows 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →' for every kind of address. longOffline is set at apps/mobile/src/hooks/useConnection.ts:110 after two minutes of failed /health probes, whatever the reason. Nothing looked at whether the address is a home one or whether the phone itself is connected. Requests had the same blind spot at apps/mobile/src/lib/api.ts:169-174.
+
+WHY THE CHANGE REMOVES IT. stripWords (OfflineBanner.tsx:93-126 in 07c1863) gets home = needsSameNetwork(serverUrl) (utils/url.ts:49-51: 10.x, 172.16-31.x, 192.168.x, *.local, minus loopback). For a home address that nothing answered it returns a Wi-Fi-first text in both phases (:97-106). api.ts:171-178 gives a home address the Wi-Fi text for a failed and for an aborted request.
+
+RUN (jest with the real useConnection, OfflineFrame and auth store, only fetch simulated: dosyalar/wifi/src/apps/mobile/src/__tests__/probe.wifi.test.tsx; outputs in dosyalar/wifi/probe-output-commit-07c1863.txt and probe-output-parent-52ee12e.txt in the same directory). Address http://192.168.1.20:4000, requests that hang until the probe's 6 s abort, as on mobile data that drops the packets:
+- parent: nothing until t=20 s, then '…Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →', and at t=132 s 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →', which is the report.
+- commit: t=20 s 'Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.'; t=132 s 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →'.
+With the connection refused at once (another Wi-Fi) the same texts come at t=8 s and t=120 s.
+
+MOMENT BY MOMENT. After the first failure nothing shows: two failures are needed (useConnection.ts:118). The strip comes with the second failure. moved turns true at the first failed probe that ends at least 120 s after the first failure of the run (:117, :119): the 16th failure when the connection fails at once, the 10th (126 s) when each probe hangs to its abort. It also needs an editable build. failingSince survives a return to the foreground and a retry, so after minutes in the background the first failed probe brings the two-minute text at once. The Wi-Fi is named first in both texts.
+
+ANSWERED (useConnection.ts:89-90, :121) is true when the last finished probe got any HTTP response that is not 2xx, redirects followed. A 2xx from anything counts as the server being there and hides the strip (older behaviour). A home address that something answered for leaves the home branch (OfflineBanner.tsx:97) and gets the old texts with no Wi-Fi in them (run: a 404 and a 511). That needs something listening on that private IP and port, which is rare; see finding home-answered-old-text. A captive portal therefore does one of three things: nothing reaches port 4000 (Wi-Fi text), it answers 403 or 511 (old text), or it answers 200 (no strip at all, requests fail with 'Wi-Fi giriş sayfası olabilir').
+
+PHONE SIDE (read). On native, Expo SDK 57 puts its own fetch in place of React Native's (node_modules/expo/src/winter/runtime.native.ts:41-52). Its Android module uses React Native's OkHttp client, whose connect, read and write timeouts are 0 (node_modules/expo/android/src/main/java/expo/modules/fetch/ExpoFetchModule.kt:26-27; node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/modules/network/OkHttpClientProvider.kt:52-54). A connect that gets no reply therefore ends only by the app's own abort: 6 s per probe, 15 s per request. Either way the probe counts a failure and the request gets the home text.
+
+NOT CHECKABLE HERE: that a mobile network or a foreign Wi-Fi drops or refuses a request to 192.168.x.y instead of answering it with an HTTP status. Device steps 2 and 7 cover it.
+findings:
+  [1]
+    id: home-server-off-not-named
+    title: Home address: a server that is off or asleep is never named, so on the right Wi-Fi the strip still ends at 'adres değişmiş olabilir'
+    severity: medium
+    where: apps/mobile/src/components/OfflineBanner.tsx:100 (also :104, apps/mobile/src/lib/api.ts:173, README.md:1316-1318)
+    what: For a home address the new texts know two causes: the Wi-Fi and the address. The third one, and at home the commonest, is the server's PC being off or asleep, or its window closed. A friend who is on the home Wi-Fi is then first told to look at the Wi-Fi, and after two minutes reads 'Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →'. The address is fine and there is no new link: the reported misdirection, one step later. The old text had the same gap after two minutes, so this is left in rather than introduced. New is that the first two minutes now point at the phone's Wi-Fi, and that the README entry states as a fact that the phone has left the Wi-Fi. The request error for a tunnel names 'sunucu kapalı' (api.ts:174); the one for a home address does not.
+    evidence: Run: dosyalar/wifi/src/apps/mobile/src/__tests__/probe.wifi.test.tsx, case B (192.168.1.20:4000, connection refused, which is also what a stopped server on the same LAN gives): t=8 s 'Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.', t=120 s 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →' (output: dosyalar/wifi/probe-output-commit-07c1863.txt). Read: stripWords chooses by address kind and answered only (OfflineBanner.tsx:93-126), never by cause. README.md:835 says a server run with npm run server on the same Wi-Fi keeps its address. README.md:1317-1318: 'Telefon mobil veriye ya da başka bir Wi-Fi'a geçmiştir; ev ağına bağlanınca kendiliğinden düzelir.'
+    repro: Phone on the home Wi-Fi, signed in at http://192.168.x.y:4000. Stop the server (Ctrl+C) or let the PC sleep. Open the app and wait two minutes.
+    suggested_fix: Name the server between the Wi-Fi and the address in the three home texts: the two-minute strip text and its label, the request error at api.ts:173, and the README entry (say 'büyük ihtimalle', and add that on the same Wi-Fi the PC may be off or asleep). For the strip, for example: 'Önce Wi-Fi’ye bak. Aynı ağdaysan sunucu kapalı ya da uyuyor olabilir; açıksa adresi değişmiştir, kankandan yenisini iste →'. The wording belongs to the copy effort; what matters is that the cause is there.
+  [2]
+    id: home-answered-old-text
+    title: A home address that anything answers for gets the old texts back, without the Wi-Fi
+    severity: low
+    where: apps/mobile/src/components/OfflineBanner.tsx:97
+    what: The home branch is taken only while answered is false. When the last probe got a non-2xx HTTP answer at the home address, the strip shows the texts from before the fix and after two minutes ends at 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →', the exact sentence that was reported, with no word about the Wi-Fi. For a tunnel an answer proves the phone is online. For a private address it proves nothing about being on the right network. Who meets it: a phone on a foreign Wi-Fi where another device holds that IP and listens on that port, a portal or proxy that answers every port with 403, 502 or 511. Rare: port 4000 is uncommon and portals mostly take only 80 and 443 (platform knowledge, not checked here). SPEC.md:917 describes the home text without this condition, and no test covers the combination.
+    evidence: Run: probe.wifi.test.tsx cases C (404) and D (511) for http://192.168.1.20:4000: t=8 s 'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →', t=120 s 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →'; the same lines as the parent prints (probe-output-parent-52ee12e.txt). Mutation run in dosyalar/wifi/mut: changing the condition to `if (at.home)` leaves every test of the commit passing.
+    repro: serverUrl http://192.168.1.20:4000, signed in, and /health at that address answered with 404 or 511 by something that is not KOYDUM. Wait two minutes.
+    suggested_fix: Decide by home first, whatever answered says (`if (at.home)`): the two-minute home text already continues with 'Aynı ağdaysan adres değişmiş olabilir', which also fits a server whose IP another device took. Keep answered for the other addresses. Add a strip test for home plus answered, and say in SPEC 3.2 which way it goes.
+  [3]
+    id: home-names-not-recognised
+    title: Home addresses given as a bare host name or an IPv6 literal are treated as internet addresses
+    severity: low
+    where: apps/mobile/src/utils/url.ts:32-42 (used by :49-51)
+    what: needsSameNetwork rests on isLocalNetworkUrl, which knows 10.x, 172.16-31.x, 192.168.x, 127.x, localhost and *.local. A host name without a dot is not in it, although lib/config.ts:55-59 treats exactly that as 'a machine on this network' (http, port 4000 added). Neither are 169.254.x.x and IPv6 link-local or ULA literals. For those the strip says '…internetin var mı?…' and after two minutes 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →', and a failed request says 'İnternetin açık mı? … kankandan yeni bağlantıyı iste.' A phone off the home Wi-Fi has internet, so it is sent after a new address again. Rare on Android, where a bare name resolves only through the router's DNS; likelier in a desktop browser.
+    evidence: Run: probe.wifi.test.tsx cases F (http://macbook:4000) and K (http://[fd12:3456::20]:4000) print the internet texts at t=8 s and t=120 s; the table in the same output shows needsSameNetwork=false for macbook, 169.254.10.20, [fe80::1] and [fd12:3456::20], and true for macbook.local.
+    repro: In Ayarlar → Sunucu or on the server screen give the address as the PC's bare name (it is stored as http://name:4000), sign in, leave the home Wi-Fi, wait two minutes.
+    suggested_fix: Count a host without a dot, 169.254.*, and bracketed fe80:, fc and fd literals as local in isLocalNetworkUrl, and add those cases to 'knows which links only open on the same Wi-Fi' in apps/mobile/src/__tests__/invite.test.ts. The other callers (share text, invite link, ChooseServerCard) want the same meaning.
+  [4]
+    id: tunnel-labels-not-updated
+    title: The screen-reader labels of the 'internet first' variants still say only the address
+    severity: low
+    where: apps/mobile/src/components/OfflineBanner.tsx:108-125
+    what: The two home variants got new labels. The variants for other addresses kept the old ones. With the text 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →' TalkBack still reads 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz'. With '…internetin var mı?…' it reads 'Sunucuya ulaşılamıyor, adresi düzenle', or '…girdiklerin kaydedildi' on a build with the address baked in. A screen-reader user on a tunnel address whose phone has no connection hears only the address, the claim this commit set out to put second.
+    evidence: Run: probe.wifi.test.tsx case H prints text and label side by side for both phases. Read: the strip is a Pressable with accessibilityLabel (OfflineBanner.tsx:53-55) and Pressable is accessible unless told otherwise (node_modules/react-native/Libraries/Components/Pressable/Pressable.js:252), so the label is read in place of the text. The commit's tests assert one label only, the baked-in one (components.test.tsx:1021).
+    repro: Tunnel address, signed in, airplane mode, TalkBack on; focus the strip, and again after two minutes.
+    suggested_fix: Give the not-answered variants labels that carry the first thing to check, as the home ones do (for example 'Sunucuya ulaşılamıyor, önce internetine bak'), and assert the labels in the strip tests.
+  [5]
+    id: loopback-error-asks-internet
+    title: A failed request to a server on this very device now asks about the internet and a new link
+    severity: low
+    where: apps/mobile/src/lib/api.ts:171-178
+    what: Loopback was taken out of 'home' so that it would not be told about the Wi-Fi, and so falls into the tunnel text. A failed request to http://localhost:4000 used to say 'Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?' and now says 'Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.' No internet is involved, which the same commit says for the strip (OfflineBanner.tsx:44-45), and on the server's own PC there is nobody to ask for a link. Who meets it: the owner using the web build next to the server while it is stopped, and anyone who taps 'Bağlantıyı test et' on the untouched localhost default.
+    evidence: Run: the last block of probe.wifi.test.tsx on both copies. Parent: localhost and 127.0.0.1 failed → 'Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?'. Commit: 'Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.' The timeout text is unchanged. The strip for loopback is word for word the parent's (case J).
+    repro: Web build at http://localhost:4000, signed in; stop the server; do anything that sends a request.
+    suggested_fix: Give loopback its own short text in api.ts (for example 'Sunucuya ulaşamadım. Sunucu açık mı?'), or keep the old one for it. Add a strip test for a loopback address too: removing `|| isLoopbackUrl(serverUrl)` at OfflineBanner.tsx:45 leaves every test passing.
+tests_checked: RAN in a plain copy of 07c1863 (dosyalar/wifi/src): api.test.ts and useConnection.test.tsx, 28 tests pass; components.test.tsx -t 'the offline strip', 9 pass.
+
+RAN the commit's three test files against the source of 52ee12e (dosyalar/wifi/parent-with-new-tests). They fail there as they should:
+- api.test.ts: 'says the Wi-Fi first when a home address times out too' and 'asks about the same network only for a home address'.
+- useConnection.test.tsx: 'tells a server that is down behind its tunnel from a phone with no connection'.
+- the strip: 'wraps its words instead of cutting the end off', 'says to look at the Wi-Fi first when the server is a home address', 'offers no address to fix on a build that has its own'.
+One new test passes on the parent: 'leaves the phone’s connection out of it when something did answer'. It pins the old wording for an answered tunnel, which the parent gave to everything. On the commit it does guard the answered branch, so it is a regression guard, not a false test.
+
+GAPS. Three mutations of the commit, RAN in dosyalar/wifi/mut, leave all of these tests passing:
+1. `answered || isLoopbackUrl(serverUrl)` → `answered`: the strip's loopback case has no test.
+2. `at.home && !at.answered` → `at.home`: a home address that something answered for is tested neither way.
+3. dropping setAnswered(false) at logout: not observable, since the strip cannot show before two fresh probes have set it.
+Also untested: the two new home accessibility labels (only the baked-in label is asserted), needsSameNetwork directly, and the hook and the strip together (every strip test mocks useConnection). The timeout test throws an error named AbortError, which is what a browser and React Native's own fetch give; the fetch Expo installs on the phone gives another error (see notes), and there the same home text comes through the 'network' branch, which the other api test covers.
+ships_by:
+  eas_update_enough: True
+  needs_new_apk: False
+  needs_server_update: False
+  evidence: git show --stat 07c1863: README.md, SPEC.md, three test files, and four files under apps/mobile/src (components/OfflineBanner.tsx, hooks/useConnection.ts, lib/api.ts, utils/url.ts). Nothing under apps/server, apps/mobile/modules, app.json, eas.json or any package file; `git diff --quiet cf80024 07c1863` on app.json, eas.json, the package files, apps/mobile/modules and index.ts reports no change for the whole branch. The only imports added are needsSameNetwork and isLoopbackUrl from utils/url.ts, plain string functions. The probe's fetch, AbortController and AppState calls are the ones cf80024 already makes (useConnection.ts:76-79 and :123 there). So the 1.1.1 binary has everything this JavaScript calls, and `cd apps/mobile && eas update --channel preview` is enough (README section 1b; runtimeVersion stays "1.1.0"). It reaches the phone if the APK was built with the preview profile, which is the one that leaves the address editable, as this phone's is. Two things to know. The update is built from the whole tree, so it carries the other three commits as well, and 52ee12e also changes apps/server/src/routes/invites.ts: a server update for that commit, not for this one. And the phone runs the new JavaScript only after the download and a restart (app.json fallbackToCacheTimeout 0): the yellow update card's Yenile, or the next cold start.
+device_checks:
+  - Publish and load. From the branch: cd apps/mobile && eas update --channel preview --message "wifi". On the phone, on the home Wi-Fi with internet, close KOYDUM fully, open it, wait about half a minute on Ana sayfa for the yellow update card and tap Yenile (or close and open once more). Expected: the app opens as before, Ayarlar still shows Sürüm 1.1.1, and there is no strip while the server is up.
+  - Signed in at http://192.168.x.y:4000, switch Wi-Fi off with mobile data on, press Home and reopen KOYDUM. Expected: after about 10 to 25 s a red strip reads in full 'Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.' on two or three lines, clear of the clock and the camera hole. Without leaving the app it can take up to about 80 s, because a healthy probe runs once a minute. If it reads '…Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →' instead, something on the mobile network answered for the home address (finding home-answered-old-text): note the carrier.
+  - Keep the app open for two more minutes. Expected: the strip changes to 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →'. The bare 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →' never shows.
+  - Tap the strip. Expected: Ayarlar opens and the Sunucu card shows 192.168.x.y:4000.
+  - Still off the Wi-Fi, open Kankalar and type two letters into 'Kanka ara'. Expected: within about a minute (three tries of up to 15 s) the card under it reads 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.', not 'Sunucu cevap vermedi' and not 'İnternetin açık mı'.
+  - Switch the home Wi-Fi back on. Expected: the strip goes away by itself within about 20 s, and anything entered meanwhile is sent.
+  - Repeat steps 2 and 3 on another Wi-Fi (for example a second phone's hotspot) instead of mobile data, and once in airplane mode. Expected: the same two texts each time.
+  - Off the Wi-Fi, sign out, type the user name and password and tap 'Gir bakalım'. Expected: within about 15 s the line under the password reads 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.', and no strip shows on the login screen. Sign in again once back on the Wi-Fi.
+  - Set the system font to its largest size and repeat steps 2 and 3. Expected: the whole text shows on four to six lines, down to 'gider.' and 'iste →', nothing cut off, and the screen below still usable.
+  - Turn TalkBack on and focus the strip. Expected: it reads 'Sunucuya ulaşılamıyor, önce Wi-Fi’ye bak', and after two minutes 'Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak, aynı ağdaysan yeni adresi yaz'.
+  - On the home Wi-Fi, stop the server with Ctrl+C or let the PC sleep, and watch for two minutes. Expected with this commit: the same Wi-Fi-first texts although the Wi-Fi is fine, ending in 'adres değişmiş olabilir' (finding home-server-off-not-named). Decide whether that reads right.
+  - If a tunnel address is at hand (npm run internet, a second account): stop the server. Expected: 'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →' with no question about the internet. Then start it again and use airplane mode. Expected: 'Sunucuya bağlanamıyorum, internetin var mı? …', and after two minutes 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →'.
+notes: ANSWERS NOT COVERED ABOVE
+- Which addresses count (run; table in probe-output-commit-07c1863.txt). Home: 10.*, 172.16-31.*, 192.168.*, *.local. Loopback (localhost, 127.*, 0.0.0.0, [::1]) is excluded. Not home: bare host names, 169.254.*, IPv6 literals, .lan / .home / .fritz.box names, and 100.64/10, which is right for Tailscale since the Wi-Fi is not what to check there. The match is a prefix on the host, so 192.168.1.20.nip.io counts (right) and so would a public name that begins with '10.' (never seen). 'Look at the Wi-Fi' is the wrong advice for a 10.x or 172.x address reached over a VPN such as WireGuard or ZeroTier, and reads oddly on a desktop on cable.
+- Strip size. No numberOfLines (OfflineBanner.tsx:63; the tests assert it), the text is flex 1 in a row, and no maxFontSizeMultiplier exists anywhere in src, so nothing is cut and the strip grows. Estimated from character counts, not measured (dosyalar/wifi/measure.js): the two home texts, 115 and 117 characters against 87 for the old longest, take 2 to 3 lines at the default font on a 360 to 393 dp phone and 5 to 7 lines at 200% on 320 to 360 dp.
+- Arrows. Every text with an arrow needs an editable build (moved implies editable; 'Adresi düzelt →' only when editable), so each leads to an Ayarlar that has the Sunucu card. Run with the address baked in: only the first home text, no arrow, and it does not change after two minutes. The first home text has no arrow on an editable build either; a tap still opens Ayarlar.
+- Request errors where they show: login.tsx:80-84, register.tsx:177, (auth)/server.tsx:98-101, and every errorText() or err.message toast and card. A mistyped home address, or a right one off the Wi-Fi, now reads 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.', which fits. A tunnel is unchanged. The server card in Ayarlar (settings.tsx:437), ChooseServerCard and the invite screen have their own texts and did not change. No source compares message strings, and no test relied on the old wording (screens.test.tsx:6682 and offlineQueue.test.ts:435 build their own ApiError).
+- Web build next to its own server (run): the strip is word for word what the parent showed. The request error changed (finding loopback-error-asks-internet).
+
+OLDER, OUT OF SCOPE
+- On the phone an aborted request is probably never a 'timeout'. Expo's fetch rejects with FetchError, whose name is 'Error' (node_modules/expo/src/winter/fetch/FetchErrors.ts and fetch.ts:84-90; native side NativeRequest.kt:67-70), while api.ts:166 looks for the name 'AbortError', a line that is already in cf80024. Run with Expo's real JS fetch over a stub of the native module (dosyalar/wifi/src/apps/mobile/src/__tests__/probe.expofetch.test.ts): the code is 'network', and for a tunnel the text is 'İnternetin açık mı…', not 'Sunucu cevap vermedi'. So this commit's timeout change acts only on the web, and older code keyed on code === 'timeout' (services/offlineQueue.ts:337, a slow photo upload) would take its 'file is missing' path on native. Read, not seen on a device: worth its own check.
+- A 2xx page from anything (a portal, another host) passes for the server in the probe (useConnection.ts:90): no strip, and requests fail with not_koydum.
+- davet/[code].tsx:371 still says 'İnternet gelince “Tekrar dene”ye bas' for a home address.
+- OfflineBanner.tsx:15-16 still says that on a home network the address is almost always the problem. SPEC 3.2 says the two-minute text 'adds' the address, while the code replaces the sentence and drops 'Girdiklerin…'.
+- For the copy effort, not a finding: the new strings write 'Wi-Fi’ye' where the rest of the app and the README write 'Wi-Fi’a', '’da', '’dan'; the new README entry has both.
+
+NOT ESTABLISHED
+- How long Cloudflare keeps answering 530 for a closed quick tunnel. A trycloudflare.com name that does not exist is NXDOMAIN (run: DNS-over-HTTPS at cloudflare-dns.com and dns.google). Once the name is gone the probe counts as 'not answered' and those friends read 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir…', which is still right.
+- Whether a carrier or a foreign Wi-Fi answers for a private address, and whether Android keeps the app on mobile data while the home Wi-Fi has no internet. In that last state 'same Wi-Fi' looks true to the eye and the server is still out of reach.
+- Nothing here ran on Android. Everything about the phone is from jest with a simulated network and from reading the Expo and React Native sources.
+
+====================================================================================================
+VERIFY - wifi
+====================================================================================================
+symptom_verdict: gone
+symptom_reasoning: ROOT CAUSE (parent 52ee12e; RUN: `git diff --stat cf80024 52ee12e` on the four source files is empty, so this is also what the installed code does). apps/mobile/src/components/OfflineBanner.tsx:37 sets `moved = signedIn && longOffline && editable`, and :42-43 picks 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →' on `moved` alone. apps/mobile/src/hooks/useConnection.ts:108-110 turns longOffline on after two minutes of failed /health probes, whatever the reason. Nothing looked at the kind of address or at whether anything answered.
+RUN on a copy of the parent (my own probe: the real useConnection, OfflineFrame and auth store, only fetch simulated): http://192.168.1.20:4000 with requests that hang until the probe's 6 s abort gives '…Adresi düzelt →' at t=20 s and the reported sentence at t=132 s; refused at once gives them at 8 s and 120 s.
+
+WHY IT IS GONE. In 07c1863, OfflineBanner.tsx:42-48 hands stripWords `home = needsSameNetwork(serverUrl)` (utils/url.ts:49-51) and `answered` (useConnection.ts:82, :89, :121: true only when the last probe's fetch resolved with a non-2xx status). For a home address that nothing answered (:97-106) both phases lead with the Wi-Fi.
+RUN on the commit, same probe:
+- hanging requests: t=20 s 'Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.'; t=132 s 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →'.
+- refused at once: the same two texts at 8 s and 120 s. The same for 10.x, 172.20.x and a .local name.
+- the strip leaves by itself about 13 s after the address answers again.
+- request errors for that address (api.ts:171-178) lead with the Wi-Fi for a failed fetch, an aborted one and an Expo-style 'fetch failed' error alike.
+
+WHAT IT RESTS ON, not checkable here.
+1. The phone's stored address is a private IPv4 address or a .local name. The app's server screen and the README tell people to type 192.168…, so this is very likely.
+2. Off the home Wi-Fi the probe is rejected, not answered. READ: on native Expo installs its own fetch (node_modules/expo/src/winter/runtime.native.ts:41-52). It rejects on an OkHttp failure and on the app's abort (ExpoFetchModule.kt 'start' waits for RESPONSE_RECEIVED or ERROR_RECEIVED; NativeRequest.cancel calls emitRequestCanceled). OkHttp has no timeouts of its own (react-native OkHttpClientProvider.kt:52-54). The server's /health sends no cache headers, so OkHttp's cache cannot answer in its place. That a carrier or a foreign Wi-Fi does not answer HTTP on 192.168.x.y:4000 is platform behaviour; device steps 2 and 7 settle it.
+
+WHERE A MISLEADING SENTENCE STILL SHOWS (RUN, all three). None of them is the reported state, an IPv4 home address with the phone off the Wi-Fi.
+a. Something answers non-2xx at the home address: the old texts, word for word (home-answered-old-text).
+b. The home address is stored as a bare host name, 169.254.x or an IPv6 literal: 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir…' (home-names-not-recognised).
+c. On the right Wi-Fi with the server off or asleep: Wi-Fi first, then 'adres değişmiş olabilir' (home-server-off-not-named).
+verdicts:
+  [1]
+    id: home-server-off-not-named
+    verdict: confirmed
+    severity: medium
+    reasoning: RUN (my probe, case B: 192.168.1.20:4000 refused at once, which is also what a stopped server on the right Wi-Fi gives): t=8 s 'Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. …', t=120 s 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →'. READ: stripWords (OfflineBanner.tsx:93-126) chooses by home / answered / moved / editable only, and api.ts:173 ends at 'Aynı ağdaysan adresi kontrol et.'. No home text names a server that is off, while the tunnel text at api.ts:174 does ('sunucu kapalı').
+
+The state is routine, not rare. README.md:168-185 is about the PC sleeping, keepAwake is Windows only, and README.md:835 says a `npm run server` address on the same Wi-Fi does not change. So on the right Wi-Fi the one cause the strip offers is the unlikely one, and the person running the server is told to ask a friend for a new link.
+
+Older or new (RUN on the parent): the gap is older. The parent showed '…Adresi düzelt →' and then the bare 'Adres değişmiş olabilir…' in this state, so the commit makes it no worse. It is left in strings the commit rewrote. New with this commit is README.md:1317-1318: 'Telefon mobil veriye ya da başka bir Wi-Fi'a geçmiştir; ev ağına bağlanınca kendiliğinden düzelir', which is false whenever the strip is up because the PC is off. Medium stands: a misleading hint of the kind that was reported, in a plausible state.
+    fix_notes: TRIED in dosyalar/wifi-verify/fix together with the other four fixes: api.test.ts, components.test.tsx, invite.test.ts and useConnection.test.tsx pass there (91 tests), and the changed strip assertion fails on the unfixed source. The wording belongs to the copy effort; the cause has to be in it.
+
+OfflineBanner.tsx:100-101
+  text: 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan sunucu kapalı ya da adresi değişmiş olabilir, sunucuyu açan kankana sor →',
+  label: 'Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak; aynı ağdaysan sunucu kapalı olabilir, adresi değiştiyse yenisini yaz',
+
+api.ts:173
+  ? 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan sunucu kapalı olabilir, adresi de kontrol et.'
+
+components.test.tsx:990
+  expect(wordsOf(tree).props.children).toMatch(/^Önce Wi-Fi’ye bak.*sunucu kapalı ya da adresi değişmiş olabilir/);
+
+README.md:1317-1318 (text only, not run): 'Telefon büyük ihtimalle mobil veriye ya da başka bir Wi-Fi'a geçmiştir; ev ağına bağlanınca kendiliğinden düzelir. Telefon zaten ev ağındaysa sunucunun çalıştığı bilgisayar kapalıdır ya da uyuyordur (ya da sunucu penceresi kapanmıştır): açılınca düzelir.'
+  [2]
+    id: home-answered-old-text
+    verdict: confirmed
+    severity: low
+    reasoning: RUN (cases C and D: 192.168.1.20:4000 answered with 404 and with 511): t=8 s 'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →', t=120 s 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →'. That is line for line what the parent prints. Cause: OfflineBanner.tsx:97 `if (at.home && !at.answered)`.
+
+RUN mutation: with `if (at.home)` every strip test of the commit still passes, so the combination is tested neither way.
+
+It contradicts the commit's own description. The comment at OfflineBanner.tsx:85 and SPEC.md:917 give a home address the Wi-Fi text without this condition. An answer from 192.168.x.y proves nothing about being on the server's network.
+
+Reachability is rare, so low is right. It needs something that speaks HTTP on that IP and port and answers /health with a non-2xx status: another program on the server PC's port 4000, another device holding that IP on a foreign Wi-Fi, or (platform knowledge, not checked) an HTTP proxy that answers 502/503 for the unreachable address. A 2xx page from anything hides the strip altogether, which is older behaviour. Device step 9 reproduces it at home in a minute.
+    fix_notes: TRIED. OfflineBanner.tsx:97
+  if (at.home) {
+
+Test added after 'says to look at the Wi-Fi first when the server is a home address' (fails on the unfixed source, passes fixed):
+  it('says the Wi-Fi first for a home address whatever answered there', () => {
+    mockAuth.serverUrl = 'http://192.168.1.20:4000';
+    mockConnection.online = false;
+    mockConnection.answered = true;
+    let tree = render();
+    expect(wordsOf(tree).props.children).toMatch(/^Sunucuya bağlanamıyorum\. Önce Wi-Fi’ye bak/);
+    act(() => tree.unmount());
+    mockConnection.longOffline = true;
+    tree = render();
+    expect(wordsOf(tree).props.children).toMatch(/^Önce Wi-Fi’ye bak/);
+    act(() => tree.unmount());
+  });
+
+SPEC.md:917 should then say that a home address gets the Wi-Fi text whatever answered. It should also say that a loopback address is never asked about the internet (OfflineBanner.tsx:45), which the sentence does not say today.
+  [3]
+    id: home-names-not-recognised
+    verdict: confirmed
+    severity: low
+    reasoning: RUN (address table and cases F and K). normalizeServerUrl('macbook') stores 'http://macbook:4000' (lib/config.ts:55-59 counts a name with no dot as a machine on this network), yet needsSameNetwork is false for it, and for 169.254.10.20, [fe80::1] and [fd12:3456::20]. The strip then reads '…internetin var mı?…' and after two minutes 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →'. A failed request says 'İnternetin açık mı? …'.
+
+Older or new: isLocalNetworkUrl (url.ts:32-42) is older and untouched, and the request text for such an address is the same in the parent. What belongs to this commit is the strip: its new needsSameNetwork (url.ts:49-51) decides who gets the Wi-Fi text, and for these forms the reported misdirection is left in ('İnternetin varsa adres değişmiş olabilir' to a phone that has internet and is merely off the home Wi-Fi).
+
+Low is right. The guide tells people to type the IP. A bare name resolves on Android only where the router's DNS knows it (platform knowledge, not checked). It is likelier in a desktop browser on Windows. A name such as macbook.lan is normalised to https with no port and cannot be a working home address as typed.
+    fix_notes: TRIED, kept inside the commit's own function so the other callers of isLocalNetworkUrl (share text, invite link, ChooseServerCard) do not change. utils/url.ts:49-51
+  export function needsSameNetwork(url: string): boolean {
+    if (isLoopbackUrl(url)) return false;
+    const rest = url.replace(/^https?:\/\//i, '');
+    const host = rest.split(/[/:]/)[0] ?? '';
+    return (
+      isLocalNetworkUrl(url) ||
+      // a name with no dot is a machine on this network (lib/config normalizeServerUrl)
+      (host !== '' && !host.startsWith('[') && !host.includes('.')) ||
+      // link-local IPv4, and IPv6 link-local and unique-local literals
+      /^169\.254\./.test(host) ||
+      /^\[(fe[89ab]|f[cd])/i.test(rest)
+    );
+  }
+
+Test added to invite.test.ts (fails on the unfixed source, passes fixed):
+- true for 192.168.1.142, 10.0.0.2, 172.20.10.2, macbook.local, macbook, 169.254.10.20, [fe80::1], [fd12:3456::20];
+- false for localhost, 127.0.0.1, [::1], 0.0.0.0, abc.trycloudflare.com, koydum.example.com, [2001:db8::1], 100.101.102.103.
+With it the probe shows the Wi-Fi-first strip and request text for http://macbook:4000.
+  [4]
+    id: tunnel-labels-not-updated
+    verdict: confirmed
+    severity: low
+    reasoning: RUN (case H: a tunnel address, nothing answers). The text 'Sunucuya bağlanamıyorum, internetin var mı? … Adresi düzelt →' carries the label 'Sunucuya ulaşılamıyor, adresi düzenle'. After two minutes the text 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →' carries 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz'. On a build with its address baked in the label is 'Sunucuya ulaşılamıyor, girdiklerin kaydedildi' (components.test.tsx:1021 pins it).
+
+Introduced by this commit: in the parent each label said what its text said. The commit changed these texts and left their labels, while it did give the two home variants new labels.
+
+READ: the strip is a Pressable with accessibilityLabel (OfflineBanner.tsx:53-55) and Pressable is accessible unless told otherwise (react-native Libraries/Components/Pressable/Pressable.js:252). That a screen reader then speaks the label in place of the child text is platform behaviour, not run here.
+
+So a TalkBack user on a tunnel address whose phone has no connection still hears only the address. Low: a narrow audience, and not the reported state.
+    fix_notes: TRIED. OfflineBanner.tsx:108-125
+  if (at.moved) {
+    return at.answered
+      ? {
+          text: 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →',
+          label: 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz',
+        }
+      : {
+          text: 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →',
+          label: 'Sunucuya ulaşılamıyor. Önce internetine bak, internetin varsa yeni adresi yaz',
+        };
+  }
+  const lead = at.answered ? 'Sunucuya bağlanamıyorum.' : 'Sunucuya bağlanamıyorum, internetin var mı?';
+  return at.editable
+    ? {
+        text: `${lead} Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →`,
+        label: at.answered
+          ? 'Sunucuya ulaşılamıyor, adresi düzenle'
+          : 'Sunucuya ulaşılamıyor. Önce internetine bak, sonra adresi düzenle',
+      }
+    : {
+        text: `${lead} Girdiklerin kaydedildi, bağlanınca gönderilir.`,
+        label: at.answered
+          ? 'Sunucuya ulaşılamıyor, girdiklerin kaydedildi'
+          : 'Sunucuya ulaşılamıyor, önce internetine bak. Girdiklerin kaydedildi',
+      };
+
+components.test.tsx:1021 then expects 'Sunucuya ulaşılamıyor, önce internetine bak. Girdiklerin kaydedildi'. A new strip test asserts the three tunnel labels; it fails on the unfixed source and passes fixed.
+  [5]
+    id: loopback-error-asks-internet
+    verdict: confirmed
+    severity: low
+    reasoning: RUN on both copies. A failed request to http://localhost:4000 or http://127.0.0.1:4000 said 'Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?' in the parent. In the commit it says 'Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.' The timeout text is unchanged. The strip for loopback is word for word the parent's (case J).
+
+READ: (auth)/server.tsx:57 pre-fills the field with the stored address and :85-101 shows the ApiError message, so 'Bağlantıyı test et' on a phone's untouched localhost default shows this text, as does the web build next to a stopped server.
+
+Calibration the reviewer left out: this is a wash, not a loss. The old text asked about 'the same network', which was just as beside the point and named no cause. The new one does name 'sunucu kapalı', and 'kankandan yeni bağlantıyı iste' is the right step for the fresh phone. What remains is cosmetic: the same commit says a server on this very device needs no internet (OfflineBanner.tsx:44-45) and its request text opens by asking about it. SPEC.md:909 documents the grouping, so there is no doc contradiction.
+
+The test gap named with it is real. RUN mutation: dropping `|| isLoopbackUrl(serverUrl)` at OfflineBanner.tsx:45 leaves api.test.ts, useConnection.test.tsx and all of components.test.tsx passing.
+    fix_notes: TRIED. api.ts:25
+  import { isLoopbackUrl, needsSameNetwork } from '@/utils/url';
+
+api.ts:172-174
+  const unreachable = home
+    ? '…the home text…'
+    : isLoopbackUrl(this.baseUrl)
+      ? // this very device: neither a Wi-Fi nor the internet is in between
+        'Sunucuya ulaşamadım. Adres doğru mu, sunucu açık mı?'
+      : 'Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.';
+(the loopback sentence is the one (auth)/server.tsx:100 already uses as its fallback)
+
+Tests:
+- api.test.ts, in 'asks about the same network only for a home address': a localhost client must get exactly that sentence. Fails on the unfixed source, passes fixed.
+- components.test.tsx, for the untested clause at OfflineBanner.tsx:45: serverUrl 'http://localhost:4000', online false, expects 'Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →', then with longOffline 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →'. It passes on the commit as it is and fails once the clause is removed (run).
+new_findings:
+ships_by_check: I agree with the reviewer: `eas update` is enough for this commit, with no new APK and no server update.
+
+Evidence, all RUN:
+- `git show --stat 07c1863` lists only README.md, SPEC.md, three test files and four files under apps/mobile/src (components/OfflineBanner.tsx, hooks/useConnection.ts, lib/api.ts, utils/url.ts).
+- `git diff --quiet cf80024 07c1863` on apps/mobile/app.json, eas.json, the package files, package-lock.json, apps/mobile/modules and index.ts exits 0 for the whole branch.
+- The same paths minus app.json are unchanged since 250a4e6, the commit that set version 1.1.1, so the binary's native side matches the dependencies an update is bundled from.
+- The new JavaScript makes no native call that cf80024 did not already make. Its only new imports are needsSameNetwork and isLoopbackUrl, plain string functions. fetch with an AbortController and AppState.addEventListener are at useConnection.ts:76, :79 and :123 of cf80024, and OfflineBanner there already reads the auth store and serverUrlIsEditable.
+- app.json keeps runtimeVersion "1.1.0" and the updates url.
+
+So `cd apps/mobile && eas update --channel preview` from the branch reaches a 1.1.0 or 1.1.1 APK built with the preview or play-internal profile (eas.json: both on channel "preview").
+
+Three things to know:
+1. Whether this APK is on that channel cannot be seen here. The owner did see the '…iste →' text, which needs an editable build (OfflineBanner.tsx:39), so it is not a build with a baked-in address. If no yellow 'Güncelleme hazır' card ever comes after publishing, the APK is not on channel preview with runtime 1.1.0, and a new APK is needed after all.
+2. An update is built from the whole tree and carries the other three commits. `git log cf80024..07c1863 -- apps/server` shows that 52ee12e changes apps/server/src/routes/invites.ts. That is a server update for that commit, not for this one.
+3. The phone runs the new JavaScript only after the download and a restart (app.json fallbackToCacheTimeout 0; components/OtaReadyCard.tsx): 'Yenile' on the card, or the next cold start.
+notes: The reviewer's write-up holds: I found no factual error in the causal chain, the test account or the shipping analysis. All five findings are real, with the severities given. One calibration: loopback-error-asks-internet is a wash against the parent, not a regression.
+
+WHAT I RAN (my own copies under dosyalar/wifi-verify/; nothing of the reviewer's reused)
+- The commit's tests on 07c1863: api.test.ts and useConnection.test.tsx pass (28); the nine 'the offline strip' tests pass.
+- The same three test files against the source of 52ee12e (parent-newtests/): six fail as they should. Two in api.test.ts (both Wi-Fi texts), one in useConnection.test.tsx (answered), three strip tests ('wraps its words…', 'says to look at the Wi-Fi first…', 'offers no address to fix…').
+- One new test passes on the parent: 'leaves the phone’s connection out of it when something did answer'. It guards the old wording for an answered tunnel; it is not a false test.
+- My probe: src/apps/mobile/src/__tests__/probe.verify.test.tsx, the same file in parent/. Outputs: probe-out-commit.txt, probe-out-parent.txt and probe-out-fix.txt in my directory.
+- Three mutations of the commit (mut/) leave its tests passing: dropping the loopback clause at OfflineBanner.tsx:45, `if (at.home)` at :97, and dropping setAnswered(false) at useConnection.ts:63. The last is not observable, since the strip cannot show before a fresh probe has set the flag.
+- The fixes in fix/; the whole patch is suggested-fix.patch.txt in my directory. The four related test files pass there (91 tests).
+- Not tried on the fixes: tsc, eslint, the full suite, the web export.
+
+MUST BE TRIED ON THE PHONE (nothing here ran Android)
+1. Publish from the branch: `cd apps/mobile && eas update --channel preview --message "wifi"`. On the phone, with internet, close KOYDUM fully and open it. Stay on Ana sayfa up to a minute and tap Yenile on the yellow 'Güncelleme hazır' card (or close and open once more). Expected: the app comes back, Ayarlar still shows 1.1.1, and there is no red strip while on the home Wi-Fi with the server up.
+2. Signed in at http://192.168.x.y:4000, switch Wi-Fi off with mobile data on, press Home and reopen. Expected: after 10 to 25 s the strip reads in full 'Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.' on two or three lines, clear of the clock. If it ends in 'Adresi düzelt →', something answered for the address (home-answered-old-text): note the carrier.
+3. Keep it open two more minutes. Expected: 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →'. The bare 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →' never shows.
+4. Tap the strip. Expected: Ayarlar opens and the Sunucu card shows the address.
+5. Still off the Wi-Fi: Kankalar, type two letters into 'Kanka ara'. Expected: within about a minute (three tries) the card reads 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.'
+6. Wi-Fi back on. Expected: the strip leaves by itself within about 20 s, and what was entered meanwhile is sent.
+7. Repeat 2 and 3 in airplane mode and on another Wi-Fi (a second phone's hotspot). Expected: the same two texts.
+8. On the home Wi-Fi, stop the server (Ctrl+C) or let the PC sleep, and watch for two minutes. Expected with this commit: the same Wi-Fi-first texts, ending in 'adres değişmiş olabilir', although Wi-Fi and address are fine (home-server-off-not-named).
+9. On the home Wi-Fi with KOYDUM stopped, run something else on port 4000 of the server PC that answers /health with 404, for example `python3 -m http.server 4000`. Expected with this commit: '…Adresi düzelt →', then after two minutes the old sentence word for word (home-answered-old-text).
+10. Largest system font, steps 2 and 3 again. Expected: the whole text down to 'gider.' and 'iste →' on four to seven lines, nothing cut, the screen below usable.
+11. TalkBack on, focus the strip. Expected: 'Sunucuya ulaşılamıyor, önce Wi-Fi’ye bak', and after two minutes 'Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak, aynı ağdaysan yeni adresi yaz'.
+12. If a tunnel address is at hand:
+   - server stopped: '…bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt →', with no question about the internet;
+   - airplane mode: 'Sunucuya bağlanamıyorum, internetin var mı? …', then 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →';
+   - with TalkBack the airplane-mode strip is read as 'Sunucuya ulaşılamıyor, adresi düzenle' and then 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz' (tunnel-labels-not-updated).
+
+SMALL THINGS, NOT FINDINGS
+- SPEC.md:917 also leaves out that a loopback address is never asked about the internet (OfflineBanner.tsx:45; run, case J). The SPEC fix for home-answered-old-text can cover it.
+- OfflineBanner.tsx:15-16 (header comment) still says the address is almost always the problem on a home network, against the new stripWords comment in the same file.
+- For the copy effort: the commit writes 'Wi-Fi’ye' five times where the app's older strings write 'Wi-Fi’a', '’da', '’dan' (ChooseServerCard.tsx:67); the new README entry has both.
+- With a stale `online` or `answered` the strip can show the other variant for one probe right after the address is changed (run: 3 s). The parent kept a stale strip the same way.
+
+OLDER, OUT OF SCOPE
+- settings.tsx:437 ('Bu adrese ulaşamadım. Sunucu açık mı, adres doğru mu?') and davet/[code].tsx:371 ('İnternet gelince “Tekrar dene”ye bas') say nothing about the Wi-Fi for a home address. git blame puts both before the branch.
+- On the phone an aborted request has the code 'network', never 'timeout'. READ: Expo's FetchError has no name of its own (node_modules/expo/src/winter/fetch/FetchErrors.ts) and api.ts:166, which looks for 'AbortError', is already in cf80024. So the commit's timeout branch acts only on the web, and on native the home text comes through the 'network' branch. offlineQueue.ts:337, which keys on 'timeout', deserves its own check.
+- A 2xx page from anything counts as the server in the probe and hides the strip (useConnection.ts:90; run, case E).
+
+NOT ESTABLISHED
+- Whether a carrier, a foreign Wi-Fi or a proxy answers HTTP for a private address and port (steps 2, 7 and 9).
+- Whether this phone, on the home Wi-Fi with weak or no internet, routes the app over mobile data. Then the strip says 'Wi-Fi’ye bak' while the Wi-Fi icon is on.
+- What TalkBack actually speaks (steps 11 and 12).

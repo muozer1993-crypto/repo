@@ -1,0 +1,96 @@
+TASK "people": THE PEOPLE OF A ÇELINC - ROWS, AND THE PEOPLE × DAYS TABLE
+=========================================================================
+Read first: briefs/common.txt. Then maps/challenge.txt section 3 whole (what
+per-day data exists; sizes), 9.26-9.28, 10.5-10.7, 10.10; and
+apps/mobile/src/components/Standings.tsx (what a row does today) with its
+tests in src/__tests__/components.test.tsx.
+
+You own apps/mobile/src/components/challenge/PeopleBoard.tsx. Today it is a
+stub that hands its props to <Standings/>. The çelınc screen mounts it as
+  <PeopleBoard detail type meId finished closed onPressUser freshness zone />
+Keep that props interface exactly: another implementer is rewriting the screen
+around it right now and treats it as a black box that draws ONE card (a Panel)
+and nothing outside it. New pieces go under components/challenge/people/ and
+apps/mobile/src/utils/dayGrid.ts. Do NOT change components/Standings.tsx: the
+history list and other screens still use it.
+New tests: src/__tests__/peopleBoard.test.tsx and src/__tests__/dayGrid.test.ts.
+Docs: do not edit SPEC.md / README.md / ARCHITECTURE.md; write the replacement
+text for the sentences about the standings rows into <output dir>/docs.txt
+("OLD: ... / NEW: ...").
+
+THE DRAWING: "People as rows, days as columns (✓, ✕, empty circle), the total at
+the end." Drawn for a 3-morning check-in çelınc with two people.
+
+TWO SHAPES
+A. A çelınc scored by DAYS (metricType 'checkin_deadline' or 'daily_boolean'):
+   the table. One row per accepted player: their circle (Avatar), their name,
+   one cell per day, the total (their score: days that count) at the end.
+     ✓  the day counts          (quiet green, Colors.success)
+     ✕  lost or answered the other way   (muted; not an alarm)
+     ○  still open: an empty circle (thin Colors.border ring)
+        nothing at all for "not one of their days"
+   A header line names the days (short weekday names; today marked). The
+   reader's own row is told apart quietly (name in bold, "sen"), not by a
+   coloured box.
+   SIZE: up to 16 people and 60 days (61 with a zone sliver). Up to about seven
+   days fit a 360 dp phone beside a name. More: the name column and the total
+   column stay put and the day columns scroll sideways together (one horizontal
+   ScrollView around all rows' cells and the header), opened at TODAY's end, not
+   at day one. Names never wrap to three lines and never push the cells off.
+B. Every other type (numbers): one row per player as today's Standings has it,
+   in the new look: place, circle, name, the number with its unit, and a thin
+   bar (about 4 px) relative to the best; the bar reads "less is better" the
+   way Standings does for screen time.
+Both shapes keep what Standings does (map 9.26-9.28):
+   - an invited player is listed as "bekliyor" only while the çelınc is open
+     (not finished, not `closed`); declined and left are not listed
+   - a rival's whole row is ONE button: its label reads place, name, score, the
+     other-zone line and the quiet-phone line, hint "Profilini açar"; the
+     reader's own row is not a button. Cells and bars are hidden from the
+     screen reader; in the table the label also says the days in words when
+     they are few ("pazartesi geldi, salı gelmedi, çarşamba daha gelmedi") and
+     in numbers when many.
+   - "🕐 Tokyo saati" for a player counted in another zone, on a line of its own
+   - the quiet-phone line (`freshness`)
+   - ties share a place (rank comes from the server; do not re-rank)
+   No medals, no crown, no chips: the place is a number.
+
+WHERE THE DAYS COME FROM (utils/dayGrid.ts, pure, tested)
+  1. detail.dayGrid (packages/shared/src/types.ts: DayGrid { days, rows[{ userId,
+     marks }] }, marks one character per day: 'y' counts, 'n' lost, 'o' open,
+     '-' not their day). The server's implementer is adding it to the detail
+     right now; the type is final. When it is there, draw exactly it.
+  2. An older server sends no dayGrid. Then work the same marks out on the
+     phone, but only when the feed in the detail is COMPLETE (feedCursor ===
+     null; with feedCursor undefined - a still older server - when feed has
+     fewer than LIMITS.FEED_PAGE rows): each accepted player's days are the
+     çelınc's days in THEIR zone (participant.timezone, else the reader's;
+     safeDayKeysBetween; the reader's own clamped to myDays), and for a day:
+        a counted row (status not 'rejected') above 0            -> 'y'
+        a counted row at 0 (late check-in, the other answer)     -> 'n'
+        only a rejected row                                      -> 'n'
+        no row: check-in: that day's deadline in their zone is past, or the
+                çelınc is over -> 'n', else 'o'
+                yes/no: the day can still be written (today or yesterday in
+                their zone, çelınc still running) -> 'o', else 'n'
+     (FeedItem has no `late` flag: a late check-in is its value 0. A 'disputed'
+     row still counts.) Use the clock from useNow().
+  3. Neither: no table. Draw shape B with the totals (the days that count), so
+     nothing wrong is shown.
+  The function returns the same DayGrid shape in cases 1 and 2 and null in 3,
+  so the component has one way to draw.
+  A cancelled çelınc and one that has not started draw shape B (pending: the
+  invited as "bekliyor").
+
+TESTS
+  dayGrid.test.ts: the server's grid passes through untouched; the fallback's
+  every rule above, two zones, a late check-in, a rejected row, yesterday of a
+  yes/no still open, an incomplete feed -> null, 61 days.
+  peopleBoard.test.tsx: both shapes; the reader's row; "bekliyor" only while
+  open; the rival row's button, label and hint; zone and quiet-phone lines; a
+  long çelınc scrolls and opens at today; a tie; a narrow phone with long
+  names; level 1 without "lan" / 🍆.
+  screens.test.tsx: tests that render the çelınc screen and read a standings
+  row keep passing if the row's accessible label, hint and texts keep saying
+  the same things. Where one pins Standings' own look (a medal, capitals),
+  move it to the new look; touch nothing else in that file.

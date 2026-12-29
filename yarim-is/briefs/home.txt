@@ -1,0 +1,146 @@
+TASK "home": REWRITE THE HOME SCREEN TO THE NEW LOOK
+====================================================
+Read first: briefs/common.txt (rules, look, voice, the foundation). Then
+maps/home.txt whole (it is the list of what the screen does today, what must
+survive (M1-M28), which tests pin it and what surprised the reader), and of
+maps/data.txt sections 2, 3.4-3.6 and 5.
+
+You own apps/mobile/src/app/(app)/(tabs)/index.tsx. New pieces go under
+apps/mobile/src/components/home/ and apps/mobile/src/hooks/home*.ts /
+utils/home*.ts. New tests: apps/mobile/src/__tests__/homeScreen.test.tsx.
+Docs: the home passage of SPEC.md (grep "(tabs)/index.tsx" and "FAB"), the home
+paragraphs of README.md and docs/ARCHITECTURE.md.
+
+THE IDEA
+Today the home screen is a steps card, then one big card per çelınc. The owner's
+drawing turns it round: TODAY'S JOB FIRST. Whatever the reader has to do by hand
+today is finished right on this screen, without opening a çelınc. Everything
+else is one quiet row per çelınc saying who is where.
+
+THE SCREEN, TOP TO BOTTOM
+1. Header: a small "KOYDUM" and the name of today's day ("Pazartesi"; the
+   account's zone, the clock from useNow()). No tagline, no level chip (the way
+   to Ayarlar is the "Ben" tab), no avatar.
+2. The big title, and one line under it:
+     N jobs still owed today (N = the reader's running çelınclar whose todayJob
+     isOwedToday):  "Bugün iki işin var"  - the number in words up to ten (bir,
+     iki, üç ...), "Bugün bir işin var" for one.
+     Nothing owed, but çelınclar are running: say so ("Bugünlük tamamsın" kind
+     of thing), and the line under it may point at what else waits (an invite).
+     Nothing at all: see EMPTY below.
+   While a çelınc's detail is still loading the number is not known: do not show
+   a wrong number, show the title without one and a skeleton row.
+   The line under the title is where the voice lives: three levels, short.
+3. The five banners, same components, same order, same conditions as today
+   (UpdateBanner, OtaReadyCard, PermissionBanner, BatteryBanner, ClockSkewCard).
+   They are not restyled in this task.
+4. TODAY CARD (a Panel, no heading needed, or "Bugün"): one PanelRow per running
+   çelınc the reader plays whose job needs hands today (isManualToday). Row:
+   the type's emoji as icon, the çelınc's title, one line of state as subtitle,
+   and the job's own control(s) as `actions`:
+     yes/no     open: two small buttons with the TYPE'S OWN words, the scoring
+                answer first and primary ("Yemedim"), the other one ghost
+                ("Yedim"). Answered: the answer as quiet text with a ✓ ("Yemedim
+                ✓"); the row still opens the çelınc, where it can be changed.
+                A day thrown out by itiraz: say so, no buttons.
+     count      "+N" (countToday().step, sent with useQuickAdd(..., { quiet:
+                true })); the subtitle is today's total with the unit ("3
+                bardak") and moves with the tap. No step (a photo is required,
+                or one entry cannot be that small): "Gir" opening the entry form
+                (the route the çelınc screen's "+ Giriş" uses). Day's cap
+                reached: quiet "Doldu".
+     check-in   open: "Geldim". Before the window opens: no button, "04.00’te
+                açılır". Made in time: "Geldin ✓". Made late: "Geç kaldın". Hour
+                passed with nothing: "Bugün yandı" and NO button. Parked with no
+                connection: "Sırada" and the button stays (a second tap is the
+                retry; useCheckin keeps the first tap's time).
+     typed      (a number typed once a day; a step or screen-time çelınc on a
+                phone that cannot count it) open: "Gir" opening the entry form;
+                written: the number. For a step / screen-time çelınc whose
+                permission is missing keep a way to grant it: today's steps card
+                has "İzin ver" and the Health Connect path - reuse that logic,
+                the row offers the permission first and typing second.
+     focus      the minutes so far as subtitle, "Başlat" opening /focus/[id].
+   Owed rows first (a check-in whose hour is nearest first), done rows after.
+   The row itself (outside its buttons) opens the çelınc. Use hooks/today.ts
+   (useCheckin, useYesNo, useQuickAdd, useParkedEntries, usePhoneCounts, useNow)
+   and utils/todayJob.ts (dayContextOf, todayJob, ...): they were written for
+   this screen and the çelınc screen together; do not re-derive today's state
+   from the entries yourself.
+   No job by hand today: the card is not drawn.
+5. INVITES (heading like "Davetler", a Panel): what today's invite cards do, as
+   rows: the inviter's circle, the çelınc's title, who calls and to what in the
+   subtitle (keep the facts the old card gave: type, length, start, stake),
+   "Kabul" and "Reddet" as actions with EVERYTHING they do today (the questions
+   before a no, the device sync after a yes, the reminders re-plan, only while
+   stillJoinable, the door-closed case).
+6. "KİM NEREDE" (heading, a Panel): every other open çelınc of the reader as one
+   row: running ones that need no hands today (phone-counted steps and screen
+   time, a check-in or yes/no on a day that is not theirs), ones accepted but
+   not started, ones waiting for a result.
+     icon: the type's emoji. Title: the çelınc's title.
+     Subtitle: standingOf(participants, me.id).text while it runs ("Kaan
+     40.890, sen 20.580. İkincisin."); before the start / in the settle hour /
+     with no rival the state in words (the old card's truths: "Rakip yok",
+     shared lead, "Sonuç bekleniyor", "İptal olacak", started-unseen ...; read
+     M-items in the map and keep each truth, in sentence case).
+     Trailing: daysLeftLabel(...) ("5 gün kaldı") small and muted.
+     Below: for a çelınc where more is better and numbers are comparable
+     (steps), a thin bar (about 4 px, rounded) filled to shareOfLeader().
+   PENDING ITIRAZ rows come first in this card, one per çelınc that has one:
+     - an entry of MINE is disputed and the clock runs (feed row with my userId,
+       status 'disputed', answerBy in the future): this one can cost me the
+       entry. Say what and how long ("Su Bardağı: girişine itiraz var. 11 saat
+       içinde kanıt ekle.").
+     - an entry of mine is disputed below the majority: quieter line.
+     - somebody else's entry is disputed and I have not joined in: one line.
+     Each with "Bak" + chevron, opening the çelınc with the feed shown:
+       router.push({ pathname: '/challenge/[id]', params: { id, show: 'feed' } })
+     (the çelınc screen's implementer makes `show=feed` open "Kim ne zaman
+     bastı"). The facts come from the details you already load (detail.feed
+     always carries every disputed row; detail.disputes says who filed).
+     Filing or answering an itiraz from home is NOT part of this task.
+7. "BİTENLER" (heading, a Panel): the newest five closed çelınclar as rows: icon,
+   title, the outcome in a few words ("Kazandın", "Kaan kazandı", "Berabere",
+   "İptal oldu"), and for a winner who has not used their laf yet a hint that it
+   waits. A FINISHED çelınc's row opens the RESULT screen
+   (/challenge/[id]/results); a cancelled one opens the çelınc. Last row
+   "Hepsini gör (N)" to /history when there are more.
+8. The states that exist today stay, in the new look: loading; "Liste gelmedi" +
+   "Tekrar dene"; an error over a list that is still shown; "Son bilinen hali"
+   (the saved check-in copies when no list could be read).
+9. EMPTY (not in the drawing; design them):
+     no çelınc at all, with friends: a calm block: what this place is for in one
+     sentence and one button to open a çelınc (the "+" does the same).
+     no friend yet: say that a çelınc needs somebody, one button to Kankalar.
+     çelınclar run but nothing is owed today: no empty block, the title says it.
+10. The old floating "Çelınc aç" button and the steps card are gone. The round
+    "+" of the tab bar opens the wizard.
+
+DATA
+  useChallenges() gives the list (unchanged: one shared query, also read by the
+  inbox and history). useChallengeDetails(ids) gives the details of the RUNNING
+  çelınclar the reader plays (accepted): today's state and the itiraz rows need
+  them. Do not ask for details of invitations, finished or cancelled ones.
+  Pull-to-refresh keeps what it does (queue first, at most 3 s, then the list)
+  and refetches the details too.
+  Day keys and "now" per çelınc: the çelınc's own zone (myTimezone) as
+  dayContextOf does it; never the phone's raw clock.
+
+ACCESSIBILITY (pinned by tests; keep the rule): no accessible element inside
+another. A row's tappable part is one button with a label that reads the whole
+row and a hint ("Çelıncı açar"); its action buttons are siblings (PanelRow does
+this for you). Every button has a label a blind reader understands alone
+("Şekersiz Günler: Yemedim").
+
+TESTS
+  screens.test.tsx has about forty tests that render HomeScreen (the map lists
+  them). Each pins a behaviour through the old look. Keep the behaviour, move
+  the assertion to the new look. Tests of things that no longer exist on this
+  screen (the steps card's own number, the floating button) are rewritten to
+  what replaced them or removed with a note in your report - never silently.
+  New file homeScreen.test.tsx: the title's count (words, one, none, unknown
+  while loading), each job kind's row in each state with what its button sends,
+  the itiraz rows and where "Bak" goes, a finished row opening the result, the
+  empty states, level 1 without "lan" and without 🍆, the VoiceOver structure.
+  tabsLayout.test.tsx, routes.test.ts and theme.test.ts must stay green.

@@ -1,0 +1,136 @@
+--- a/apps/mobile/src/app/(app)/settings.tsx
++++ b/apps/mobile/src/app/(app)/settings.tsx
+@@ -744,22 +744,28 @@
+   useEffect(() => {
+     let cancelled = false;
+     const signedInAs = useAuth.getState().me?.id;
++    // The step card reads on its own: behind the push read its buttons waited
++    // for a token request that has no timeout.
+     (async () => {
+-      const [pushResult, stepResult, stepAskResult, hcBackgroundResult, screenTimeResult, alertsOn, backgroundResult] =
+-        await Promise.all([
+-          registerForPush({ askAgain: false }),
+-          getStepAvailability(),
+-          stepPermissionToAsk(),
+-          healthConnectBackgroundMissing(),
+-          getScreenTimeAvailability(),
+-          deviceRemindersEnabled(),
+-          getBackgroundHealth(),
+-        ]);
++      const [stepResult, stepAskResult, hcBackgroundResult] = await Promise.all([
++        getStepAvailability(),
++        stepPermissionToAsk(),
++        healthConnectBackgroundMissing(),
++      ]);
+       if (cancelled) return;
+-      setPush(pushResult);
+       setSteps(stepResult);
+       setStepAsk(stepAskResult);
+       setHcBackgroundMissing(hcBackgroundResult);
++    })();
++    (async () => {
++      const [pushResult, screenTimeResult, alertsOn, backgroundResult] = await Promise.all([
++        registerForPush({ askAgain: false }),
++        getScreenTimeAvailability(),
++        deviceRemindersEnabled(),
++        getBackgroundHealth(),
++      ]);
++      if (cancelled) return;
++      setPush(pushResult);
+       setScreenTime(screenTimeResult);
+       setDeviceAlerts(alertsOn);
+       setBackground(backgroundResult);
+@@ -1375,7 +1381,10 @@
+                   : steps.approximate
+                     ? steps.upgrade === 'play-services'
+                       ? 'Adımlar şimdilik uygulama açıkken sayılıyor (yaklaşık). Google Play hizmetlerini Play Store’dan güncellersen telefon, uygulama kapalıyken de sayar.'
+-                      : 'Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur.'
++                      : stepAsk === 'health-connect'
++                        ? // it is on the phone: the line and the button below say what to do with it
++                          'Adımlar uygulama açıkken sayılıyor (yaklaşık).'
++                        : 'Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur.'
+                     : 'Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir.'
+               : STEP_REASONS[steps.reason] + (steps.detail ? ` (${steps.detail})` : '')}
+         </Text>
+--- a/apps/mobile/src/services/steps.native.ts
++++ b/apps/mobile/src/services/steps.native.ts
+@@ -496,7 +496,8 @@
+     const connected = await healthConnectReady();
+     // steps already come from there, exact and per day: nothing left to ask
+     if (connected && (await healthConnectHasSteps(connected))) return null;
+-    if (sensor && !(await androidStepsGranted())) return 'steps';
++    // without a sensor Play services may still count, once it is allowed to
++    if (!(await androidStepsGranted()) && (sensor || (await recordingStatus()) === 'no-permission')) return 'steps';
+     return !connected && (await healthConnectOnPhone()) ? 'health-connect' : null;
+   } catch {
+     return 'steps';
+--- a/apps/mobile/src/__tests__/steps.test.ts
++++ b/apps/mobile/src/__tests__/steps.test.ts
+@@ -217,6 +217,19 @@
+     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+   };
+ 
++  it('still asks for the permission on a phone with no sensor when only that keeps Play services from counting', async () => {
++    pedometer.isAvailableAsync.mockResolvedValue(false);
++    pedometer.getPermissionsAsync.mockResolvedValue({ status: 'denied', canAskAgain: false });
++    withModule({
++      status: jest.fn(async () => 'no-permission'),
++      subscribe: jest.fn(async () => false),
++      dailySteps: jest.fn(async () => []),
++    });
++    expect(await steps.stepPermissionToAsk()).toBe('steps');
++    pedometer.getPermissionsAsync.mockResolvedValue({ status: 'granted', canAskAgain: true });
++    expect(await steps.stepPermissionToAsk()).toBeNull();
++  });
++
+   it('uses the recording, not the foreground count, and says it is not approximate', async () => {
+     await recordingSinceLastWeek();
+     const subscribe = jest.fn(async () => true);
+--- a/apps/mobile/src/__tests__/screens.test.tsx
++++ b/apps/mobile/src/__tests__/screens.test.tsx
+@@ -8039,6 +8039,45 @@
+     }
+   });
+ 
++  it('shows the step card’s button while the push read is still out', async () => {
++    steps().stepPermissionToAsk.mockResolvedValue('steps');
++    // a token request has no timeout: a connection that carries nothing holds it open
++    notifications().registerForPush.mockReturnValue(new Promise(() => {}));
++    try {
++      const SettingsScreen = require('@/app/(app)/settings').default;
++      const tree = renderScreen(<SettingsScreen />);
++      await settle();
++      expect(findWith(tree, 'title', 'İzin ver', 'onPress')).toBeTruthy();
++      expect(rendered(tree)).not.toContain('Sensöre bakıyorum…');
++    } finally {
++      notifications().registerForPush.mockResolvedValue({ token: null, reason: 'web' });
++      steps().stepPermissionToAsk.mockResolvedValue(null);
++    }
++  });
++
++  it('does not say "kur" above "Health Connect’i bağla"', async () => {
++    const availability = require('@/services/steps') as { getStepAvailability: jest.Mock };
++    availability.getStepAvailability.mockResolvedValue({ available: true, source: 'pedometer', approximate: true });
++    steps().stepPermissionToAsk.mockResolvedValue('health-connect');
++    try {
++      const SettingsScreen = require('@/app/(app)/settings').default;
++      const tree = renderScreen(<SettingsScreen />);
++      await settle();
++      expect(findWith(tree, 'title', 'Health Connect’i bağla', 'onPress')).toBeTruthy();
++      expect(rendered(tree)).toContain('Adımlar uygulama açıkken sayılıyor (yaklaşık).');
++      expect(rendered(tree)).not.toContain('Health Connect kur');
++
++      // no Health Connect on the phone: the advice to install one stays
++      steps().stepPermissionToAsk.mockResolvedValue(null);
++      const other = renderScreen(<SettingsScreen />);
++      await settle();
++      expect(rendered(other)).toContain('Kesin sonuç için Health Connect kur.');
++    } finally {
++      availability.getStepAvailability.mockResolvedValue({ available: false, reason: 'web' });
++      steps().stepPermissionToAsk.mockResolvedValue(null);
++    }
++  });
++
+   it('offers Health Connect under its own name when only that is left, and says if it was refused', async () => {
+     steps().stepPermissionToAsk.mockResolvedValue('health-connect');
+     try {

@@ -1,0 +1,110 @@
+TASK "server": A REMATCH INVITES EVERYBODY WHO PLAYED, AND THE DETAIL SAYS WHO DID WHICH DAY
+==========================================================================================
+Read first: briefs/common.txt (rules; the look and the voice matter less here).
+Then maps/data.txt sections 6.5 (the rematch today and what "everybody who
+played" takes) and B; maps/results.txt sections on the rematch (grep "rematch");
+maps/challenge.txt section 3 (per-day data, the server code that builds the
+detail).
+
+You own apps/server/** and packages/shared/src/** (never taunts.ts). Two
+additions to the shared types are already in your copy and are FINAL (two
+mobile implementers are coding against them right now): DayGrid / DayGridRow /
+ChallengeDetail.dayGrid and ChallengeResults.rematchInvitees in
+packages/shared/src/types.ts. You may sharpen their comments, not their shape.
+Docs: SPEC.md (the API contract: the detail's and the results' shapes, the
+rematch rule; grep "rematch", "rematchLeftOut", "feedCursor"), README.md and
+docs/ARCHITECTURE.md where they state the rematch rule (grep "rövanş").
+Do not edit anything under apps/mobile.
+
+PART 1 - THE REMATCH LINE-UP
+Why: the owner tried a rematch in a three-player çelınc. A is kanka with B and
+C; B and C are not kanka with each other. B's rematch invited only A: C, who
+had WON, was left out, was not told, and could open a second rematch of the
+same çelınc. The owner's words: a rematch must invite everybody who played in
+that çelınc.
+Today (apps/server/src/routes/social.ts, rematchLineUp): the opener, deleted
+accounts and blocks (either way) are skipped; a player who is not the opener's
+friend goes to `notFriends` -> ChallengeResults.rematchLeftOut and is not
+invited. rematchPlan then drops whoever would get a check-in short in their
+zone (rematchZoneShort).
+THE NEW RULE: invite every accepted player of the original çelınc except
+  - the opener,
+  - a deleted account,
+  - a block in either direction (not listed anywhere, as today),
+  - a player who SAID NO TO THE OPENER and has not taken it back
+    (services/friends.ts refusedBy(db, player, opener): they ended the
+    friendship, turned the opener's request down, or blocked them). An explicit
+    no is still a no; only they stay in rematchLeftOut.
+Friendship is no longer required: co-players who never were friends are
+invited. The zone rule (rematchZoneShort) is unchanged; its doc comments say
+"friends" where they now mean "players".
+Follow the whole path, not only the line-up: the route that opens the rematch,
+whatever creates the çelınc and its invitations, the notifications that go out,
+accepting it, everything the results read reports (rematchLeftOut,
+rematchZoneShort, rematchInvitable, the existing-rematch link). Anything that
+quietly assumed "an invitee is a friend of the creator" must still hold for
+POST /challenges and for inviting into a running çelınc ("Kanka çağır"): THOSE
+gates do not change. Only a rematch may invite a co-player who is not a friend.
+The comment above rematchLineUp argues for the old rule; rewrite it to say what
+is true now and why.
+NEW FIELD: ChallengeResults.rematchInvitees (string[]): exactly whom a rematch
+opened by the reader NOW would invite, in the order of `standings`; only for an
+accepted player (as rematchLeftOut). It must be the same computation the POST
+uses, not a second implementation: a test opens the rematch for each player and
+compares the invited with what the results promised a moment before.
+rematchInvitable stays and equals its length.
+TESTS (vitest, apps/server/test): the two that pin the old rule change with it
+(audit.test.ts "rematch line-up ..." and the challenges test "says nobody is
+left to invite once the rival is no longer a friend" - read what each really
+guards and keep that guard under the new rule). New: the A-B-C story end to end
+over HTTP (B opens: A and C are invited, C can accept and play); C had ended
+the friendship with B -> C is left out and listed; B had ended it with C -> C
+is invited; a block either way -> not invited, not listed; a deleted player;
+zone-short and refusal together; the promise equals the deed for every reader;
+POST /challenges and the invite route still refuse a non-friend.
+
+PART 2 - dayGrid ON THE DETAIL
+Why: the çelınc screen will show, for a çelınc scored by days, a table of
+people (rows) × days (columns) with ✓ / ✕ / ○ and the total. Today the detail
+carries totals only; the per-day values exist inside computeStandings /
+rankAccepted / scoredDays and are thrown away.
+ChallengeDetail.dayGrid: for metricType 'checkin_deadline' and 'daily_boolean',
+while the çelınc is 'active' or 'finished': { days, rows }; null for every other
+type and for 'pending' / 'cancelled'. (GET /challenges/:id and anything else
+that returns buildDetail's shape. The LIST must not get slower or bigger: no
+grid on summaries.)
+  days   every day key some accepted player is scored on, oldest first (the
+         union of their scoring windows: players in other zones can have other
+         keys)
+  rows   one per ACCEPTED player, in the order of `participants`;
+         marks = one character per entry of days:
+     '-'  the day is not in this player's scoring window; or it closed before
+          they joined and they wrote nothing on it
+     'y'  a counted row (status not 'rejected'; 'disputed' still counts) above 0
+     'n'  otherwise, when the day is decided: a counted row at 0 (a late
+          check-in, the answer that does not score), only a rejected row (a
+          day thrown out by itiraz cannot be written again), or no row and the
+          day can no longer be written:
+            check-in: that day's deadline in the player's zone has passed (or
+                      the çelınc ended before it)
+            yes/no:   the day is older than what may still be written (the
+                      same rule the entries route applies: today and the day
+                      before, MANUAL_BACKFILL_DAYS) or the çelınc no longer
+                      takes entries
+     'o'  no row yet and the day can still be written or has not come
+  Once 'finished' nothing is open: no 'o' is left.
+Build it from the SAME scored days and entries the standings use, so it cannot
+disagree with them. The invariant to test on every fixture you can think of
+(two zones, a clock change inside the window, a late joiner, a late check-in, a
+disputed row, a rejected row, a finished çelınc with stored results, one
+finished by an older server - `scored_whole_window`): for every accepted player
+the number of 'y' equals their `score`, and marks.length equals days.length.
+Cost: the detail is polled every 45 s by a phone showing it. One extra pass
+over the çelınc's entries is fine; do not add a query per player per day.
+The contract test (apps/server/test/contract.test.ts) lists the detail's keys.
+
+CHECKS: in apps/server `npx tsc --noEmit` and `npx vitest run`; in
+packages/shared `npx vitest run`; at the end also `npx tsc --noEmit` in
+apps/mobile (the shared types are compiled into the app).
+REPORT, besides the usual: say in one plain paragraph what the rematch rule is
+now, so the owner can agree or ask for the plain "everybody, no exception".

@@ -1,0 +1,50 @@
+Verifier notes for commit 52ee12e (usage access help), parent d94210f, tip 07c1863.
+Everything below was done in plain copies under this directory; /home/user/repo was only read.
+
+Copies
+  src/     07c1863 untouched (tests at the tip)
+  parent/  d94210f untouched
+  pnt/     d94210f + the commit's screens.test.tsx and invites.test.ts (new tests on old source)
+  probe/   07c1863 + my probe describe appended to screens.test.tsx (probe_block.tsx, plus V6)
+  mut/     07c1863 with step 1's sentence replaced by "Ayarlara bak." (and later the fixed assertion)
+  fix/     07c1863 + the three candidate fixes
+  aosp/    three AOSP android15-release files fetched from android.googlesource.com (read only, never run)
+
+RUN
+  tip, screens.test.tsx -t 'usage access Android greys out'      5 of 5 pass
+  tip, deviceHealth.test.ts + screenTime.test.ts                 21 of 21 pass
+  tip, server test/invites.test.ts                               20 of 20 pass
+  pnt (new tests, parent source), mobile                         4 fail, 1 passes ("stays out of the way before Android 15")
+  pnt, server invites.test.ts                                    1 fails (line 182), 19 pass
+  probe V1  Ayarlar: sheet open after return from step 1 and step 2, gone after access is given; 3 one-shot
+            AppState listeners added, 0 left
+  probe V2  the same on the screen-time challenge screen; "Senkronla" and the minutes show afterwards
+  probe V3  step button background #1F1F29, no border; step card background #1F1F29 (outer button sits on #16161D)
+  probe V4  a re-read answering 'error' removes the block and the open sheet (same condition as in the parent)
+  probe V5  one visible Modal before and after the round trip; onRequestClose closes only the sheet
+  probe V6  real isXiaomi with expo-device strings: Xiaomi/POCO -> "en alta in ...", samsung -> "⋮ menüsüne gir ..."
+  mut       step 1 text removed: all 5 committed tests still pass
+  mut + toContain('gri anahtarına bir kere bas') before the comparison: the first test fails
+  fix       bordered step card + that assertion + SPEC row: 5 committed tests pass, probes pass,
+            step button #1F1F29 on #16161D
+
+READ (library / platform source)
+  react-native 0.86.3 IntentModule.kt:169-189   openSettings = APPLICATION_DETAILS_SETTINGS, package:<self>,
+                                                NEW_TASK | NO_HISTORY | EXCLUDE_FROM_RECENTS
+  react-native ReactModalHostView.kt:218-230    onHostResume -> showOrUpdate, onHostPause no-op, dialog kept
+  react-native ReactModalHostView.kt:289-330    back key -> onRequestClose only
+  expo-device 57.0.1 DeviceModule.kt:41-47      brand = Build.BRAND, manufacturer = Build.MANUFACTURER
+  KoydumScreenTimeModule.kt:101-109             USAGE_ACCESS_SETTINGS, NEW_TASK, no package: the list of apps
+  AOSP android15-release AppInfoDashboardFragment.java:408-426, 442-520, 541-556
+                                                the unlock is an overflow-menu item, visible only when
+                                                isClearRestrictionAllowed; confirmed by BiometricPrompt
+  AOSP EnhancedConfirmationService.java:116-137, 195-226, 236-275
+                                                GET_USAGE_STATS is protected; guarded for LOCAL_FILE /
+                                                DOWNLOADED_FILE installs; clearing allowed only in
+                                                GUARDED_AND_ACKNOWLEDGED
+  AOSP EnhancedConfirmationDialogActivity.kt:60-101  the "Restricted setting" dialog sets that state in onCreate
+
+NOT ESTABLISHED (no Android here)
+  what HyperOS draws on its usage-access page and App info page, whether its unlock item shows before the
+  grey switch was tapped, how it confirms the unlock, and whether a confirmation screen of its own survives
+  the NO_HISTORY flag of the page "Bilgi sayfasına git" opens.

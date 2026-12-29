@@ -1,0 +1,126 @@
+TASK "page": REWRITE THE ÇELINC SCREEN TO THE NEW LOOK
+======================================================
+Read first: briefs/common.txt. Then maps/challenge.txt: sections 0, 1 (the
+screen in render order and per lifecycle state), 4, 5, 9 (what a rewrite must
+not lose: every item) and 10 (surprises) whole; section 6 (the tests) as you
+reach them; of maps/data.txt section 3 (itiraz).
+
+You own apps/mobile/src/app/(app)/challenge/[id]/index.tsx (about 2000 lines:
+the screen, Header, InviteActions, RejoinCard, InviteMore, InvitePicker, Feed,
+FeedRow, PokeSection, FooterActions). Two parts of this screen are NOT yours
+and are being rewritten by two other implementers at this very moment:
+  <TodayCard ... />    components/challenge/TodayCard.tsx   "what do I do today"
+  <PeopleBoard ... />  components/challenge/PeopleBoard.tsx  the people rows
+Treat both as finished black boxes with the props they have now. Each draws its
+own card (a Panel) and nothing outside it. Do not edit those files, do not
+restyle around their insides, do not touch the tests that are about what they
+say (see TESTS).
+New pieces of yours go under apps/mobile/src/components/challenge/page/.
+New tests: apps/mobile/src/__tests__/challengePage.test.tsx.
+Docs: the çelınc screen's passages in SPEC.md, README.md and
+docs/ARCHITECTURE.md (the map's section 7 lists them). The sentences in those
+passages that describe what the action area says per type and what a standings
+row shows are the other two implementers': leave those sentences standing.
+
+THE IDEA
+Today the screen is: header with the TYPE's name, a hero card with a status
+chip and a clock, the standings, the invitee's answer, "Senin sıran", the
+rules, the feed, the poke card, footer buttons. The drawing reorders it around
+one question, "what about today?", and makes everything after the people a
+plain list.
+
+THE SCREEN, TOP TO BOTTOM
+1. HEADER: back ("Geri"), the çelınc's OWN NAME (its title; up to two lines;
+   the title must still wrap on a narrow phone, see the "long title" tests), a
+   ONE-LINE RULE SUMMARY under it, and three dots on the right.
+   Rule summary: what kind of çelınc and how long, in the fewest words, e.g.
+     check-in   "07.00’den önce, 3 sabah"   (timeAblativeTr for the hour; the
+                day word that fits the type: sabah / akşam / gün)
+     yes/no     "Her gün, 7 gün"
+     steps      "En çok adım, 7 gün"         and so on for the other metrics
+   plus what is left while it runs (the countdown; see 2).
+   Build it from what ChallengeRules and scheduleLine already know; one helper
+   of your own with tests, every one of the 21 types gets a line that reads
+   well, and a çelınc shorter than a day too.
+   THREE DOTS (label "Seçenekler"): a Sheet with what the footer buttons were:
+   "Sonuçları gör" (a finished çelınc), "İptal et", "Ayrıl" - each under exactly
+   the conditions FooterActions has today, with the same confirmations, toasts
+   and leaving the screen afterwards. When nothing applies the dots are not
+   drawn. The footer buttons go away.
+2. NOTICES as today (the stale line, "Bu çelınca katılım kapandı.").
+3. FIRST CARD = TODAY'S STATE:
+     an accepted player of a çelınc that takes entries -> <TodayCard/>, first.
+     every other state gets a small STATE CARD of yours in that place, with the
+     truth the hero's clock block tells today and its one button if it has one:
+       invited            the rules opened ABOVE the answer, then "Varım" /
+                          "Yokum" (and "Katıl" for somebody who said no while
+                          the door is open) with all they do today
+       waiting to start   "Başlamasına" + countdown; "Kabul bekleniyor n/2 kişi"
+                          with its note and the creator's hint
+       started unseen     the six wordings of "Başlamış olmalı"
+       waiting for a rival "Rakip bekleniyor n/2 kişi"
+       settle hour        "Süre bitti" + "Sonuç birazdan" / "Kanıt bekleniyor" /
+                          "İptal olacak" with the settling notes
+       finished           "Bitti" + one button "Sonucu gör" to the result screen
+       cancelled          "Kapandı", and say that it was called off
+     The map's 9.6 and 9.7 list every wording and what is hidden in the settle
+     hour. Nothing of it is lost; it only moves from the hero into this card,
+     in sentence case, without the status chip.
+   The running countdown ("Bitmesine ...") stays visible while the çelınc runs
+   (a quiet line in the header's summary or right under it) and still refetches
+   when it reaches zero. So do the other countdowns.
+   The hero card, its big emoji, the status chip and the glow are gone.
+4. PEOPLE: a heading ("Kim nerede") and <PeopleBoard/> with the props it gets
+   today. Under it, as today, the verdict line when it is true, and the
+   invitee line.
+5. A PLAIN LIST (one Panel of PanelRows; each row opens in place - an
+   accordion - or opens a sheet; pick per row what reads best and keep it
+   consistent):
+     "Ödül"   the reward text as the row's subtitle; "Ceza" as a second row
+              when there is one; no row when the çelınc has neither.
+     "Kurallar"  opens the rules (ChallengeRules holds the content; you may
+              restyle how it is shown here, not what it says). An invitee still
+              reads the rules ABOVE the answer, opened.
+     "Kim ne zaman bastı"  the feed: every row with its time, the itiraz chips
+              turned into quiet text buttons ("İtiraz et", "Geri çek", "Kanıt
+              ekle", "Sil"), the status sentences of a disputed row, the vote
+              count, the reasons, the proof thumbnail, "Daha eski girişler".
+              All of 9.20-9.25 survives. Print the CLOCK TIME of an entry
+              ("07.22", and the day when it is not today) instead of only "5
+              dakika önce": the row answers "who pressed when". While a row is
+              disputed, or the reader's own entry waits for proof, the section
+              shows that on its closed row ("1 itiraz var") and opens by
+              itself.
+              ROUTE PARAM: `show=feed` (router params { id, show: 'feed' })
+              opens this section when the screen opens, also when the param
+              arrives while the screen is already open. The home screen's "Bak"
+              on an itiraz row sends it.
+     "Kanka çağır"  what InviteMore / InvitePicker do today (the `invite` param,
+              the 15-seat cap, "Kankalara git"), under the same conditions.
+     "Dürt"   the poke card's content, only when the reader can poke somebody.
+   Sheets (itiraz, proof, photo, invite) keep working as they do.
+6. Whole-screen states (no id, skeleton, 404, error + "Tekrar dene"), the cold
+   start from the saved copy, pull-to-refresh: unchanged behaviour, new look.
+
+LOOK: Screen without `glow`; Panels instead of Cards; no Chip as a badge; no
+<Text variant="label">, no capitals; Buttons with upper={false}. STATUS_META's
+capital labels go.
+
+NOT IN THIS TASK: what TodayCard says and does; the people rows and the day
+table; the result screen; home.
+
+TESTS
+  screens.test.tsx renders this screen 117 times (map section 6). Yours are the
+  tests about: the header and title, lifecycle states and clocks, invitations
+  and the door, the verdict line, the stale line, the feed, itiraz, proof
+  photos on the feed, poke, leaving / cancelling, "Kanka ekle", the whole-screen
+  states. NOT yours: assertions about the action area's texts and buttons
+  ("a check-in", "a yes/no day", the step and screen-time cards, the entry
+  buttons ...) and about what a standings row shows. If one of those fails only
+  because of YOUR reordering (it looked for "KURALLAR before Davet sende", or
+  for a label right above a value), fix the smallest thing; if it fails because
+  it reads the today card or a people row, leave it and name it in your report.
+  New file challengePage.test.tsx: the rule summary for each metric type, the
+  dots menu per state (and no dots when nothing applies), each state card, the
+  plain list's rows and their conditions, `show=feed`, the clock time on a feed
+  row, the reward row's cases.

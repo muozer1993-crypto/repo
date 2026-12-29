@@ -1,0 +1,276 @@
+describe('PROBE usage access help', () => {
+  const { Platform, Modal, StyleSheet: RNStyleSheet } = require('react-native') as typeof import('react-native');
+  let os: { restore: () => void } | null = null;
+  let version: jest.SpyInstance | null = null;
+
+  type AppStateListener = Parameters<(typeof import('react-native'))['AppState']['addEventListener']>[1];
+  let appStateListeners: AppStateListener[] = [];
+  const addEventListener = () =>
+    (require('react-native') as typeof import('react-native')).AppState.addEventListener as unknown as jest.Mock;
+  let preset: ((...args: unknown[]) => unknown) | undefined;
+
+  function android(api: number): void {
+    os = jest.replaceProperty(Platform, 'OS', 'android');
+    version = jest.spyOn(Platform, 'Version', 'get').mockReturnValue(api);
+  }
+
+  beforeEach(() => {
+    mockScreenTime.availability = { available: false, reason: 'permission' };
+    mockDeviceHealth.openSettings.mockClear();
+    appStateListeners = [];
+    preset = addEventListener().getMockImplementation();
+    addEventListener().mockImplementation((_event: string, handler: AppStateListener) => {
+      appStateListeners.push(handler);
+      return {
+        remove: () => {
+          appStateListeners = appStateListeners.filter((candidate) => candidate !== handler);
+        },
+      };
+    });
+  });
+
+  afterEach(() => {
+    if (preset) addEventListener().mockImplementation(preset);
+    mockScreenTime.availability = null;
+    version?.mockRestore();
+    version = null;
+    os?.restore();
+    os = null;
+  });
+
+  async function comeBack(): Promise<void> {
+    await act(async () => {
+      for (const listener of [...appStateListeners]) listener('active');
+    });
+    await settle();
+  }
+
+  async function renderSettings(): Promise<ReactTestRenderer> {
+    const SettingsScreen = require('@/app/(app)/settings').default;
+    const tree = renderScreen(<SettingsScreen />);
+    await settle();
+    return tree;
+  }
+
+  async function renderChallenge(): Promise<ReactTestRenderer> {
+    searchParams.id = 'c-1';
+    const detail = challengeDetail();
+    api.challenge = jest.fn(async () => ({
+      ...detail,
+      challenge: {
+        ...detail.challenge,
+        typeKey: 'ekran_suresi_beyani',
+        metricType: 'manual_lower_is_better' as const,
+        direction: 'lower' as const,
+        unit: 'dk',
+      },
+    }));
+    const ChallengeScreen = require('@/app/(app)/challenge/[id]/index').default;
+    const tree = renderScreen(<ChallengeScreen />);
+    await settle();
+    return tree;
+  }
+
+  const STEP3 = 'Anahtara bir daha bas. Bu sefer açılır.';
+
+  it('P1 settings: the sheet survives the round trips and goes once access is given', async () => {
+    android(35);
+    const access = jest.spyOn(require('@/services/screenTime'), 'requestScreenTimePermission').mockResolvedValue(true);
+    try {
+      const tree = await renderSettings();
+      const base = appStateListeners.length;
+      press(tree, 'Nasıl açılır?');
+      await settle();
+      expect(rendered(tree)).toContain(STEP3);
+
+      press(tree, 'Anahtara git');
+      await settle();
+      console.log('P1 listeners after step 1 press:', appStateListeners.length - base);
+      await comeBack();
+      console.log('P1 listeners after step 1 return:', appStateListeners.length - base);
+      expect(rendered(tree)).toContain(STEP3);
+
+      press(tree, 'Bilgi sayfasına git');
+      await settle();
+      await comeBack();
+      expect(rendered(tree)).toContain(STEP3);
+      console.log('P1 listeners after step 2 return:', appStateListeners.length - base);
+
+      press(tree, 'Anahtarı aç');
+      await settle();
+      mockScreenTime.availability = { available: true, source: 'usage_stats' };
+      await comeBack();
+      console.log('P1 listeners after step 3 return:', appStateListeners.length - base);
+      expect(rendered(tree)).not.toContain(STEP3);
+      expect(() => findWith(tree, 'title', 'Nasıl açılır?', 'onPress')).toThrow();
+      expect(rendered(tree)).not.toContain('Kullanım erişimi ver');
+      const modals = tree.root.findAllByType(Modal).filter((m) => m.props.visible);
+      console.log('P1 visible modals after grant:', modals.length);
+    } finally {
+      access.mockRestore();
+    }
+  });
+
+  it('P2 challenge: the sheet survives the round trips and goes once access is given', async () => {
+    android(35);
+    const access = jest.spyOn(require('@/services/screenTime'), 'requestScreenTimePermission').mockResolvedValue(true);
+    try {
+      const tree = await renderChallenge();
+      press(tree, 'Nasıl açılır?');
+      await settle();
+      expect(rendered(tree)).toContain(STEP3);
+
+      press(tree, 'Anahtara git');
+      await settle();
+      expect(access).toHaveBeenCalledTimes(1);
+      await comeBack();
+      expect(rendered(tree)).toContain(STEP3);
+
+      press(tree, 'Bilgi sayfasına git');
+      await settle();
+      expect(mockDeviceHealth.openSettings).toHaveBeenCalledTimes(1);
+      await comeBack();
+      expect(rendered(tree)).toContain(STEP3);
+
+      press(tree, 'Anahtarı aç');
+      await settle();
+      expect(access).toHaveBeenCalledTimes(2);
+      mockScreenTime.availability = { available: true, source: 'usage_stats' };
+      await comeBack();
+      expect(rendered(tree)).not.toContain(STEP3);
+      expect(() => findWith(tree, 'title', 'Nasıl açılır?', 'onPress')).toThrow();
+      findWith(tree, 'title', 'Senkronla', 'onPress');
+    } finally {
+      access.mockRestore();
+    }
+  });
+
+  it('P3 the back button (Modal onRequestClose) closes the sheet and nothing else', async () => {
+    android(35);
+    const { router } = require('expo-router') as { router: { back: jest.Mock; replace: jest.Mock } };
+    router.back.mockClear();
+    router.replace.mockClear();
+    const tree = await renderSettings();
+    press(tree, 'Nasıl açılır?');
+    await settle();
+    const open = tree.root.findAllByType(Modal).filter((m) => m.props.visible);
+    expect(open).toHaveLength(1);
+    act(() => {
+      open[0].props.onRequestClose();
+    });
+    await settle();
+    expect(rendered(tree)).not.toContain(STEP3);
+    expect(tree.root.findAllByType(Modal).filter((m) => m.props.visible)).toHaveLength(0);
+    expect(router.back).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    // the help itself stays
+    findWith(tree, 'title', 'Nasıl açılır?', 'onPress');
+  });
+
+  it('P4 a failure to open step 1 is told inside the open sheet', async () => {
+    android(35);
+    const access = jest.spyOn(require('@/services/screenTime'), 'requestScreenTimePermission').mockResolvedValue(false);
+    try {
+      const tree = await renderSettings();
+      press(tree, 'Nasıl açılır?');
+      await settle();
+      press(tree, 'Anahtara git');
+      await settle();
+      expect(rendered(tree)).toContain('Ayarlar açılamadı');
+      expect(rendered(tree)).toContain('Özel uygulama erişimi → Kullanım erişimi');
+      // drawn inside the Modal, not under it
+      const [modal] = tree.root.findAllByType(Modal).filter((m) => m.props.visible);
+      const inModal = textIn(
+        modal.findAll((n) => typeof n.type === 'string').map((n) => n.props.children)
+      ).join(' ');
+      console.log('P4 toast inside modal:', inModal.includes('Ayarlar açılamadı'));
+    } finally {
+      access.mockRestore();
+    }
+  });
+
+  it('P5 below Android 15 neither screen shows the help; 15+ shows it on both', async () => {
+    android(34);
+    let tree = await renderSettings();
+    findWith(tree, 'title', 'Kullanım erişimi ver', 'onPress');
+    expect(() => findWith(tree, 'title', 'Nasıl açılır?', 'onPress')).toThrow();
+    tree = await renderChallenge();
+    findWith(tree, 'title', 'Kullanım erişimi ver', 'onPress');
+    expect(() => findWith(tree, 'title', 'Nasıl açılır?', 'onPress')).toThrow();
+    expect(rendered(tree)).not.toContain('Kısıtlanmış ayar');
+
+    version?.mockReturnValue(36);
+    tree = await renderSettings();
+    findWith(tree, 'title', 'Nasıl açılır?', 'onPress');
+    tree = await renderChallenge();
+    findWith(tree, 'title', 'Nasıl açılır?', 'onPress');
+  });
+
+  it('P6 iOS and web never show it, whatever the version number says', async () => {
+    for (const name of ['ios', 'web'] as const) {
+      os = jest.replaceProperty(Platform, 'OS', name);
+      version = jest.spyOn(Platform, 'Version', 'get').mockReturnValue(35 as never);
+      const tree = await renderSettings();
+      expect(() => findWith(tree, 'title', 'Nasıl açılır?', 'onPress')).toThrow();
+      version.mockRestore();
+      version = null;
+      os.restore();
+      os = null;
+    }
+  });
+
+  it('P7 the step buttons against the card they sit on', async () => {
+    android(35);
+    const tree = await renderSettings();
+    press(tree, 'Nasıl açılır?');
+    await settle();
+    const button = findWith(tree, 'title', 'Anahtara git', 'onPress');
+    // the Pressable under the Button
+    const pressable = button.findAll(
+      (n) => n.props.accessibilityRole === 'button' && typeof n.props.style === 'function'
+    )[0];
+    const buttonStyle = RNStyleSheet.flatten(pressable.props.style({ pressed: false }));
+    // the step card: the nearest ancestor View with a backgroundColor
+    let holder = button.parent;
+    let cardStyle: Record<string, unknown> | undefined;
+    while (holder) {
+      const flat = RNStyleSheet.flatten(holder.props.style) as Record<string, unknown> | undefined;
+      if (flat && flat.backgroundColor) {
+        cardStyle = flat;
+        break;
+      }
+      holder = holder.parent;
+    }
+    console.log(
+      'P7 button background:',
+      buttonStyle.backgroundColor,
+      'borderWidth:',
+      buttonStyle.borderWidth,
+      '| card background:',
+      cardStyle?.backgroundColor
+    );
+  });
+
+  it('P8 with the main button: one listener per tap, each removed on return', async () => {
+    android(35);
+    const access = jest.spyOn(require('@/services/screenTime'), 'requestScreenTimePermission').mockResolvedValue(true);
+    try {
+      const tree = await renderSettings();
+      const base = appStateListeners.length;
+      press(tree, 'Nasıl açılır?');
+      await settle();
+      press(tree, 'Anahtara git');
+      await settle();
+      press(tree, 'Anahtara git');
+      await settle();
+      press(tree, 'Bilgi sayfasına git');
+      await settle();
+      console.log('P8 listeners after three taps without leaving:', appStateListeners.length - base);
+      await comeBack();
+      console.log('P8 listeners after one return:', appStateListeners.length - base);
+    } finally {
+      access.mockRestore();
+    }
+  });
+});
+

@@ -1,0 +1,1432 @@
+KOYDUM - MAP: THE DATA, THE REMINDERS, THE OBJECTIONS
+(for the redesign of Home, the Çelınc page and the Result screen)
+
+Base: commit 214849f (branch claude/yeni-dil), read from the plain copy only.
+Every path below is relative to /tmp/claude-0/s/553709533056/scratchpad/gorunus/base
+Mobile screens live under apps/mobile/src/app/... (not apps/mobile/app).
+This was a reading job: no source file, config or git state was changed.
+Player names of test fixtures and of the mockups are left out on purpose; a rival is written <ad>.
+
+Checks run in the copy (single files, all green at base):
+  apps/server   npx vitest run test/audit.test.ts -t "rematch line-up"   1 passed, 40 skipped
+  apps/server   npx vitest run test/entries.test.ts                      78 passed
+  apps/mobile   npx jest src/__tests__/reminders.test.ts                 26 passed
+  packages/shared npx vitest run src/__tests__/scoring.test.ts           34 passed
+Nothing else was run. Everything else in this map is from reading the code.
+
+CONTENTS
+  A. Contract sections that govern what is mapped (SPEC / README / ARCHITECTURE)
+  B. The data layer on one page (types, endpoints, client calls, cache, polling, queue)
+  1. The catalog (table)
+  2. "What I must do by hand today": calls, validation, repeat/undo, answers, "done today", the one-call question, day boundary
+  3. Objections (itiraz): the whole flow, what is pending for me, what a home row needs
+  4. Reminders: what the phone schedules, what the server pushes, "Yarın 06.45'te dürt beni"
+  5. The numbers of a "Kim nerede" row
+  6. The numbers of a finished çelınc (and the rematch line-up)
+  7. Limits that matter for layout
+  8. Tests that pin all this (file:line)
+  9. The people x days grid of the Çelınc page: where the data is
+ 10. Must survive a rewrite
+ 11. Surprises, contradictions, things harder or easier than they look
+ 12. Open questions
+
+
+======================================================================
+A. CONTRACT SECTIONS THAT GOVERN
+======================================================================
+
+SPEC.md (the contract; section 3 is the mobile app)
+  1.2 ChallengeType ...................... SPEC.md:81 (metric table 98-106, check-in window 108-115)
+  1.3 Scoring ............................ SPEC.md:117-144
+  1.5 Copy (three levels) ................ SPEC.md:167-191
+  1.6 Zod schemas ........................ SPEC.md:193-225 (EntryBody 218, DisputeBody 219, EntryProofBody 220)
+  1.7 API types .......................... SPEC.md:227-303 (myTimezone / myDays: row at 260)
+  2.1 Tables ............................. SPEC.md:386-450
+  2.2 Endpoints .......................... SPEC.md:452-529
+        GET /challenges 505 ("mine (accepted or invited), `ChallengeSummary[]`, ordered: active by endsAt asc,
+        pending by startsAt, finished by finalizedAt desc"), POST entries 512 ("see 2.3; returns `{ entry, standings }`"),
+        DELETE entry 513 ("own manual entries only, while active, by a player still `accepted`"), POST dispute 514,
+        DELETE dispute 515, POST proof 516, poke 517, taunt 518,
+        rematch 519 ("invites the previous accepted participants who are still friends (no block either way, not
+        deleted; nobody left -> 400 `no_participants`)"), results 520 (rematchLeftOut, rematchZoneShort,
+        rematchInvitable, rematch), leaderboard 521; scheduler's reminders and nudges 493
+  2.3 Entry validation ................... SPEC.md:531-606 (check-in rule 594)
+  2.4 Lifecycle .......................... SPEC.md:608-775 (disputes 630-650, finalize 651-713, reminders 714-734,
+                                           taunt follow-up 735-742, push queue 743-775)
+  3.2 State & services ................... SPEC.md:906-952 (offline queue 923)
+  3.3 Routes ............................. SPEC.md:954-1289 (home 983, inbox 1032, challenge/new 1040,
+                                           challenge detail 1056, results 1169, entry modal 1222, settings 1286)
+  3.4 Per-metric action area ............. SPEC.md:1290-1333 (steps 1297-1309, focus 1310, check-in button
+                                           1311-1324, yes/no 1325-1329, count 1330-1332, lower-is-better 1333)
+  3.5 Notifications & polling ............ SPEC.md:1335-1409 (the phone's own reminders 1364-1398)
+  3.6 Tests 1411, 3.7 Visual language 1418-1426, 4 Verification 1430
+
+  Rows a redesign of these three screens will have to rewrite, because they describe today's look or rule:
+  SPEC.md:983 (home), 1056 (challenge detail), 1169 (results), 1311-1324 (the "GELDİM" button and its copy),
+  519-520 (rematch line-up) if the rematch rule changes, 1364-1398 if a new reminder is added.
+
+README.md
+  "Bildirimler: gecikmeli (hazır) ve anlık (Firebase ile)" 484, "Adamlık seviyeleri" 922, "Çelınc türleri" 959,
+  "Davet gelince" 1046, "Kabul edince ne oluyor?" 1060, "Çelınc sürerken kanka ekleme" 1099,
+  "Adım sayımı nasıl çalışıyor" 1142, "Ekran süresi nereden geliyor?" 1207, "Testler" 1587
+
+docs/ARCHITECTURE.md
+  "Zaman ve günler" 25, "Çelıncın ömrü" 210, "Puanlama" 442, "Laf sokma zinciri" 514,
+  "Günlük hatırlatma" 695-711, "Gün ortası dürtme" 713-765, "Haftanın hesabı" 767,
+  "Bildirim tercihleri" 813-828, "Expo Go ve bildirimler" 870, "Uygulamanın katmanları" 885,
+  "Bağlantı yokken" 937, "Telefonun kendi okuduğu değerler" 1096, "Arka planda ne çalışır" 1237, "İzinler" 1300
+
+
+======================================================================
+B. THE DATA LAYER ON ONE PAGE
+======================================================================
+
+B.1 Shapes (packages/shared/src/types.ts)
+  Challenge           380-410  id, typeKey, title, creatorId, startsAt, endsAt, status (pending|active|finished|cancelled),
+                               rewardText, penaltyText, deadlineTime "HH:mm" (394), dailyTarget number|null (395),
+                               proofRequired, winnerId, isTie, rematchOfId, unit, metricType, acceptClosesAt?
+  ParticipantView     412-444  { user: PublicUser, status, score, days, rank, lastEntryAt, isWinner,
+                                 lastSyncAt?, invitedBy?, timezone? }
+  ChallengeSummary    446-470  { challenge, participants: ParticipantView[], me: ParticipantView|null,
+                                 unreadTaunts, myTimezone?, myDays?: { first, last } }
+                               NO entries, NO "today" field, NO itiraz information.
+  Entry               472-485  { id, challengeId, userId, dayKey, value, source, note, proofUrl, status, createdAt, late? }
+                               (no updatedAt)
+  FeedItem            487-522  { id, userId, displayName, dayKey, value, source, status, createdAt, updatedAt?,
+                                 proofUrl, note?, answerBy?, disputeVotes?: { open, needed } | null }
+  FeedCursor 528-531, FeedPage 534-537
+  Dispute             539-546  { id, entryId, byUserId, reason, status, createdAt }
+  ChallengeDetail     564-605  ChallengeSummary + { myEntries: Entry[], feed: FeedItem[], disputes: Dispute[],
+                                 taunts, canTaunt, canTauntCoversTie?, canPoke, pokeTargets, disputesCloseAt?, feedCursor? }
+  ChallengeResults    608-646  { challenge, standings: ParticipantView[], taunts, tauntTemplatesForWinner?,
+                                 tauntContexts?, rematchLeftOut?, rematchZoneShort?, rematch?, rematchInvitable? }
+  RematchView         649-656  { id, status, creatorId, creatorName, myStatus }
+  Notification        658-668  { id, type, title, body, data, readAt, createdAt, pushed? }
+  PublicUser          345-351  { id, username, displayName, avatarEmoji, createdAt }
+                               (no "deleted" flag: a deleted account is anonymised and reads "Silinen kanka")
+  Notification types  NOTIFICATION_TYPES types.ts:50-85 (among them 'dispute' 59, 'entry_rejected' 60, 'reminder' 61, 'nudge' 65)
+
+B.2 Server routes that matter here (there is no other route for these things: the whole table is auth, catalog,
+    challenges, entries, friends, health, invites, me, social, uploads, users; apps/server/test/routes.test.ts:155-156
+    pins it against SPEC 2.2)
+  GET    /challenges[?status=a,b]                apps/server/src/routes/challenges.ts:387-412  -> ChallengeSummary[]
+         order LIST_ORDER 100-105 (active by soonest end, pending by start, finished newest first, cancelled last)
+         each row built by buildSummary  apps/server/src/services/challengeViews.ts:397-425
+  GET    /challenges/:id                         routes/challenges.ts:569-581 -> ChallengeDetail (buildDetail, challengeViews.ts:432-456)
+  GET    /challenges/:id/feed                    routes/challenges.ts:586-593 -> FeedPage (challengeFeedPage, challengeViews.ts:185-216)
+  POST   /challenges/:id/entries                 apps/server/src/routes/entries.ts:147-204 -> { entry, standings }, 201 new / 200 same day again
+  DELETE /challenges/:id/entries/:entryId        routes/entries.ts:209-235 -> { ok: true, standings }
+  POST   /challenges/:id/entries/:entryId/dispute  routes/entries.ts:240-327 -> 201 { dispute, entry, answerBy, othersCalled, standings }
+  DELETE /challenges/:id/entries/:entryId/dispute  routes/entries.ts:332-357 -> { dispute, entry, standings }
+  POST   /challenges/:id/entries/:entryId/proof    routes/entries.ts:362-387 -> { entry, standings }
+  POST   /challenges/:id/rematch                 apps/server/src/routes/social.ts:448-563 -> 201 Challenge
+  GET    /challenges/:id/results                 routes/social.ts:568-603 -> ChallengeResults
+  GET    /me/inbox[?before&limit]                apps/server/src/routes/me.ts:312-318 -> Notification[] (newest first; no type or unread filter:
+                                                 listInbox, apps/server/src/services/notifications.ts:150-163)
+  POST   /me/inbox/read                          routes/me.ts:320-326
+  GET    /me/inbox/unread                        routes/me.ts:328-331 -> { count, latestId }
+  POST   /me/steps 280-295, POST /me/screen-time 301-306, PATCH /me 129 (reminderHour, nudgesEnabled, recapEnabled)
+
+B.3 The client (apps/mobile/src/lib/api.ts, class ApiClient)
+  challenges(status?) 431-433 | challenge(id) 435-437 | challengeFeed(id, {before, beforeId, userId, limit}) 440-442
+  createChallenge 444-457 (the body type has dailyTarget?: number at 453; no screen sends it)
+  acceptChallenge 459 | declineChallenge 463 | leaveChallenge 467 | cancelChallenge 471 | inviteToChallenge 476-478
+  addEntry(id, { dayKey, value, source, note?, proofUrl?, clientTime, sessionId? }) 480-495 -> { entry: Entry; standings: ParticipantView[] }
+  deleteEntry(challengeId, entryId) 497-499 -> typed { ok: true } (the server also sends standings)
+  disputeEntry(challengeId, entryId, reason) 505-517 -> { entry, answerBy?, othersCalled?, standings }
+  withdrawDispute 520-525 | addEntryProof(challengeId, entryId, proofUrl) 528-534
+  poke 536-538 | taunt 540-542 | rematch(challengeId) 544-546 -> bare Challenge | results(challengeId) 548-550
+  inbox({before, limit}) 343-345 | markInboxRead 347-349 | unreadCount 351-353 | uploadPhoto 558-564
+  ApiError 41-62 (status, code, isNetwork); request timeout 15 s (118), upload 120 s (86)
+
+B.4 Cache and polling (apps/mobile/src/lib/query.ts, apps/mobile/src/hooks/queries.ts)
+  query.ts:5-19   staleTime 20 s, gcTime 5 min, no retry on a 4xx, refetchOnWindowFocus false; keys `qk` 21-39
+  useChallenges(status?)   queries.ts:80-89     60 s poll. Home calls it with NO status: one GET /challenges for everything
+  useChallenge(id)         queries.ts:99-127    45 s poll; a saved check-in copy is put in first (updatedAt 0); a 404 drops the copy
+  useChallengeFeed(id)     queries.ts:139-148   pages of 2 x LIMITS.FEED_PAGE; feedRows 158-176 merges them
+  useResults(id)           queries.ts:183-190   no interval
+  useInbox()               queries.ts:217-227   infinite query, pages of 30; inboxRows 250-259
+  useUnread()              queries.ts:261-271   30 s poll, staleTime 10 s -> { count, latestId }
+  invalidateForNotifications  queries.ts:301-339  inbox + unread always; any data.challengeId / data.rematchOfId ->
+                              ['challenges'], qk.challenge(id), qk.results(id)
+  useInvalidator           queries.ts:355-371   challenge(id) invalidates the detail, the results and every ['challenges'] list
+  useAddEntry(id, {append}) queries.ts:463-518  (see 2.1); onSuccess: invalidate.challenge(id) (516)
+  useFlushQueue            queries.ts:553-578   after a flush that sent anything: lists + every ['challenge'] + re-plan reminders
+  useDeleteEntry(id)       queries.ts:580-587   mutate(entryId)
+  useDispute(id) 589-596 ({ entryId, reason }) | useWithdrawDispute 598-605 | useAddEntryProof 607-614
+  usePoke 616-623 | useTaunt 625-632 | useRematch 640-667 | useMarkInboxRead 722 | useUpdateMe 731-749
+  All mutation hooks are bound to ONE çelınc id at call time (useAddEntry(id), useDispute(id), ...): a home card that
+  acts on several çelınclar needs one row component per çelınc, each with its own hook.
+
+B.5 The offline queue (apps/mobile/src/services/offlineQueue.ts; SPEC.md:923; ARCHITECTURE "Bağlantı yokken" 937)
+  QUEUE_KEY 'koydum.pendingEntries' (16); PendingEntry 18-67; MAX_QUEUE 50, MAX_ATTEMPTS 8 (69-70)
+  enqueueEntry 171-199 (same id replaces the older copy); dropParked 211-215; holdParked / releaseParked 257-265
+  pendingForChallenge(challengeId, token) 365-372 (the only reader the UI has; the çelınc screen uses it for a parked "Geldim",
+  apps/mobile/src/app/(app)/challenge/[id]/index.tsx:1380)
+  flushQueue 403-410, runFlush 412-569 (8 tries -> 'Gönderilemedi, çok denedim.' 434); clearFailed 576-578
+  CHECKIN_DAY_OVER 'Check-in sunucuya ulaşamadan gün bitti, o gün sayılmadı.' (293)
+  What is parked: an entry write that failed with no connection, a 5xx other than 507, or code 'not_koydum'
+  (useAddEntry `parkable`, queries.ts:480-482). The mutation then RESOLVES with { entry: null, standings: null, queued: true }
+  (491, 509): a home row must treat "queued" as "not counted yet" (no id to undo, standings unchanged).
+  Queue key: `${id}:${dayKey}:${source}:${sessionId ?? ''}` and, for an append metric, `:${clientTime}` too (queries.ts:470):
+  a second yes/no for the same day replaces the first parked one; two parked "+1" are two items.
+  Drain: apps/mobile/src/providers/NotificationBridge.tsx:382-437 (on sign-in, every foreground, the background handler, and
+  retryParked every 15 s while a parked entry waits, 489-518; PARKED_RETRY_MS 65). After a drain that sent anything:
+  invalidate ['challenges'] and ['challenge'], re-plan reminders. A refused parked entry becomes a toast
+  'Bir giriş gönderilemedi' / `${n} giriş gönderilemedi`, body `“${title}” · ${day}: ${reason}`, default reason
+  'Sunucu kabul etmedi.' (405-432).
+  Nothing on Home shows a parked entry today (no reader of the queue there). Pull-to-refresh on Home flushes first
+  (apps/mobile/src/app/(app)/(tabs)/index.tsx:112-115).
+
+B.6 Day and zone helpers
+  packages/shared/src/time.ts: DEFAULT_TIMEZONE 'Europe/Istanbul' 11; dayKeyInTz 122-125; localTimeHHmm 128-131;
+    localHour 134-136; todayKey 139-141; addDays 184-188; compareDayKeys 191-193; diffDayKeys 196-198;
+    dayKeysBetween 204-218; localInstant 236-245; startOfDayInTz 252-254; formatDayKeyTr 271-276
+    ("8 Eylül" / with { withWeekday: true } "8 Eylül Salı"; TR_DAYS at 260 is private: there is NO weekday-only helper);
+    hhmmToMinutes 279-283; isBeforeOrEqualHHmm 286-288 (minute resolution: 07:00:59 is still "07:00")
+  apps/mobile/src/utils/datetime.ts: resolveTimezone 23-28; safeTodayKey 31-37; safeDayKey 40-53; safeDayKeysBetween 56-67;
+    clampToMyDays 75-81; zoneCityTr 117-120; zonedInstant(dayKey, hour, minute, tz) 138-160; endOfDayInTz 163-166;
+    cutShortOn(endsAt, dayKey, tz, hhmm?) 176-183
+  apps/mobile/src/hooks/useTimezone.ts: useTimezone() 14-17 (the account's zone); useChallengeTimezone(summary) 27-30
+    (= resolveTimezone(summary?.myTimezone, account zone))
+  SPEC.md:1292-1295: everything about one çelınc's days is counted in its `myTimezone`; "the rest of the app (home's
+  greeting, the inbox, the wizard, the recap) keeps `me.timezone`". So Home's own day name uses the account zone,
+  each row's "today" uses that çelınc's myTimezone.
+
+
+======================================================================
+1. THE CATALOG
+======================================================================
+Source: packages/shared/src/catalog.ts (CHALLENGE_TYPES, 21 types, lines 12-428). Governed by SPEC.md:81-115,
+README.md:959 "Çelınc türleri". Pinned by packages/shared/src/__tests__/data.test.ts:54-150.
+
+Six metric types (the "kind of daily job"), how each is scored (packages/shared/src/scoring.ts:185-229, SPEC.md:117-144)
+and which screen part does the job today (ActionArea, apps/mobile/src/app/(app)/challenge/[id]/index.tsx:1041-1057):
+
+  metric type              daily job                                   score                                  action component
+  -----------------------  ------------------------------------------  -------------------------------------  ----------------
+  auto_steps               AUTOMATIC: the phone counts and sends        sum of the counted values; more wins   StepsAction 1068-1255
+                           (POST /me/steps); by hand only "Beyan et"
+                           when the phone cannot count
+  focus_minutes            FOCUS SESSION: a timer in /focus/[id], the   sum of minutes; more wins              FocusAction 1295-1322
+                           minutes go up when it ends (sessionId)
+  manual_count             COUNTER / NUMBER: any number of typed adds   sum; more wins                         CountAction 1639-1729
+                           a day ("+1", "+5" chips or the entry form)
+  manual_lower_is_better   DECLARATION: one number per day (screen      (sum + missing days x penalty) /       LowerAction 1743-1944
+                           minutes); read by the phone on Android with  window days, 3 decimals; LESS wins
+                           usage access, typed with a screenshot elsewhere
+  daily_boolean            YES / NO: one answer per day                 number of distinct days with value>0   BooleanAction 1464-1568
+  checkin_deadline         CHECK-IN IN A WINDOW: one tap a day between  number of distinct days with value>0   CheckinAction 1343-1460
+                           the type's window start and the çelınc's     (= on-time check-ins)
+                           deadline
+  `days` (ParticipantView.days) = distinct day keys with a counted entry (scoring.ts:197). An entry with status
+  `rejected` never counts, `disputed` still counts (isCountedEntry, scoring.ts:158-162). A late check-in is stored
+  as value 0: it adds to `days` but not to `score` (scoring.ts:200-207).
+
+Table (name = `nameTr`, exactly as shown; a çelınc with no custom title is titled with it:
+`title: body.title ?? type.nameTr`, apps/server/src/routes/challenges.ts:508)
+
+  key                    lines     name as shown            emoji  metric    unit        default  per entry /   whole   proof by
+                                                                                        days     per day       numbers default
+  ---------------------  --------  -----------------------  -----  --------  ----------  -------  ------------  ------  --------
+  adim_yarisi            12-31     "Adım Yarışı"            🚶     steps     "adım"      3        100000/100000 yes     no
+  kosu_km                32-49     "Koşu Kilometresi"       🏃     count     "km"        7        60/100        no      yes
+  sinav_sayisi           50-68     "Şınav Kapışması"        💪     count     "tekrar"    7        150/300       yes     yes
+  merdiven_kati          69-87     "Merdiven Canavarı"      🪜     count     "kat"       5        30/60         yes     no
+  odak_seansi            88-105    "Odak Seansı"            🎯     focus     "dk"        7        180/360       -       no
+  ekran_suresi_beyani    106-126   "Ekran Süresi Düellosu"  📱     lower     "dk"        7        1440/1440     yes     yes
+  sosyal_medya_orucu     127-147   "Sosyal Medya Orucu"     🚫     yes/no    "gün"       7        1/1           -       no
+  erken_kus              148-167   "Erken Kalkan Koyar"     🌅     check-in  "gün"       5        1/1           -       no
+  erken_yat              168-187   "Erken Yatma Sözü"       🌙     check-in  "gün"       7        1/1           -       no
+  su_bardak              188-205   "Su Bardağı Yarışı"      💧     count     "bardak"    7        10/30         no      no
+  sekersiz_gun           206-226   "Şekersiz Günler"        🍬     yes/no    "gün"       7        1/1           -       no
+  fast_food_yok          227-247   "Fast Food Boykotu"      🍔     yes/no    "gün"       7        1/1           -       no
+  sebze_meyve_porsiyon   248-265   "Yeşillik Kotası"        🥦     count     "porsiyon"  7        8/15          no      yes
+  kitap_sayfa            266-284   "Sayfa Avcısı"           📚     count     "sayfa"     14       300/500       yes     yes
+  dil_pratigi            285-303   "Dil Pratiği Dakikası"   🔤     count     "dk"        14       120/240       yes     yes
+  gunluk_yazma           304-324   "Günlük Defteri"         📝     yes/no    "gün"       14       1/1           -       no
+  sigara_yok             325-345   "Dumansız Günler"        🚭     yes/no    "gün"       14       1/1           -       no
+  alkol_yok              346-366   "Ayık Kalma Yarışı"      🍺     yes/no    "gün"       14       1/1           -       no
+  tirnak_yeme_yok        367-387   "Tırnak Yemeyen Koyar"   💅     yes/no    "gün"       14       1/1           -       no
+  soguk_dus              388-408   "Soğuk Duş Kahramanı"    🥶     yes/no    "gün"       7        1/1           -       no
+  yatak_toplama          409-428   "Yatak Toplama Sabahı"   🛌     check-in  "gün"       7        1/1           -       no
+
+  All types: direction "higher" except ekran_suresi_beyani ("lower", missingDayPenalty 1440, deviceMetric "screen_time").
+  adim_yarisi has deviceMetric "steps". "proof by default" is the type's `proofRequired`; the çelınc's own flag is
+  `challenge.proofRequired` (`body.proofRequired ?? type.proofRequired`, routes/challenges.ts:515), and the wizard only
+  offers the switch for count / lower / steps types (apps/mobile/src/app/(app)/challenge/new.tsx:110, 434).
+
+  The yes/no types: the question and the two answers (value 1 = `yesTr`, the day counts; value 0 = `noTr`)
+  key                  askTr                                   yesTr (1)    noTr (0)
+  sosyal_medya_orucu   "Günün sosyal medyasız geçti mi?"       "Girmedim"   "Girdim"
+  sekersiz_gun         "Günün şekersiz geçti mi?"              "Yemedim"    "Yedim"
+  fast_food_yok        "Günün fast foodsuz geçti mi?"          "Yemedim"    "Yedim"
+  gunluk_yazma         "Günlüğüne yazdın mı?"                  "Yazdım"     "Yazmadım"
+  sigara_yok           "Günün dumansız geçti mi?"              "İçmedim"    "İçtim"
+  alkol_yok            "Günün ayık geçti mi?"                  "İçmedim"    "İçtim"
+  tirnak_yeme_yok      "Tırnakların sağlam kaldı mı?"          "Yemedim"    "Yedim"
+  soguk_dus            "Soğuk duşunu aldın mı?"                "Aldım"      "Almadım"
+  A type without its own answers falls back to 'Yaptım' / 'Yapmadım' (index.tsx:1479-1480).
+  NOTE the order: in most types the "clean" answer is a negative verb ("Yemedim" = 1). The mockup's row
+  "Yemedim / Yedim" is yesTr / noTr in that order; "Yedim" writes a 0.
+
+  The check-in types: the window (catalog `checkinWindowStart`) and the default deadline (`defaultDeadlineTime`);
+  the çelınc's own deadline is `challenge.deadlineTime`, already the one the server judges by
+  (deadlineOf, apps/server/src/serialize.ts:122-126; effectiveDeadline, catalog.ts:480-484)
+  key             window opens   default deadline   wizard's "Yarın" start (nextDayStartTime, catalog.ts:497-500)
+  erken_kus       "04:00"        "07:00"            04:00
+  erken_yat       "19:00"        "23:00"            09:00
+  yatak_toplama   "05:00"        "09:00"            05:00
+  A deadline must be after the window start and at most 23:59 (deadlineFitsWindow, catalog.ts:471-473).
+  MORNING_CHECKIN_TYPE_KEYS catalog.ts:509-514.
+
+  Other per-type strings the screens use: descriptionTr / descriptionPoliteTr, howMeasuredTr, antiCheatTr,
+  suggestedRewardTr (erken_kus: "Kaybeden kazanana bir sabah kahvaltı getirir.", catalog.ts:161), category
+  (CATEGORY_LABELS_TR catalog.ts:517-525, CATEGORY_ORDER 527-535).
+  Helpers: getChallengeType 437, requireChallengeType 442, challengeTypesForMetric 456, challengeTypesForDevice 461.
+
+  What the catalog does NOT have:
+  - a short name. "Erken Kalkan", "Su Bardağı" (mockup) are not catalog strings; the names are
+    "Erken Kalkan Koyar" and "Su Bardağı Yarışı". A header "Erken Kalkan bitti" needs either the full title
+    ("Erken Kalkan Koyar bitti", as shareText does: `${typeEmoji} ${title} bitti`, apps/mobile/src/utils/shareText.ts:36-62)
+    or a new short-name field. A custom title (up to 40 characters) replaces the type name anyway.
+  - a daily target that anything uses (see 5.4).
+  - a rule summary line like "07.00'dan önce, 3 sabah": today's rules card builds
+    `📅 ${days.length} gün · ${first} – ${last}` and `⏰ Her gün saat ${challenge.deadlineTime} olmadan “Geldim” demen lazım`
+    (apps/mobile/src/components/ChallengeRules.tsx:32-42, 89). The number of mornings = the length of my scored days
+    (see 2.8); times are "HH:mm" with a colon everywhere in code (the mockup's "07.00" dot form exists nowhere).
+
+
+======================================================================
+2. "WHAT I MUST DO BY HAND TODAY"
+======================================================================
+Governed by SPEC.md:531-606 (2.3 entry validation), 1290-1333 (3.4 per-metric action area), 923 (queue),
+ARCHITECTURE "Zaman ve günler" 25, "Bağlantı yokken" 937.
+
+2.0 Which çelınclar give me a job by hand today (all of it derivable from the LIST item, except "already done")
+  a) the çelınc runs:  summary.challenge.status === 'active', or it is `pending`, past its start and has two yeses
+     (runningUnseen, apps/mobile/src/utils/joinWindow.ts:38-52; the server starts it on the next read or write);
+  b) I play:           summary.me?.status === 'accepted';
+  c) it has not ended: now < challenge.endsAt (from endsAt on every entry is refused with `challenge_ended`,
+     apps/server/src/services/entries.ts:413-417; the çelınc screen calls this `settling`, index.tsx:240, canEnter 370);
+  d) today is one of MY scored days: today = safeTodayKey(tz) with tz = useChallengeTimezone(summary)
+     (apps/mobile/src/hooks/useTimezone.ts:27-30) and
+     clampToMyDays(safeDayKeysBetween(startsAt, endsAt, tz), summary.myDays).includes(today)
+     (index.tsx:313-314; `myDays` is the server's scoringWindow for me, apps/server/src/services/challenges.ts:408-455).
+     Outside it the screens say 'Herkes aynı sayıda gün oynasın diye bugün sende sayılmıyor, ilk günün yarın.' /
+     '…, son günün dündü.' (index.tsx:1547-1549) or, for a check-in,
+     'Herkes aynı sayıda check-in yapsın diye bugün sende sayılmıyor, ilk check-in günün yarın.' / '…, son check-in
+     günün dündü.' (index.tsx:1367-1369);
+  e) the metric is one a person does by hand:
+       daily_boolean            always (no photo step exists for it);
+       manual_count             always; ONE TAP ONLY when the çelınc does not ask for a photo (2.3);
+       checkin_deadline         between the window start and the deadline (2.4);
+       manual_lower_is_better   only where the phone does not read it (iPhone, Expo Go, web, Android without usage
+                                access): a typed number, by default with a screenshot -> the entry form, not one tap (2.5);
+       auto_steps               nothing by hand (the phone sends; "Beyan et" only when the phone cannot count) (2.5);
+       focus_minutes            a timed session, not a tap (2.5).
+
+2.1 The one write: POST /challenges/:id/entries
+  Client: useAddEntry(id, { append }) (apps/mobile/src/hooks/queries.ts:463-518) -> api.addEntry(id, body)
+          (apps/mobile/src/lib/api.ts:480-495).
+  Body (EntryBodySchema, packages/shared/src/schemas.ts:462-474):
+      dayKey      "YYYY-MM-DD", a real calendar day (DayKeySchema 97-100)
+      value       finite number >= 0 ('Değer negatif olamaz')
+      source      'pedometer' | 'health_connect' | 'manual' | 'focus' | 'checkin' | 'usage_stats'
+      note        optional, <= 120 characters (LIMITS.NOTE_MAX)
+      proofUrl    optional, an /uploads/<name> path ('Geçersiz kanıt adresi')
+      clientTime  ISO date-time (the phone's clock at the tap)
+      sessionId   optional UUID ('Geçersiz oturum kimliği'): the idempotency key of an append
+  Server checks, in this order (validateAndUpsertEntry, apps/server/src/services/entries.ts:345-650):
+      403 not_participant        'Bu çelınca katılmadın.' (351-353; somebody with no row in the çelınc gets 404 challenge_not_found
+                                 'Böyle bir çelınc yok.' first: requireMembership, services/challengeViews.ts:53-57)
+      replay of a known sessionId (focus, count) answers with the stored row, 200 (368-375)
+      409 already_checked_in     'Bugün zaten check-in yaptın.' / 'O gün zaten check-in yapmıştın.' (381-386)
+      400 challenge_not_active   'Bu çelınc şu an aktif değil.' (400-404)
+      400 challenge_ended        from ends_at on (413-417, challengeEndedError 331-339)
+      400 invalid_source         'Bu çelınc tipi için geçersiz giriş kaynağı.' (419-422; ALLOWED_SOURCES 90-99:
+                                 yes/no and count take only 'manual', a check-in only 'checkin')
+      day window (427-444, dayWindowError 308-312): 'Bu gün çelıncın tarih aralığında değil.',
+                                 'Gelecek bir gün için giriş yapamazsın.', `En fazla ${n} gün geriye giriş yapabilirsin.`,
+                                 and for a day trimmed out of MY days: 'Saat farkı yüzünden bu gün sende sayılmıyor: herkes
+                                 çelıncı açanın gün sayısı kadar gün oynar.' / 'Saat farkı yüzünden bu check-in sende
+                                 sayılmıyor: herkes çelıncı açanın sayısı kadar check-in yapar.'
+      400 value_too_large        `Tek girişte en fazla ${…} girebilirsin.` (453-455; type.maxPerEntry)
+      400 not_whole              'Küsurat olmaz, tam sayı yaz.' (459-461; types with wholeNumbers)
+      400 proof_required         'Bu çelıncta kanıt fotoğrafı zorunlu.' (462-469) ONLY for count / lower / steps with
+                                 source 'manual', challenge.proofRequired and no proofUrl. Never for yes/no or check-in.
+      then the per-metric rules (2.2-2.5).
+  Answer (apps/server/src/routes/entries.ts:147-204): 201 for a new row, 200 for a day written again or a replay;
+      { entry: Entry, standings: ParticipantView[] }  - the standings are the fresh ones, mine included.
+  On the phone the mutation resolves to AddEntryResult { entry, standings, queued } (queries.ts:545-550):
+      queued false -> entry and standings from the server;
+      queued true  -> parked in the offline queue, entry null, standings null (B.5). Toasts today:
+                      'Sıraya alındı' + 'Şu an sunucuya ulaşamadım. Bağlantı gelince gönderilecek.' (yes/no, index.tsx:1493-1497),
+                      'Sıraya alındı' + `+${n} ${unit} · bağlantı gelince gönderilecek.` (count, 1664-1669),
+                      'Check-in gitmedi, sırada' (check-in, 1393).
+  After success: invalidate.challenge(id) refetches the detail, the results and every list (queries.ts:516, 355-371).
+  The moment a çelınc starts by rule is handled on the write too (activateDueChallenges, routes/entries.ts:147-).
+
+2.2 YES / NO (daily_boolean) - the "Şekersiz Günler: Yemedim / Yedim" row
+  Call today (BooleanAction.send, index.tsx:1482-1490):
+      addEntry.mutateAsync({ dayKey, value: 1 | 0, source: 'manual', clientTime: nowIso() })   // hook: useAddEntry(id)
+      value 1 = type.yesTr ("Yemedim"), value 0 = type.noTr ("Yedim").
+  Server rule (services/entries.ts:580-585): value must be 0 or 1, else 400 invalid_value
+      'Bu çelıncta değer 0 ya da 1 olmalı.'; the day's row is UPSERTED (upsertDayEntry 216-234).
+  Repeat / undo the same day: YES. "Yedim" can become "Yemedim" and back, any number of times, while the day can
+      be written: today and up to LIMITS.MANUAL_BACKFILL_DAYS = 2 days back on the server (the screen offers "Bugün"
+      and "Dün" only), inside my scored days, çelınc active and before endsAt. The first write answers 201, each later
+      one 200. The row keeps its id, its `created_at` and its `status`; only value / updated_at move.
+      A day friends threw out (status `rejected`) stays rejected whatever is sent: the screen shows no buttons, chip
+      "İTİRAZLA DÜŞTÜ" and 'Kankalar bu güne itiraz etti, gün sayılmıyor. Artık değiştirilemez.' (index.tsx:1598-1612).
+      Changing the answer lets everybody whose itiraz on that day was answered with a photo or taken back file one
+      again (forgetDismissedDisputes 179-182, called at 230); an open or upheld itiraz stays.
+      Back to "no answer at all": DELETE /challenges/:id/entries/:entryId works for it too (own row, source 'manual',
+      status 'ok', çelınc active; routes/entries.ts:209-235). The screen offers that only as "Sil" on the feed row.
+  The score moves at once: a "Yemedim" adds a day to me in the returned standings, a "Yedim" takes it back.
+  Toasts today (index.tsx:1502-1519): after a 1 'Kaydedildi' / 'Tamamdır' / 'Gün cebinde 🍆' with 'Gün hanene yazıldı.' /
+      'Gün yazıldı. Yarın yine bekleriz.' / 'Bir gün daha yazıldı. Alışıyosun lan.'; after a 0 'Kaydedildi' / 'Gün yandı' /
+      'Gün gitti lan' with 'Gün sayılmayacak. Yanlış bastıysan diğer düğmeyle değiştirebilirsin.' / 'Yanlış bastıysan
+      diğerine dokun, değiştirebilirsin.' / 'Yanlış bastıysan diğerine dokun, düzelir.'; failure 'Kaydedilemedi' +
+      the server's message or 'Giriş gitmedi.' (1521).
+  Buttons today: `${yes} ✅` / `${no} ❌` (index.tsx:1616, 1624); answered chip = upper-cased answer (1602).
+  "Done today" = detail.myEntries.find((e) => e.dayKey === today) exists (index.tsx:1469-1470); its value says which
+      answer, its status whether it was thrown out.
+  Tests: apps/server/test/entries.test.ts:943-963; apps/mobile/src/__tests__/screens.test.tsx:3705-3802.
+
+2.3 COUNTER (manual_count) - the "Su Bardağı: +1" row
+  Call today (CountAction.add, index.tsx:1652-1662):
+      addEntry.mutateAsync({ dayKey: today, value, source: 'manual', clientTime: nowIso(), sessionId: uuidV4() })
+      // hook: useAddEntry(id, { append: true })
+      chips = quickAdds(type.maxPerEntry) (index.tsx:147-151): cap >= 400 -> [10, 25, 50]; >= 100 -> [5, 10, 25];
+      else [1, 5, 10] cut to the cap. So "+1" exists for su_bardak, merdiven_kati, kosu_km, sebze_meyve_porsiyon;
+      for kitap_sayfa the smallest chip is +5, for sinav_sayisi and dil_pratigi +5.
+  Server rule (services/entries.ts:603-648): value > 0 ('Sıfırdan büyük bir sayı yaz.', 608); the day's sum may not
+      pass type.maxPerDay (400 daily_cap `Günlük sınır ${cap}. Bugün zaten ${sum} girdin.`, 617-627); at most
+      LIMITS.COUNT_ENTRIES_PER_DAY_MAX = 100 rows a day (`Günlük sınır 100 giriş. Bugün zaten ${n} giriş yaptın.`, 638-646);
+      each add is a NEW row (647), 201.
+  ONE-TAP IS NOT ALWAYS POSSIBLE: when challenge.proofRequired the server refuses a bare add (400 proof_required), and
+      the screen shows no chips but 'Bu çelıncta kanıt fotoğrafı isteniyor. Hızlı ekleme yerine “+ Giriş” kullan.'
+      (index.tsx:1690-1693). Photo is the DEFAULT for kosu_km, sinav_sayisi, sebze_meyve_porsiyon, kitap_sayfa, dil_pratigi.
+      su_bardak and merdiven_kati default to no photo, but the creator can switch it on. A home row for such a çelınc
+      has to open the entry form (router.push('/challenge/[id]/entry', { id, day, proof }), openEntryModal index.tsx:1059-1064).
+  Repeat: YES, as often as the caps allow. A tap sent twice (timeout, queue replay) is one row: same sessionId.
+  Undo ("take +1 back"): there is NO negative add and no "undo" call. The only way is
+      DELETE /challenges/:id/entries/:entryId (useDeleteEntry(id).mutate(entryId), queries.ts:580-587): own row, source
+      'manual', status 'ok', çelınc `active`; errors 404 entry_not_found 'Böyle bir giriş yok.', 403 not_your_entry
+      'Sadece kendi girişini silebilirsin.', 400 challenge_not_active 'Bu çelınc şu an aktif değil.', 400 not_deletable
+      'Sadece elle girdiğin kayıtları silebilirsin.', 400 entry_disputed 'İtiraz edilen bir girişi silemezsin.'
+      (routes/entries.ts:209-235). It answers { ok: true, standings }. The entry id comes from the POST answer
+      (result.entry.id) or from detail.myEntries; a PARKED "+1" has no id (to undo it, it would have to be taken out of
+      the queue: removeFromQueue, apps/mobile/src/services/offlineQueue.ts:201-203, which no screen calls for that today).
+      Today the only undo in the app is the feed row's chip 'Sil' 🗑️ (index.tsx:2470-2478; canDelete 2068-2069).
+  Today's total: sum of detail.myEntries with dayKey === today and status !== 'rejected' (index.tsx:1644-1646);
+      what is left: Math.max(0, dropFloatNoise(type.maxPerDay - todayTotal)) (1649); under 0.01 left the screen says
+      `Günlük tavan doldu (${maxPerDay} ${unit}).` (1708-1711). The list item does not carry today's total (me.score is the
+      whole çelınc's sum).
+  "Done today": there is no "done" for a counter; the row stays until the day's cap is full.
+  Toasts today: `+${n} ${unit}` + 'Yazıldı.' (1670); failure 'Giriş gitmedi' + message or 'Kaydedilemedi.' (1673).
+  Footer today: `Tek girişte en fazla ${maxPerEntry} ${unit}, günde ${maxPerDay} ${unit}.` (1723-1726).
+  Tests: entries.test.ts:966-1094 (append + cap 967-991, no zero 1026, 100 rows 1046), delete 1324-1371.
+
+2.4 CHECK-IN (checkin_deadline) - "Geldim"
+  Call today (CheckinAction, index.tsx:1380-1388):
+      const parked = (await pendingForChallenge(id, token)).find((i) => i.body.source === 'checkin' && i.body.dayKey === today);
+      addEntry.mutateAsync({ dayKey: today, value: 1, source: 'checkin', clientTime: parked?.body.clientTime ?? nowIso() })
+      (a second tap while one is parked keeps the FIRST tap's clientTime: the server may judge a tap made while it
+      was off by that time, SPEC.md:594.)
+  Server rule (services/entries.ts:554-578):
+      400 checkin_today_only  'Check-in sadece bugün için yapılır.' (563-565): dayKey must be the server's today in MY
+                              pinned zone;
+      400 checkin_too_early   `Bu check-in saat ${type.checkinWindowStart} olmadan sayılmıyor. Biraz erken geldin.` (569-572);
+      on time  <=> local "HH:mm" <= deadline, minute resolution (573; isBeforeOrEqualHHmm) -> row value 1;
+      late     -> the row IS STILL WRITTEN, value 0, late: true (577). It scores nothing, but it is "a row today".
+      one per day: a second tap answers 409 already_checked_in (381-386).
+  Repeat / undo: NO. One row a day, never changed, never deleted ('Sadece elle girdiğin kayıtları silebilirsin.': its
+      source is 'checkin'). A late tap cannot be redone; neither can a row friends threw out
+      ('Kankalar bugünkü check-in’ine itiraz etti, gün sayılmıyor. Artık değiştirilemez.', index.tsx:1438).
+  Answer: 201 { entry (value 1 or 0, late?: true), standings }. The app reads
+      late = response.entry.late === true || response.entry.value <= 0 (index.tsx:1398) and toasts 'Geç kaldın' with
+      t('checkin_late', level) or 'Geldin!' with t('checkin_ok', level) (packages/shared/src/copy.ts:38-39):
+        checkin_late  "Bugünün check-in saati geçti. Yarın deneriz." / "Geç kaldın, bugün sayılmadı. Yarın erken gel." /
+                      "Geç kaldın lan, gün gitti. Saati biz uydurmadık."
+        checkin_ok    "Check-in alındı, gün yazıldı." / "Check-in tamam, gün yazıldı. Saatinde geldin, şaşırdık." /
+                      "Vay, saatinde geldin lan. Gün yazıldı 🍆"
+      After a tap the server took: skipTodayCheckinReminder(id, tz) (index.tsx:1397) takes today's local poke back (4.1).
+  "Done today" = detail.myEntries.find((e) => e.dayKey === today) (index.tsx:1348); value > 0 -> came on time,
+      value 0 -> late, status 'rejected' -> thrown out. From the LIST item alone: safeDayKey(me.lastEntryAt, tz) === today
+      says "tapped today" exactly for this metric (a check-in row can only be made on its own day), but not whether on time.
+  What the screen shows today (the contradiction the redesign wants gone), index.tsx:1410-1458:
+      button title = rejected ? 'İtirazla düştü' : done ? 'Bugün geldin ✅' : 'Geldim'   (1428), disabled once done.
+      A LATE tap (value 0) therefore reads "Bugün geldin ✅" on the button with the checkin_late text under it.
+      The button is NOT hidden after the deadline and NOT disabled before the window opens: a tap at 07:22 writes the
+      late 0, a tap at 03:50 gets the 400 above as a toast ('Check-in olmadı', 1406).
+      Texts: `Bugünün sınırı: ${deadline}`; on a day the çelınc ends before the deadline
+      `Bugünün sınırı: ${formatTime(endsAt, tz)}. Çelınc saat ${deadline} olmadan bitiyor, ondan önce bas.` (1417-1426);
+      idle 'Check-in sadece bugün için sayılır. Yarın yeniden basacaksın.' (1450); `Kayıt saati: ${formatTime(entry.createdAt, tz)}` (1455);
+      parked CHECKIN_QUEUED 'Sunucuya ulaşamadım. Sunucu uyuyorsa bastığın saat sayılır, telefonun çekmiyorsa gittiği saat.
+      Bağlantı gelince kendiliğinden gider; saat dolmadan emin olmak için Geldim’e tekrar bas.' (1334-1335) and the toast
+      body 'Bağlantı gelince kendiliğinden gider. Emin olmak için Geldim’e tekrar bas.' (1341).
+  What a "today" card needs to decide its state (all client-side, no new endpoint):
+      windowStart = getChallengeType(challenge.typeKey)?.checkinWindowStart ("04:00")
+      deadline    = challenge.deadlineTime ("07:00"), or the cut end: cutShortOn(endsAt, today, tz, deadline) (index.tsx:1356)
+      nowHHmm     = localTimeHHmm(serverNow(), tz)  (packages/shared/src/time.ts:128; apps/mobile/src/utils/serverClock.ts:54:
+                    the SERVER's clock decides, the phone's may be off; ClockSkewCard warns from 3 minutes of difference)
+      entry       = today's row in myEntries
+      states:  no row & now < windowStart .......... not open yet (a tap would be refused)
+               no row & windowStart <= now <= deadline  "Geldim" counts
+               no row & now > deadline ............. the day is gone ("Bugün yandı"); a tap would only store a late 0
+               row value 1 ......................... came on time, at formatTime(entry.createdAt, tz)
+               row value 0 ......................... came late (the tap is stored, the day is not)
+               row status 'rejected' ............... thrown out by itiraz
+               today not in my days ................ not my day (2.0 d)
+      Hiding "Geldim" after the deadline is safe on the server: nothing needs the late row. What a late row changes
+      today: `days` + 1 (orders tied players, never the rank: scoring.ts:240-267), `lastEntryAt` (silences the local
+      poke for the day; the poke time is already past anyway), and it counts as "typed today" for the server's evening
+      reminder, which skips a check-in past its deadline anyway (services/challenges.ts:1856-1902).
+      The time strings are "07:22" (formatTime, apps/mobile/src/utils/format.ts:220-232); the mockup's "07.22" needs a
+      new formatter or a replace.
+  Tests: entries.test.ts:678-941 (on time 679-694; late 0 + 409 on the second tap 696-720; window text 743-758;
+      pinned zone 760-787; today only / checkin source only 789-811); screens.test.tsx:3047-3659, 8998.
+
+2.5 The other three metrics on a "by hand" card
+  manual_lower_is_better (ekran_suresi_beyani), LowerAction index.tsx:1743-1944; server services/entries.ts:587-601:
+      one row per day, UPSERT (so a number can be corrected the same day and 2 days back), 409 device_locked
+      'Bu günün değerini telefon kendisi okudu, elle değiştirilemez.' once the phone wrote that day.
+      Android with usage access: nothing by hand ('📱 Ekran süren telefondan okunuyor, elle giriş yok. Uygulama her
+      açılışta kendisi gönderir.', 1879). Elsewhere: button `entry ? 'Bugünkü değeri düzelt' : 'Bugünkü değeri gir'`
+      -> entry form with the photo step (1929-1932). The running score leaves TODAY out until the day is over
+      (rankAccepted, services/challenges.ts:719-736), so typing today's number does not move the standings today.
+  auto_steps, StepsAction index.tsx:1068-1255: automatic; "Senkronla"; "Beyan et" ✍️ only when the phone's count is
+      approximate or missing; "Eksik günü yaz" 📅 for an empty past day. Server: services/entries.ts:473-498.
+  focus_minutes, FocusAction index.tsx:1295-1322: "Odak seansı başlat" 🎯 -> /focus/[id]; the minutes are posted when
+      the session ends (source 'focus', sessionId required, 1..180 minutes; services/entries.ts:500-552).
+
+2.6 Is there ONE call that gives today's state for me across all my active çelınclar?  NO.
+  - GET /challenges (the list Home already makes) carries, per çelınc, only the standings: me.score, me.days, me.rank,
+    me.lastEntryAt, plus myTimezone and myDays (buildSummary, apps/server/src/services/challengeViews.ts:397-425).
+    No entries, no today's value, no today's total.
+  - The exact per-day state exists only in ChallengeDetail.myEntries (GET /challenges/:id, buildDetail 432-456;
+    myEntries = ALL my entries of the çelınc, ordered by day then creation, challengeViews.ts:131-136).
+  - The only "done today" guess in the code is the reminder service's
+        doneToday: safeDayKey(summary.me?.lastEntryAt, zone) === safeTodayKey(zone)   (apps/mobile/src/services/reminders.ts:261)
+    where lastEntryAt = the newest entries.created_at of that player, any source, any status
+    (apps/server/src/services/challenges.ts:810-813 finished, 822-824 running). For a home card it is:
+        check-in ....... exact for "tapped today" (not for on time / late);
+        yes/no ......... false => certainly not answered today; true => only "some row was MADE today": answering
+                         YESTERDAY's empty day today also makes it true, it cannot say which answer, and switching the
+                         answer does not move it (an upsert keeps created_at);
+        counter ........ says nothing about today's total;
+        steps / screen . phone rows count too.
+  Cheapest CORRECT ways, in order of size:
+    (1) No server change: one detail query per çelınc that has a by-hand job today (2.0), with the same key the çelınc
+        page uses (qk.challenge(id), useChallenge / useQueries), so the cache is shared in both directions. They are
+        already invalidated by every entry write (useAddEntry onSuccess), by a queue drain (['challenge']), by a
+        notification about that çelınc (invalidateForNotifications). useChallenge polls every 45 s; Home's list polls
+        every 60 s. Each call runs buildDetail (standings again, feed of 40, disputes, taunts, poke targets): fine for the
+        usual one to three hand çelınclar, heavy if somebody has many (an account may be in up to
+        LIMITS.OPEN_CHALLENGES_MAX = 30 open çelınclar). There is no rate limit on these reads. The rows can be drawn
+        from the list at once and filled in as each detail lands (yes/no: when lastEntryAt is not today the row is
+        certainly still open, no need to wait).
+        Offline: saved detail copies exist only for running CHECK-IN çelınclar (apps/mobile/src/services/savedDetails.ts:52,
+        MAX_SAVED 5 at 26); for the others a cold start with no server has no detail.
+    (2) Small server addition (the only way to get it in ONE call): let buildSummary add the reader's rows of today,
+        e.g. myToday?: { dayKey, entries: { id, value, status, source, late? }[] } with the day taken in the pinned
+        zone (todayKey(participantTimezone(...), now)). computeStandings already reads every entry of the çelınc for
+        the list (`SELECT * FROM entries WHERE challenge_id = ?`, services/challenges.ts:815-818), so the cost is small.
+        It is a contract change: SPEC.md:227-303 and 505, types.ts ChallengeSummary 446-470, and the shape test
+        apps/server/test/contract.test.ts:167-173. An app talking to an older server would have to fall back to (1).
+    (3) The answer of the write itself: { entry, standings } is enough to repaint the row at once without any read.
+
+2.7 What a home row can do without the detail, and what it cannot
+  yes/no ..... can SEND either answer with the list item alone (needs id, typeKey -> yesTr/noTr, today). Cannot know
+               the current answer or a thrown-out day without the detail (or the write's answer).
+  counter .... can SEND "+1" with the list item alone when !challenge.proofRequired. Cannot show today's total, grey out
+               at the cap, or undo without the detail (or the write's answer for the row just made).
+  check-in ... can SEND "Geldim" and can know "already tapped today" from me.lastEntryAt; needs the detail for late / on
+               time / thrown out, and the queue (pendingForChallenge) for "parked".
+
+2.8 The day boundary and each çelınc's zone (packages/shared/src/time.ts; ARCHITECTURE "Zaman ve günler" 25)
+  - A day key is the calendar day in the PARTICIPANT's zone, pinned when they accepted
+    (challenge_participants.timezone, routes/challenges.ts accept 598-690) and sent as ChallengeSummary.myTimezone.
+    A later change of the profile's zone does not move it (apps/server/test/contract.test.ts:374-417). The app must send
+    the day of myTimezone, not of the phone or the profile (entries.test.ts:760-787).
+  - today      = safeTodayKey(useChallengeTimezone(summary))            (apps/mobile/src/utils/datetime.ts:31-37)
+    yesterday  = addDays(today, -1)
+    my days    = clampToMyDays(safeDayKeysBetween(startsAt, endsAt, tz), summary.myDays)   (datetime.ts:56-81)
+    For yes/no, screen time and check-in a friend in another zone than the creator's never gets more scored days than
+    the creator: the first or last sliver of a day is left out of `myDays` (scoringWindow, services/challenges.ts:408-455;
+    challenges.test.ts:3005, 3453). Sums (steps, focus, counter) keep every day.
+  - Two çelınclar on Home can have different "todays" (joined in different zones). Home's own heading (day name,
+    "Bugün ...") follows the account zone (SPEC.md:1292-1295).
+  - A screen left open over midnight: "today" has to be recomputed. The çelınc screen keys the check-in action by the day
+    (`<CheckinAction key={props.today} />`, index.tsx:1051) and takes its clock from the last fetch. Home has the list's
+    60 s poll (challenges.dataUpdatedAt is used as a clock for invites, (tabs)/index.tsx:73-78).
+  - The last day can be cut: the çelınc may end before midnight (typed days) or before the deadline (check-in) in my zone:
+    cutShortOn(endsAt, dayKey, tz, hhmm?) (datetime.ts:176-183).
+  - The server judges by ITS clock (check-in day and minute, "future day", the end): use serverNow()
+    (apps/mobile/src/utils/serverClock.ts:54) wherever a card says what time it is or whether a deadline has passed.
+  - "Today" for the server's reminders is also each çelınc's pinned-zone day (services/challenges.ts:1846-1855).
+
+
+======================================================================
+3. OBJECTIONS (İTİRAZ)
+======================================================================
+Governed by SPEC.md:630-650 (2.4 disputes), 514-516 (routes), 1056 (challenge detail rows on the feed);
+ARCHITECTURE "Çelıncın ömrü" 210. Words in the app: "itiraz" throughout; the button is t('dispute_button', level):
+"İtiraz Et" / "Yalan Bu" / "Palavra Bu" (packages/shared/src/copy.ts:41).
+
+3.1 The model
+  - An itiraz is filed against ONE ENTRY (a feed row), not against a player or a day.
+    Entry status: 'ok' | 'disputed' | 'rejected' (types.ts:44). Dispute status: 'open' | 'upheld' | 'dismissed' (types.ts:113).
+  - Who may file: a player whose status in that çelınc is `accepted` (requireAcceptedMembership,
+    apps/server/src/routes/entries.ts:250), against a row of ANOTHER player. Never against one's own row
+    (403 own_entry 'Kendi girişine itiraz edemezsin.', apps/server/src/services/entries.ts:842-844), never against a
+    row already thrown out (409 already_rejected 'Bu giriş zaten iptal edilmiş.', 845-847), once per person per entry for
+    ever (409 already_disputed 'Bu girişe zaten itiraz ettin.', 858-860; the one exception: an itiraz that was upheld,
+    on a row that counts again because the phone's reading replaced the typed number).
+    Any kind of row can be questioned: typed, phone-counted, a check-in, a yes/no day.
+    Not across a block once the owner has left the çelınc (routes/entries.ts:271-272); a row on a day the standings leave
+    out: 400 entry_not_scored 'Bu gün saat farkı yüzünden zaten sayılmıyor, itiraz gerekmez.' (278-280).
+    The app also hides the chip on a row of somebody who left (`inRace`, index.tsx:2072, 2248).
+  - Until when: only while the çelınc is `active` (400 challenge_not_active 'Bu çelınc bitti, artık itiraz edilemez.',
+    routes/entries.ts:253-255) and before disputesOpenUntil (400 challenge_ended 'Süre bitti, artık itiraz edilemez.',
+    259-261): the çelınc's end; plus one hour (LIMITS.DEVICE_SETTLE_MS) on a type the phone counts or when a number was
+    typed in the last hour; plus half an hour after a phone moved a number in that hour
+    (apps/server/src/services/challenges.ts disputesCloseAt 1639-1642, disputesOpenUntil 1663-1670).
+    The detail sends that instant as `disputesCloseAt` (buildDetail, apps/server/src/services/challengeViews.ts:432-456);
+    the app: canDispute = playing && active && now < disputesCloseAt (index.tsx:2057-2067; an older server: endsAt,
+    plus the hour for a device type).
+  - Body: { reason } trimmed, 1..140 characters ('Sebep boş olamaz'; DisputeBodySchema, packages/shared/src/schemas.ts:476-479).
+    The app asks for at least 3 ('Sebebini iki kelimeyle de olsa yaz.', index.tsx:2143-2146).
+  - What it does at once: the entry goes 'ok' -> 'disputed' (services/entries.ts:887-889). A disputed entry STILL COUNTS
+    in the score (isCountedEntry, packages/shared/src/scoring.ts:158-162).
+  - The majority: threshold = max(1, ceil((accepted players - 1) / 2)) (disputeThreshold, services/entries.ts:665-667):
+    head to head 1; three or four players 1 or 2; five players 2. The owner is not counted.
+    The other players "vote" ONLY by filing their own itiraz on the same row; there is no yes/no vote on somebody
+    else's itiraz and nobody can vote against.
+  - Below the majority: nothing runs. The first itiraz an entry ever gets calls the other players
+    (callTheOthers, routes/entries.ts:121-142; answer field othersCalled). The feed row says
+    `İtiraz ${open}/${needed}. ${needed - open} kişi daha itiraz ederse 12 saatlik kanıt süresi başlar.` or
+    'İtiraz var ama henüz çoğunluk değil.' (disputeStatusText, index.tsx:1968-1984; FeedItem.disputeVotes).
+  - At the majority: the OWNER's clock starts: 12 hours (LIMITS.DISPUTE_ANSWER_MS; entries.answer_by; syncDisputeClocks
+    services/entries.ts:730-759; FeedItem.answerBy). The owner answers ONLY with a photo:
+    POST /challenges/:id/entries/:entryId/proof { proofUrl } (routes/entries.ts:362-387; answerDisputeWithProof
+    services/entries.ts:947-979: 403 not_your_entry 'Kanıtı sadece girişin sahibi ekleyebilir.', 409 not_disputed
+    'Bu girişe itiraz yok, kanıta gerek yok.'). The photo closes every open itiraz on the row (status 'dismissed'),
+    the entry is 'ok' again, the disputers are told (tellDisputers, routes/entries.ts:91-108). A photo may be added
+    before the majority too. There is no text answer.
+    Feed text: `İtiraz var. ${formatRemaining(left)} içinde kanıt eklemezsen yanar.` (mine) /
+    `… içinde kanıt gelmezse yanar.` (others) / 'Kanıt gelmedi, birazdan yanar.' (index.tsx:1980-1983).
+  - Silence: when answer_by passes, the scheduler upholds the itirazlar: entry -> 'rejected' (it stops counting),
+    disputes -> 'upheld' (upholdDisputes services/entries.ts:990-1043; resolveDisputes 1078-1102). A rejected yes/no day or
+    check-in cannot be written again (2.2, 2.4).
+  - Taking it back: DELETE /challenges/:id/entries/:entryId/dispute (routes/entries.ts:332-357; withdrawDispute
+    services/entries.ts:911-937; 404 dispute_not_found 'Bu girişte açık bir itirazın yok.'; 400 'Bu çelınc bitti, itiraz
+    artık geri çekilemez.'). The entry is clean again once nobody else disputes it. Somebody who has left may still
+    take theirs back.
+  - The end of the çelınc waits: a çelınc with an entry on the clock stays `active` past its end until the owner has
+    had the hours (apps/server/test/scheduler.test.ts:661, 707). The screen then says 'Kanıt bekleniyor'
+    (index.tsx:508; awaitingProof 364-366). No new itiraz is taken in that wait.
+  - Leaving / joining moves the majority (scheduler.test.ts:1444; entries.test.ts:1505).
+
+3.2 Endpoints, client calls, answers
+  file      POST /challenges/:id/entries/:entryId/dispute { reason }
+            api.disputeEntry(challengeId, entryId, reason) (apps/mobile/src/lib/api.ts:505-517);
+            useDispute(id).mutateAsync({ entryId, reason }) (apps/mobile/src/hooks/queries.ts:589-596)
+            -> 201 { dispute, entry, answerBy: ISO | null, othersCalled: number, standings } (routes/entries.ts:318-325)
+            toast today 'İtiraz gitti' + 'Kankalar bakacak.' / `${formatRemaining(left)} içinde kanıt gelmezse giriş yanar.` /
+            `${othersCalled} kankaya haber gitti. Çoğunluk itiraz ederse sahibinin 12 saati başlar.` /
+            'Çoğunluk itiraz ederse sahibinin 12 saati başlar.' (index.tsx:2140-2167); failure 'İtiraz gönderilemedi.'
+  take back DELETE …/dispute; api.withdrawDispute 520-525; useWithdrawDispute 598-605 -> { dispute, entry, standings }
+  answer    POST …/proof { proofUrl }; api.uploadPhoto 558-564 then api.addEntryProof 528-534; useAddEntryProof 607-614
+            -> { entry, standings }
+  read      only inside a çelınc's detail: detail.feed (FeedItem.status / answerBy / disputeVotes),
+            detail.disputes (every itiraz of the çelınc, any status, newest first: challengeDisputes,
+            challengeViews.ts:256-266: { id, entryId, byUserId, reason, status, createdAt }), detail.disputesCloseAt.
+            The feed ALWAYS contains every row still `disputed`, however old (challengeFeed, challengeViews.ts:149-161).
+  UI today  the sheet lives inside the çelınc screen's feed (index.tsx:2291-2319): title t('dispute_button', level),
+            label "Neden yalan?", placeholder "O saatte bizimle kebap yiyordu...", counter `${reason.length}/140`,
+            "İtirazı gönder", "Vazgeç". Chips on a feed row (index.tsx:2449-2479): others' row -> t('dispute_button', level),
+            or 'Geri çek' ('Çekiliyor…') while mine is open, or 'İtiraz ettin'; my disputed row -> "Kanıt ekle" 📸;
+            my clean typed row -> 'Sil' 🗑️. Answer sheet "Kanıt ekle" (2321-2380): "Kamera", "Galeri", "Kanıtı gönder",
+            "Başka fotoğraf seç", "Vazgeç".
+
+3.3 Notifications an itiraz makes (all land in Gelen; type 'dispute' unless said; copy in challengeViews.ts:609-765)
+  to the owner, on every itiraz filed ........ data { challengeId, entryId, disputeId, answerBy } (routes/entries.ts:299-306)
+                                               titles 'Girişine itiraz var' / 'İtiraz yedin' / 'PALAVRA DEDİ 🍆' (disputeCopy 609-633)
+  to the owner, majority reached without a
+  new itiraz (somebody left) ................. data { challengeId, entryId, answerBy } (announceDisputeClocks,
+                                               services/entries.ts:767-786; disputeMajorityCopy 676-693)
+  to the other players, first itiraz ......... data { challengeId, entryId, kind: 'call' } (routes/entries.ts:121-142)
+                                               titles 'Bir girişe itiraz var' / 'İtiraz var, sen de bak' / 'Biri sallıyor olabilir 🍆'
+  to the disputers, owner answered ........... data { challengeId, entryId, kind: 'proof' } (routes/entries.ts:91-108;
+                                               disputeProofCopy 696-704)
+  to the disputers, itiraz upheld ............ data { challengeId, entryId, kind: 'upheld' } (services/entries.ts:990-1043)
+                                               titles 'İtirazın kabul edildi' / 'İtirazın tuttu' / 'YAKALADIN 🍆'
+  to the owner, entry thrown out ............. type 'entry_rejected', data { challengeId, entryId, dayKey }
+                                               titles 'Girişin iptal oldu' / 'Girişin yandı' / 'GİRİŞİN ÇÖPE GİTTİ 🍆'
+  Across a block the owner's push leaves the name out ('Bir rakibin').
+  A tap on any of them opens the çelınc screen, nothing deeper: targetFor, apps/mobile/src/app/(app)/(tabs)/inbox.tsx:124-150
+  (default case), and targetForPayload, apps/mobile/src/services/notifications.ts:256-272. No route parameter names an entry.
+
+3.4 What a "pending objection" is FOR ME (three different things; a home row has to say which)
+  (a) I OWN the row and the clock runs: feed item with userId === me, status 'disputed', answerBy in the future.
+      This is the one that waits for MY answer (a photo, within the time left). Missing it costs the entry.
+  (b) I own the row, itiraz below the majority: status 'disputed', answerBy null, disputeVotes { open, needed }.
+      Nothing is due; a photo now would still close it.
+  (c) I am one of the OTHERS and was called: somebody else's row is disputed below the majority; my "answer" is
+      to file my own itiraz or to do nothing. (kind: 'call' notification.)
+  (d) I FILED one that is still open: detail.disputes with byUserId === me and status 'open'; I can only take it back.
+
+3.5 Is there a list of objections waiting for my answer across all çelınclar?  NO.
+  - No route (see B.2), nothing on the list item: buildSummary carries no itiraz field (challengeViews.ts:397-425).
+  - The facts exist per çelınc, in its detail (3.2 "read"), and as LOG rows in the inbox (3.3).
+  - GET /me/inbox cannot filter by type or by unread and pages 30 at a time (max 100)
+    (listInbox, apps/server/src/services/notifications.ts:150-163; InboxQuerySchema schemas.ts:544-548).
+    The app already polls the unread COUNT every 30 s (useUnread) and the newest rows every 45 s and on every
+    foreground (NotificationBridge.tsx:284-345).
+  Ways to feed a home row "itiraz ... Bak >", smallest first:
+    (1) From the inbox the app already loads: the newest page's rows of type 'dispute' whose data has no `kind`
+        (= addressed to me as the owner) and whose data.answerBy is in the future, or type 'dispute' + kind 'call'.
+        Cheap, no new call. But the inbox is a log, not a state: the row stays after I answered, after it was taken
+        back, after the entry was thrown out; `readAt` only says I saw it. "Bak" would sometimes open a çelınc where
+        nothing waits any more. An itiraz older than the first page is missed.
+    (2) From the details: for each ACTIVE çelınc I play, detail.feed.filter(row => row.status === 'disputed') joined with
+        detail.disputes. Exact, and the same queries as 2.6 (1) if Home fetches details anyway, but an itiraz can sit in
+        ANY active çelınc (also a steps one that needs no hand job), so it means one detail per active çelınc.
+        A middle way: use (1) only to decide WHICH details to fetch, then show what the detail says.
+    (3) Server addition: a field on the list item (e.g. my disputed entries with answerBy, and whether an open
+        itiraz of another player's row has called me), or one route listing them. disputedEntries / disputeDeadlines
+        (services/entries.ts:676-696, 793-808) already compute it per çelınc. A contract change (SPEC 1.7 / 2.2,
+        contract.test.ts:167-173).
+  What "Bak >" can open today: only `/challenge/${id}` (the feed is far down the page). To land on the row, or straight
+  in the "Kanıt ekle" sheet, the çelınc route needs a new parameter (it takes `id` and `invite` today) or the sheet has
+  to become a component Home can show.
+
+3.6 What "objecting from the home screen" needs
+  1. A TARGET ENTRY ID. The list item has none (no entries at all). It can only come from that çelınc's feed:
+     detail.feed (newest 40 + every disputed row) or GET /challenges/:id/feed?userId=<rival>&limit=n
+     (api.challengeFeed, lib/api.ts:440-442; useChallengeFeed, hooks/queries.ts:139-148). So a "Kim nerede" row that
+     offers "itiraz et" must first know WHICH number it questions: e.g. the rival's newest row (FeedItem: dayKey,
+     value, source, createdAt, proofUrl, note). For steps the rows are per day, written by the phone.
+  2. The right to file (3.1): me accepted, çelınc active, now < detail.disputesCloseAt (detail only; fallback endsAt),
+     the row's owner still accepted, the row not mine, not rejected, and no earlier itiraz of mine on it
+     (detail.disputes) - or simply send and show the server's message (already_disputed etc.).
+  3. A reason of 3..140 characters: an input is unavoidable (the server refuses an empty one).
+  4. The call: useDispute(challengeId).mutateAsync({ entryId, reason }) - bound to one çelınc id per hook.
+  5. Afterwards: the answer's `standings` and `answerBy` / `othersCalled`; invalidate that çelınc.
+  Size: the sheet itself is about 30 lines of JSX plus submit (index.tsx:2140-2167, 2291-2319) and can be lifted into a
+  component; the real cost is step 1 (a feed read per çelınc shown, or one on demand when the row is tapped:
+  "tap -> load the rival's last rows -> pick -> reason"). Reasonable if done on demand; not free if every row must show
+  the questionable number up front.
+
+3.7 Tests: apps/server/test/entries.test.ts:1378-1744 (file), 1746-1806 (take back), 1808-2144 (photo answer);
+  apps/server/test/scheduler.test.ts:500-808, 1127, 1444; apps/mobile/src/__tests__/screens.test.tsx:4053-4514, 5959-6012.
+
+
+======================================================================
+4. REMINDERS
+======================================================================
+Governed by SPEC.md:1364-1398 (the phone's own), 714-734 (server reminders), 493; ARCHITECTURE "Günlük hatırlatma"
+695-711, "Gün ortası dürtme" 713-765, "Bildirim tercihleri" 813-828, "Expo Go ve bildirimler" 870,
+"Arka planda ne çalışır" 1237, "İzinler" 1300; README.md:484.
+
+4.1 What the PHONE schedules by itself (apps/mobile/src/services/reminders.ts, 493 lines)
+  All three kinds carry data.kind === 'koydum.reminder' (REMINDER_KIND, 45) and data.type 'reminder'.
+  For which çelınclar: client.challenges('active,pending'), only where me.status === 'accepted', and not a `pending`
+  çelınc with fewer than two yeses (refresh 228-269).
+  (a) CHECK-IN POKE - only checkin_deadline çelınclar with a deadline (checkinSlots 421-457):
+      one DATE trigger per remaining day of MY scored days, MINUTES_BEFORE_DEADLINE = 30 minutes before the deadline
+      (131) in the çelınc's myTimezone (zonedInstant): 06:30 for a 07:00 çelınc, EVERY morning, tomorrow included.
+      Days from today on; today left out once me.lastEntryAt is today (261, 436); at most CHECKIN_DAYS_AHEAD = 14 days
+      ahead (133); only instants after now, at or after startsAt and before endsAt; a deadline before 00:30 is poked the
+      evening before; on a day the çelınc ends before the deadline, 30 minutes before the end; none on a day that ends
+      before the window opens. Identifier `koydum-checkin-${challengeId}-${dayKey}` (144-146).
+      Copy (313-335): title level 1 'Check-in vakti', level 2 'Süre doluyor lan', level 3 'Koş lan koş 🍆';
+      body level 1 `${challenge.title}: check-in saati ${challenge.deadlineTime}. 30 dakikan kaldı.`,
+      level 1 on a cut day `${challenge.title}: çelınc bitiyor. Check-in için 30 dakikan kaldı.`,
+      levels 2-3 `${challenge.title}: 30 dakikan kaldı. Check-in yapmazsan bugün sayılmaz.`
+      data { kind: REMINDER_KIND, reminder: 'checkin', challengeId, type: 'reminder' } (329): a tap opens the çelınc.
+  (b) "SON 1 SAAT" - every çelınc I play, one hour before endsAt (337-367): titles 'Son bir saat' / 'SON 1 SAAT ⏳';
+      bodies `${challenge.title} bir saat sonra bitiyor. Girişlerini kontrol et.` /
+      `${challenge.title} bir saat sonra bitiyor. Skorunu girmediysen gir, sonra ağlama.`; a steps çelınc gets its own
+      wording (lastHourStepsBody 471-475: when to open the app).
+  (c) STEPS "BİTTİ" PING - auto_steps only, at endsAt + 2 minutes (STEPS_ENDED_PING_MS 141; 373-396):
+      titles 'Son adımlarını gönder' / 'Adımlarını yolla ⏳' / 'Adımları yolla 🍆'.
+  Nothing else is scheduled locally: no reminder for yes/no, counter, focus or screen-time days.
+  Cancel / reschedule: syncReminders (301-406) FIRST cancels every scheduled notification of ours
+  (cancelAllReminders 97-108 over listOurs 78-95 = everything whose data.kind is REMINDER_KIND), then plans the whole
+  set again, sorted soonest first and cut to MAX_SCHEDULED = 60 (135; "iOS keeps only an app's 64 soonest").
+  refreshReminders(client, level, tz) (183-191) runs one at a time; it runs
+    - in the bridge once signed in, on every return to the foreground and in the background handler
+      (apps/mobile/src/providers/NotificationBridge.tsx:441-473), when a challenge_accepted / challenge_started /
+      challenge_cancelled arrives (REPLANS_REMINDERS 62; 264, 298), after a queue drain that sent something (391);
+    - after a yes / no / leave / cancel on this phone (hooks/queries.ts:423) and after a pull's flush (574);
+    - in Ayarlar right after the switch (apps/mobile/src/app/(app)/settings.tsx:851);
+    - in the headless background task (apps/mobile/src/services/backgroundWork.ts:108).
+  skipTodayCheckinReminder(challengeId, tz) (280-295): after a "Geldim" the server took, today's poke is cancelled and
+  stays out of later refreshes of this app run (checkedInHere 154). clearReminders() (199-210) on logout
+  (apps/mobile/src/store/auth.ts:212; backgroundWork.ts:67).
+  Android channel: every trigger carries channelId 'koydum' (ANDROID_CHANNEL_ID, apps/mobile/src/services/notifications.ts:24);
+  the channel is made by ensureAndroidChannel (50-61): name 'KOYDUM', importance MAX, vibration [0, 250, 250, 250],
+  lockscreen PUBLIC. One channel for everything (pushes, local copies, reminders). app.json declares
+  android.permission.POST_NOTIFICATIONS (32) and SCHEDULE_EXACT_ALARM (35).
+  Permission: ready() (56-75) returns null - and then NOTHING is scheduled, silently - on the web, when the module
+  cannot load, or when getPermissionsAsync().status !== 'granted'. The reminder service never asks.
+  The switch: Ayarlar > "Bildirim tercihleri" > "Saatli çelınc uyarıları" (settings.tsx:1213; not shown on the web;
+  level 1 detail 'Check-in saatinden yarım saat önce, çelınc bitmeden bir saat önce ve adım çelıncı bitince hatırlatır.
+  Sadece bu telefon için.') -> StorageKeys.deviceRemindersOff (apps/mobile/src/lib/storage.ts:89), read by
+  deviceRemindersEnabled (157-159); off = every local reminder cleared, none planned. Toasts 'Saatli uyarılar açıldı' /
+  'Saatli uyarılar kapatıldı' (settings.tsx:844-855). It is per phone, on by default.
+  The only loader of expo-notifications is apps/mobile/src/services/expoNotifications.ts (localNotifications() 139-148):
+  the local API works in Expo Go on Android too; null on the web.
+
+4.2 What the SERVER sends (inbox row + push when the account has a token; the app polls the inbox otherwise)
+  - Daily reminder, type 'reminder' (sendReminders, apps/server/src/services/challenges.ts:1810-1948): once per local day,
+    after users.reminder_hour (default 20, null = off; Ayarlar "Günlük hatırlatma", 'Skorun sıfırsa seni dürtelim mi,
+    kaçta?', hour chips, settings.tsx:1171-1232) in the ACCOUNT's zone; not when anything was typed by hand today;
+    only when something still counts today (stillToPlay 1884-1902): a check-in PAST ITS DEADLINE does not, so a
+    sleeper of an erken_kus çelınc gets no evening reminder; a check-in whose window is still ahead (erken_yat before
+    19:00) does. Titles '⏰ Günlük hatırlatma' / '⏰ Bugün ne yaptın?' / '⏰ Kalk lan 🍆' (reminderTitle 1035);
+    body t('notification_daily_reminder', level) (copy.ts:47) or one naming the open çelınc (reminderBody 1047);
+    data { dayKey } or { dayKey, challengeId }.
+  - Mid-day nudge, type 'nudge' (sendNudges 2001-2205; NUDGE_FROM_HOUR 12, NUDGE_UNTIL_HOUR 22,
+    NUDGE_MIN_RELATIVE_GAP 0.1 at 1951-1954): one per person per local day when behind by a tenth or more;
+    NEVER on a check-in çelınc (2139, "they have their own reminder") and never in a çelınc's last hour (2141);
+    switch "Geride kalınca dürt beni" -> users.nudges_enabled (settings.tsx:1189).
+  - Weekly recap ("Pazar akşamı haftalık özet" -> users.recap_enabled, settings.tsx:1200), the taunt follow-up
+    (type 'reminder', data.kind 'taunt_followup'), a friend's poke (POST /challenges/:id/poke, type 'poke',
+    cooldown LIMITS.POKE_COOLDOWN_MS 2 h; detail.pokeTargets / canPoke), start / finish / cancel, and the itiraz rows (3.3).
+  - The server has NO "remind me at HH:mm" of any kind: no route, no table for a one-off (reminders_sent is only the
+    once-a-day claim). A friend's poke goes to a friend, never to oneself.
+  Delivery on the phone: registerForPush (notifications.ts:111-168) for the token; without push the bridge's inbox
+  poll (45 s + every foreground, NotificationBridge.tsx:284-345) and the background task turn new inbox rows into
+  local notifications (fireLocal 198-219). Tap routing: routeForNotificationData 248-254.
+
+4.3 "Yarın 06.45'te dürt beni" (tomorrow, 15 minutes before a 07:00 deadline)
+  Does a daily reminder for this type already exist?  YES, on the phone: the check-in poke at deadline - 30 min
+  (06:30), every remaining morning, tomorrow included (4.1 a) - as long as notifications are allowed and the
+  "Saatli çelınc uyarıları" switch is on. The server sends nothing for a morning check-in.
+  So the button is not the only thing between the player and oversleeping; what does NOT exist today is
+    - any poke at 15 minutes (the constant is 30 for everybody, reminders.ts:131),
+    - any sign ON THE ÇELINC SCREEN that a poke is set (the only mention is in Ayarlar and the rules text),
+    - any per-çelınc or one-off choice.
+  Three honest shapes, smallest first:
+    A. A visible confirmation only: the card says what the phone will already do ("Yarın 06.30'da dürteceğim") and, when
+       it will not (permission denied, switch off, web), says that instead with the way to fix it. No new scheduling.
+       Needs: pushPermissionStatus() (notifications.ts:176-195), deviceRemindersEnabled() (reminders.ts:157-159),
+       tomorrow being one of my scored days and before endsAt.
+    B. The one-off as asked, as a LOCAL notification with the existing service. Possible, with one catch:
+       syncReminders wipes every notification of kind REMINDER_KIND on every refresh (every foreground, every background
+       run, every drain). A one-off scheduled with that kind and nothing else is gone the next time the app comes to
+       the front. So the wish has to be STORED (a new key next to StorageKeys.deviceRemindersOff / savedDetails,
+       lib/storage.ts:68-109: çelınc id + day key, per account) and re-planned inside syncReminders with the rest
+       (its own identifier, e.g. beside checkinIdentifier 144-146), dropped once its day is past. Then it obeys what
+       the others obey: the 60 cap, the switch, logout's clearReminders, the account that owns it, and
+       skipTodayCheckinReminder / doneToday when the check-in is made before it rings (today that helper cancels only
+       the 06:30 identifier).
+       The instant: zonedInstant(addDays(today, 1), h, m, tz) (apps/mobile/src/utils/datetime.ts:138-160) with
+       { hour, minute } = minusMinutes(challenge.deadlineTime, 15) (reminders.ts:487-493, exported), tz = the çelınc's
+       myTimezone; valid only if it is after now, before endsAt, and tomorrow is in my scored days
+       (on the LAST morning there is no "yarın": the button has to go or change).
+       Trigger shape as the others: { type: SchedulableTriggerInputTypes.DATE, date, channelId on Android }, content
+       { title, body, data: { kind: REMINDER_KIND, reminder: 'checkin', challengeId, type: 'reminder' }, sound: true }.
+       A kind of its own would survive the wipes without storage, but then nothing clears it on logout, on the switch,
+       when the çelınc is cancelled or left, or when the check-in is already made.
+       With the 06:30 poke still in place the phone rings twice (06:30 and 06:45); if that is not wanted the stored
+       wish should REPLACE that morning's 06:30 slot.
+    C. A server-side one-off: nothing to build on (4.2); not of reasonable size next to B.
+  If notifications are not allowed:
+    - nothing can be scheduled and today nothing says so on the çelınc screen: ready() returns null quietly.
+    - The state is readable without asking: pushPermissionStatus() -> 'granted' | 'denied' | 'undetermined' | 'unknown'.
+    - Asking: registerForPush({ askAgain: true }) raises the system dialog (it also stores notifAsked); Android stops
+      showing the dialog after the second "no".
+    - Denied for good: only the system settings help: openAppSettings() (apps/mobile/src/services/deviceHealth.ts:108),
+      as Home's PermissionBanner does ("Ayarları aç" / "Kalsın"; titles 'Bildirim izni kapalı' / 'Bildirimlerin kapalı' /
+      'Laf yiyosun, haberin yok 🍆'; its body already says the check-in reminders will not ring;
+      apps/mobile/src/components/PermissionBanner.tsx, shown when pushPermissionStatus() === 'denied' and not dismissed,
+      StorageKeys.dismissedNotifCard).
+    - Web: no local notifications at all; the button cannot work there.
+    So the button needs four outcomes: set (and say so, with the time), ask first, "izin kapalı" with "Ayarları aç",
+    and "bu cihazda çalışmaz" (web). A promise that silently does nothing is the failure to avoid.
+  Time format: code writes "06:45"; the mockup's "06.45" is a new format (see 5.3).
+  Tests that pin the service: apps/mobile/src/__tests__/reminders.test.ts:105-542 (a new slot kind has to fit
+  'which days get a check-in poke' 168-370 and 'the "Saatli çelınc uyarıları" switch' 470-525).
+
+
+======================================================================
+5. THE NUMBERS OF A "KİM NEREDE" ROW
+======================================================================
+Mockup line: "<ad> 40.890, sen 20.580. İkincisin." + days left + a thin bar for steps.
+Governed by SPEC.md:117-144 (scoring), 983 (home row), 227-303 (ParticipantView); ARCHITECTURE "Puanlama" 442.
+
+5.1 Everything is on the LIST item (GET /challenges, no detail needed)
+  icon ............ getChallengeType(summary.challenge.typeKey)?.emoji (packages/shared/src/catalog.ts:437)
+  name ............ summary.challenge.title (<= 40 characters; the type's nameTr when the creator typed none)
+  the players ..... summary.participants: ParticipantView[] from computeStandings
+                    (apps/server/src/services/challenges.ts:791-892): accepted players first, sorted by rank ascending
+                    (871); players who are NOT accepted (invited, declined, left) are appended with score 0, days 0,
+                    RANK 0 (873-889). FILTER status === 'accepted' before reading "the leader" or counting places.
+  me .............. summary.me (my ParticipantView; status may be 'invited')
+  per player ...... user.displayName (<= 30), user.id, score, rank, days, lastEntryAt, isWinner,
+                    lastSyncAt (only on a running çelınc the phone counts), timezone
+  "<ad> 40.890" ... the rival = the leader when I am not first (first accepted row), the runner-up when I am;
+                    formatNumber(score) (apps/mobile/src/utils/format.ts:12-14 -> formatNumberTr,
+                    packages/shared/src/scoring.ts:306-316): "40.890"; fractions with a comma, at most two decimals
+                    ("66,67"), trailing zeros dropped. With the unit: scoreLabel({ unitTr: challenge.unit }, score)
+                    -> "40.890 adım" (scoring.ts:319-323); withUnit (format.ts:235-237).
+  "sen 20.580" .... summary.me.score, same formatter.
+  "İkincisin" ..... summary.me.rank. Competition ranking: equal scores share a rank (1, 1, 3); `days` only orders
+                    tied players in the list, it never changes a rank (rankParticipants, scoring.ts:240-267).
+                    There is NO helper that turns a rank into a word. Today's words are the card chips
+                    (statusOf, apps/mobile/src/components/ChallengeCard.tsx:134-174): 'ÖNDESİN', 'GERİDESİN', 'BAŞA BAŞ'
+                    (rank 1 shared), 'HENÜZ 0-0' (everybody at zero), 'RAKİP YOK' (nobody else accepted yet), 'BAŞLAMADI',
+                    'DAVET', and the microcopy keys challenge_active_leading / _tie / _losing (copy.ts:23-25).
+                    A rank word needs a new table for 1..16 ("Birincisin" ... "On altıncısın") or digits, and a rule for
+                    a shared rank (two players on rank 1 are not "birinci").
+  Special cases the line has to survive:
+    - nobody else accepted (a "Hemen" çelınc waiting for its second yes): no rival to name;
+    - a dead heat at the top or everybody at 0;
+    - more than two players: the line names one rival of up to 15;
+    - manual_lower_is_better: rank 1 holds the SMALLEST number; the score is a daily average with up to three
+      decimals on the wire (printed with two), and while the çelınc runs TODAY is not in it: only finished days count,
+      today joins tomorrow (rankAccepted, services/challenges.ts:719-736). Every other metric moves at once;
+    - a steps score is what the server last received: lastSyncAt says how old (the Standings component marks a phone
+      silent after SILENT_PHONE_HOURS = 3, apps/mobile/src/components/Standings.tsx);
+    - a çelınc past its end but still `active` (the hour the phones get, or an itiraz waiting up to 12 h): today's
+      card says '⏳ Sonuç bekleniyor' / '⏳ İptal olacak' (ChallengeCard.tsx:84) instead of a countdown;
+    - a deleted rival reads "Silinen kanka".
+
+5.2 Days left
+  There is NO "days left" helper and no such copy anywhere (searched: "gün kaldı", "İkincisin" - nothing).
+  Today the only "time left" text is Countdown on challenge.endsAt (apps/mobile/src/components/Countdown.tsx:19-80;
+  formatRemaining(ms) 82-92: `${days}g ${hours}sa` / `${hours}sa ${minutes}dk` / `${minutes}dk ${seconds}sn` / `${seconds}sn`;
+  it ticks every 30 s, every second in the last hour, and turns the danger colour under 60 minutes).
+  To write "3 gün kaldı": last = summary.myDays?.last ?? safeDayKey(endsAt, tz); left = diffDayKeys(today, last)
+  (packages/shared/src/time.ts:196-198) with today / tz as in 2.8. 0 = the last day. A çelınc can be as short as one
+  hour (LIMITS.MIN_DURATION_MS) and as long as 60 days; the end is normally the last millisecond of a day in the
+  CREATOR's zone (time.ts:247-254), so in another zone the last day can be a cut one.
+  A çelınc that has not started: challenge.startsAt, status 'pending' ('🚦 başlıyor' / '🚦 kabul bekleniyor',
+  ChallengeCard.tsx:96).
+
+5.3 Formats in code today (apps/mobile/src/utils/format.ts, 237 lines)
+  formatNumber 12-14 | dropFloatNoise 24-26 | parseTypedNumber 46-64 | formatMinutes 67-74 | formatClock 77 |
+  relativeTime(iso, now, tz) 115-135 | hoursSince 142 | forHoursTr 152 | clockGapTr 162 | formatDayKey 175 (= formatDayKeyTr)
+  | formatWeekRange 178 | dateRange 188-194 ("1 Eylül – 8 Eylül") | formatDayKeyFriendly 197-201 ("Bugün" / "Dün" / "8 Eylül")
+  | formatDayKeyAttributive 208 | formatTime(iso, tz) 220-232 -> "07:22" (tr-TR, two digits, a COLON) | withUnit 235-237
+  Not there: a dot time ("07.22", "06.45"), a weekday alone ("Salı"; formatDayKeyTr gives "8 Eylül Salı"), a number as a
+  word ("iki"), an ordinal ("İkincisin"), "N gün kaldı".
+  challenge.deadlineTime is "HH:mm".
+
+5.4 What "progress" can the thin bar show for steps?
+  - A TARGET: there is none to show. challenge.dailyTarget exists end to end (schema
+    packages/shared/src/schemas.ts:345 `dailyTarget: z.number().positive().optional()`, column daily_target written at
+    apps/server/src/routes/challenges.ts:514, Challenge.dailyTarget types.ts:395, the client body type
+    apps/mobile/src/lib/api.ts:453) but the wizard never sends it and no screen reads it: it is null on every çelınc
+    made by the app. A steps çelınc is "whoever walks most", with no goal.
+  - THE LEADER: what the app draws today. Standings.fillFor (apps/mobile/src/components/Standings.tsx:95-106):
+    higher-is-better -> score / highest score (the leader's bar is full, mine is my share of the leader's);
+    lower-is-better -> max(0.05, (worst - score) / worst), everybody equal -> 1. ProgressBar takes `value` 0..1
+    (apps/mobile/src/components/ProgressBar.tsx). For the mockup: 20.580 / 40.890 = 0.50.
+  - TIME: (now - startsAt) / (endsAt - startsAt) - how far the çelınc is, which pairs with "days left".
+  - The device's own count of today is on Home already (StepsHeader, (tabs)/index.tsx:454-510: "Bugün" + steps + "adım" +
+    "Senkronla" / "İZİN VER"), but it is the phone's number, not a çelınc's.
+
+5.5 The same numbers on the Çelınc page: detail = the same summary fields (ChallengeDetail extends ChallengeSummary),
+  Standings (242 lines) draws them with accessibility labels like '1., <ad>, 15.000 adım' and the hint "Profilini açar".
+
+
+======================================================================
+6. THE NUMBERS OF A FINISHED ÇELINC (RESULT SCREEN) AND THE REMATCH
+======================================================================
+Governed by SPEC.md:651-713 (finalize), 520 (results), 519 (rematch), 1169 (results route), 117-144 (ranking).
+
+6.1 Where they come from
+  GET /challenges/:id/results (apps/server/src/routes/social.ts:568-603; api.results, apps/mobile/src/lib/api.ts:548-550;
+  useResults(id), apps/mobile/src/hooks/queries.ts:183-190, no polling) -> ChallengeResults (types.ts:608-646).
+  The screen also reads useChallenge(id) (apps/mobile/src/app/(app)/challenge/[id]/results.tsx).
+  The numbers are COMPUTED ONCE, at finalization: finalizeChallenge (apps/server/src/services/challenges.ts:1381-1545)
+  ranks the accepted players (rankAccepted 682-748 -> rankParticipants, packages/shared/src/scoring.ts:240-267) and
+  stores final_score, final_rank, final_days per player and winner_id, is_tie on the çelınc. Every later read of a
+  finished çelınc serves the stored numbers (computeStandings "stored" path 802-813, 849-869), so nothing moves afterwards.
+
+6.2 Fields
+  standings: ParticipantView[] ... per player: user, status, score (= final_score), rank (= final_rank), days,
+                                   isWinner, lastEntryAt. Filter status === 'accepted' (results.tsx:436); a player who
+                                   left or never accepted is in the array with rank 0.
+  order ........................... ranked = [...players].sort((a, b) => a.rank - b.rank || b.days - a.days) (437)
+  challenge.winnerId .............. the winner's id, or null
+  challenge.isTie ................. true when the TOP score is shared
+  challenge.rewardText / penaltyText  free text typed by the creator, each <= 80 characters, never both
+                                   ('Ya ödül ya ceza: ikisi birden olmaz', schemas.ts:327-402), either may be null
+  challenge.finalizedAt, endsAt, startsAt, title, typeKey, unit
+  taunts: Taunt[] ................. { id, challengeId, fromUserId, toUserId, level, title, body, createdAt } (types.ts:548-557):
+                                   the winner's laf to me = a taunt with toUserId === me
+  rematchLeftOut?, rematchZoneShort?, rematchInvitable?, rematch? ... see 6.5
+
+6.3 Ties and the winner
+  - Scores equal at the top: challenge.isTie true, winnerId NULL, every co-leader has rank 1 and isWinner FALSE.
+    Everybody at zero is such a tie too (packages/shared/src/__tests__/scoring.test.ts:185).
+  - A player behind a shared first place has the next free rank (3 behind two co-leaders, not 2), is a loser, and is told so
+    (results.tsx: tieAtTop 441, behindTie 444, isTie 445, winner 446, losers 449; apps/server/test/lifecycle.test.ts:198, 228).
+  - A tie BELOW the top changes nothing about the winner (scoring.test.ts:178).
+  - Equal scores are never broken by days or by time: `days` only orders the rows.
+  The mockup's "3 0 between two big circles" is each player's `score` (for a check-in çelınc: the mornings they were on
+  time; formatNumber). It is a HEAD-TO-HEAD picture. A çelınc can have up to 16 players and can end with no winner;
+  today's screen has a podium of three plus "Final tablosu" (results.tsx:654) for that.
+
+6.4 The reward card
+  Text = challenge.rewardText or challenge.penaltyText, as typed (the wizard offers the type's suggestedRewardTr, e.g.
+  erken_kus "Kaybeden kazanana bir sabah kahvaltı getirir."). The app cannot know that the reward is "kahvaltı": a
+  heading like "Kahvaltı borcun var" can only be a fixed frame around the creator's own sentence.
+  Today: label rewardLabel = behindTie ? 'Öndekilerin ödülü' : 'Kazananın ödülü' (results.tsx:519); the stake heading is
+  isTie ? 'Ortada kalan hesap' : stakeIsReward ? rewardLabel : 'Ceza' (758); with no text NO_REWARD
+  ('Ödül yazılmamış ama laf hakkı senin.' / 'Ödül yok lan ama laf hakkı senin, kullan.' / 'Ödül yazmamışlar. Olsun,
+  elinde 🍆 var.', 113-117) and NO_PENALTY ('Ceza yazılmamış. Sadece gurur meselesi.' / 'Ceza yazılmamış, ucuz kurtuldun.' /
+  'Ceza yazmamışlar. Yediğin yeter zaten 🍆', 124-128). Who owes whom is not data either: winner / loser / tie is.
+  Other fixed strings of the screen the mockup echoes: REPLY_CTA 'Cevap yaz' / 'Cevap ver' / 'Lafı geri sok 🍆' (201-205);
+  the share button 'Sonucu paylaş' / 'Gruba at' / 'Gruba at, herkes görsün' 📨 (884); "Çelınc özeti" (818); "Çelınca dön" (894).
+  Share text: resultShareText (apps/mobile/src/utils/shareText.ts:36-62; first line `${typeEmoji} ${title} bitti (${range})`).
+
+6.5 The rematch: who is invited today, and what "everybody who played" takes
+  TODAY (apps/server/src/routes/social.ts):
+    rematchLineUp 154-178: from the previous ACCEPTED players other than the caller it drops deleted accounts and
+    anybody with a block either way, and puts everybody who is NOT THE CALLER'S FRIEND into `notFriends`
+    (`if (!areFriends(db, meId, user.id)) { notFriends.push(user.id); continue; }`, 171-174). Only friends are invited.
+    Its comment (143-153) says this is on purpose: "a rematch goes through the same gate as POST /challenges, so
+    somebody who blocked me (or is no longer a friend) cannot be dragged into a brand-new challenge — and pushed at —
+    from here."
+    This is the trial's finding: in a group where two players only met through a third, the one who presses "Rövanş"
+    invites only their own kankalar; if the winner is not one of them, the winner is left out.
+    rematchPlan 310-343 also drops, on a check-in çelınc, a friend whose zone would get fewer check-in days in the
+    new window (`short`; rematchShortError 242-249).
+    POST /challenges/:id/rematch 448-563: caller must be an accepted player of a FINISHED çelınc
+    (400 challenge_not_finished 'Rövanş sadece biten çelınc için istenir.'); 409 rematch_exists ('Bu çelıncın rövanşı
+    zaten oynandı. Yenisini onun sonucundan aç.' / `${creatorName} rövanşı zaten açtı, davet sende.` / `… sen de içindesin.`);
+    409 already_rematched 'Bu çelınc için zaten rövanş açtın.'; 400 no_participants 'Rövanş için davet edilecek kimse
+    kalmadı.' (498). The new çelınc: `pending`, same type, title, stakes, deadline, daily_target, proof_required,
+    rematch_of_id set; the caller accepted (and held to the 30-open-çelınc cap, assertRoomForAnotherChallenge), the others
+    `invited`; each invitee's copy is worded by their old result ('won' / 'tie' / 'lost', 544-546: the winner IS a
+    foreseen invitee); notification type 'rematch'
+    with data { challengeId: <new>, rematchOfId, fromUserId }; 201 with the bare Challenge.
+    GET results adds, for an accepted reader of a finished çelınc (592-600): rematchLeftOut = the non-friends' ids,
+    rematchZoneShort, rematchInvitable = how many WOULD be invited, rematch = one that already exists (findRematch 200-233).
+    The app: startRematch (results.tsx:327-356), button title iWon || isTie ? REMATCH_WINNER[level]
+    ('Bir tur daha' / 'Bir daha yenelim' / 'Doymadım, bir daha 🍆', apps/mobile/src/utils/levelCopy.ts:71-75)
+    : t('rematch_button', level) ("Rövanş İste" / "Rövanş İstiyorum" / "Rövanş Lan Rövanş", copy.ts:33) (855);
+    LEFT_OUT_NOTE under it (145-161; e.g. `${who} kankan değil, rövanşa çağrılmaz. Tablodan adına dokun, ekle.`),
+    ZONE_SHORT_NOTE (168-184), 'Rövanşa çağrılacak kimse kalmadı.' with the button greyed (499, 877-881), and once a
+    rematch exists a link instead: 'Rövanşın sonucu' / 'Rövanş daveti sende' / 'Rövanşa git' (187-190).
+    useRematch (hooks/queries.ts:640-667) reads the new çelınc back to name who was really invited
+    ('Rövanş açıldı' + `Davet gitti: ${names}.` or 'Yeni çelınc kuruldu, davetler gitti.').
+  TO INVITE EVERYBODY WHO PLAYED:
+    Server: drop the friendship gate at social.ts:171-174 (keep "deleted" and "blocked": neither can be invited).
+            Nothing else stops a non-friend: POST /challenges/:id/accept has NO friendship check, only the block and
+            the usual closing rules (apps/server/src/routes/challenges.ts:598-690, joinBlock). notFriends / rematchLeftOut
+            then stay empty (the field can stay for old apps).
+            Still left out after that: a player who LEFT or declined the old çelınc (not "accepted", so not in the
+            line-up at all), deleted accounts, blocked pairs, and on a check-in çelınc the zone-short friends.
+    Contract and tests that say "friends only" and must move with it: SPEC.md:519-520; the comment at
+            social.ts:143-153; apps/server/test/audit.test.ts:680-724 ('rematch line-up'); apps/server/test/challenges.test.ts:2930-2943
+            ('says nobody is left to invite once the rival is no longer a friend': rematchInvitable 0, rematchLeftOut,
+            no_participants); apps/server/test/contract.test.ts:255-273 (shapes only); the app's LEFT_OUT_NOTE and
+            apps/mobile/src/__tests__/screens.test.tsx:5495-5592 ('a group rival who is not a friend').
+            Already on the side of the change: the comment on RematchRole, apps/server/src/services/challengeViews.ts:768-772,
+            "The rematch goes to the whole old line-up, winner included."
+    The price, in the words of the removed comment: an ex-kanka who unfriended (but did not block) gets an invite
+            and a push from a rematch.
+  "CIRCLES OF THOSE TO BE INVITED": the results do NOT list who would be invited, only the count (rematchInvitable)
+    and the two left-out lists. accepted standings - me - rematchLeftOut - rematchZoneShort is right except for
+    deleted accounts and blocked pairs, which are skipped without being listed; compare its length with
+    rematchInvitable, or add the ids to the results (plan.invitees at social.ts:592-600: a small server addition).
+    A rematch that already exists (results.rematch) has its own line-up: read that çelınc.
+
+6.6 Tests: packages/shared/src/__tests__/scoring.test.ts:134-217 (ranking, ties), 299-321 (formatting);
+  apps/server/test/scheduler.test.ts:164-296 (finish, dead heat); apps/server/test/lifecycle.test.ts:127-287;
+  apps/server/test/challenges.test.ts:2488-2993 (rematch), 4087-4155 (results); apps/server/test/audit.test.ts:680-724;
+  apps/server/test/contract.test.ts:226-273; apps/mobile/src/__tests__/screens.test.tsx:5495-5835;
+  apps/mobile/src/__tests__/shareText.test.ts:27-99.
+
+
+======================================================================
+7. LIMITS THAT MATTER FOR LAYOUT
+======================================================================
+LIMITS: packages/shared/src/scoring.ts:7-103; body rules packages/shared/src/schemas.ts:327-402.
+  players in one çelınc .......... 16 at most: the creator + PARTICIPANTS_MAX 15 others ('En fazla 15 kişi';
+                                   `Çelınc dolu: senden başka en fazla 15 kişi olabilir.`); at least 2 to run
+  length ......................... 1 hour (MIN_DURATION_MS, 'Çelınc en az 1 saat sürmeli') to 60 days
+                                   (MAX_DURATION_DAYS, 'Çelınc en fazla 60 gün sürebilir'): 60 or 61 day keys
+                                   (packages/shared/src/__tests__/time.test.ts:119). Defaults 3 to 14 days (table in 1).
+  open çelınclar per account ..... 30 (OPEN_CHALLENGES_MAX; 409 too_many_open): Home can have that many rows
+  çelınc title ................... 40 (CHALLENGE_TITLE_MAX); type names: longest "Ekran Süresi Düellosu" (21), then
+                                   "Yatak Toplama Sabahı", "Tırnak Yemeyen Koyar", "Dil Pratiği Dakikası" (20),
+                                   "Soğuk Duş Kahramanı" (19), "Erken Kalkan Koyar", "Sosyal Medya Orucu" (18)
+  display name ................... 30 (DISPLAY_NAME_MAX; DisplayNameSchema schemas.ts:55-64); username 3..20;
+                                   avatarEmoji up to 4 characters (the circle with an initial replaces it)
+  reward / penalty text .......... 80 each
+  entry note ..................... 120; itiraz reason 140; a custom laf 140
+  yes/no answers ................. longest "Girmedim", "Yazmadım" (8); questions up to "Günün sosyal medyasız geçti mi?" (31)
+  units .......................... "adım", "km", "tekrar", "kat", "dk", "gün", "bardak", "porsiyon", "sayfa"
+  biggest numbers ................ steps 100.000 a day x 61 days = "6.100.000"; pages 500 a day -> "30.500";
+                                   focus 360 dk a day -> "21.960"; km 100 a day -> "6.100" (fractions "12,25");
+                                   screen-time average up to "1.440"; yes/no and check-in at most "61"
+  ranks .......................... 1..16; rank 0 = not an accepted player
+  the longest standing line ...... "<30-character name> 6.100.000, sen 6.100.000. On altıncısın." (about 70 characters)
+  quick-add chips ................ [1, 5, 10] / [5, 10, 25] / [10, 25, 50] by the type's per-entry cap (index.tsx:147-151)
+  a counter's day ................ at most type.maxPerDay and 100 rows
+  backfill ....................... typed days 2 back (MANUAL_BACKFILL_DAYS), the form's day picker 1 (MANUAL_PICKER_DAYS),
+                                   steps and screen time 7
+  check-in poke .................. 30 minutes before; 14 days ahead; 60 local notifications in all
+  itiraz answer .................. 12 hours; itiraz after the end: up to 1 hour (+ 30 minutes)
+  feed ........................... 40 rows in the detail (+ every disputed one), pages up to 100
+  inbox .......................... pages of 30, up to 100
+  people x days grid ............. worst case 16 rows x 61 columns (a default erken_kus: 2-4 rows x 5 columns)
+  invite closes .................. 1 hour after the start (ACCEPT_CUTOFF_MS, acceptClosesAt scoring.ts:113-117)
+  poke cooldown .................. 2 hours
+  Home heading "Bugün iki işin var": the count can be 0..30; no number-word helper exists.
+  Tests: apps/server/test/limits.test.ts:113; packages/shared/src/__tests__/schemas.test.ts:235-354;
+  apps/server/test/challenges.test.ts:1770, 4622.
+
+
+======================================================================
+8. TESTS THAT PIN THE BEHAVIOURS ABOVE
+======================================================================
+(describe / it lines; "pins" = strings, order or shapes a rewrite will meet)
+
+apps/server/test/entries.test.ts
+  118  'entry rules shared by every metric' (non-participants and non-active 119; days outside the window and in the
+       future 178; 7 days back for steps and only 2 for typed 292)
+  339  'auto_steps entries'        455 'focus_minutes entries' (idempotent on sessionId 456; cap 546)
+  678  'checkin_deadline entries': on time = 1 (679-694); late = value 0, late: true, second tap 409 already_checked_in
+       (696-720); a deadline outside the window read as the type's default (722-741); pins the text
+       'Bu check-in saat 19:00 olmadan sayılmıyor. Biraz erken geldin.' (743-758); "today" is the pinned zone's, so the app
+       must send the day of myTimezone (760-787); only today and only source 'checkin' (789-811); taps made while the
+       server was off (813-941)
+  943  'daily_boolean entries': 1 -> 201 score 1, then 0 -> 200 score 0, 0.5 -> invalid_value, 2 -> value_too_large (944-963)
+  966  'manual_count entries': appends and enforces the daily cap (967-991); no zero (1026); at most 100 rows (1046)
+  1096 'manual_lower_is_better entries'      1148 'a day sent again after its answer was lost'
+  1324 'DELETE /challenges/:id/entries/:entryId': my own typed entry only (1325-1352); an automatic one -> not_deletable (1354-1371)
+  1378 'POST …/dispute': head to head incl. own_entry, already_disputed and the body 'içinde fotoğraf ekle, yoksa bu giriş
+       yanar' (1379-1425); majority with four players (1427); a clock that runs when a friend joins (1505); the disputed
+       entry stays in the feed (1553); calls the other players once, the feed counts the votes (1572); nobody across a
+       block (1631); leaver / invitee (1663); needs an entry, a reason and membership (1710)
+  1746 'DELETE …/dispute' (take back 1747; stays disputed while another disputes 1783)
+  1808 'POST …/proof' (photo answer 1809; an old app's re-post 1882; closed once the çelınc is over 2117)
+  2146 'GET /challenges/:id/feed' (pages past the newest 40, 2167; userId filter 2208)
+
+apps/server/test/challenges.test.ts
+  115  'POST /challenges' ('rejects a non-friend' 165)
+  449  'GET /challenges' ('lists mine (accepted or invited), active first then pending' 450; status filter 475)
+  500  'GET /challenges/:id'        539 'accept / decline / leave / cancel'
+  1421 'POST /challenges/:id/invite' (fills up to the cap and no further 1770)
+  2488 'POST /challenges/:id/rematch': clones the settings, invites the old line-up and notifies (2489-2518);
+       rematch_exists (2675); 'says nobody is left to invite once the rival is no longer a friend' (2930-2943) pins
+       rematchInvitable 0, rematchLeftOut and no_participants; refuses while still running (2945); copy roles (2969-2993)
+  3005 "friends in other zones play the creator's number of days"        3453 'check-in çelınclar across zones'
+  4087 'GET /challenges/:id/results' (standings to everybody, taunt previews to the winner only 4088)
+  4157 'what one read works out'        4622 'how many çelınclar one account may be in at once'
+
+apps/server/test/audit.test.ts
+  680-724 'rematch line-up': 'names the rivals a rematch would leave out for not being friends, and leaves them out'
+       (three players, two of whom only met in the creator's group; the non-friend is named in rematchLeftOut and not
+       invited, 715-717; a block takes the name off the list, 719-722). RUN: green at base.
+
+apps/server/test/contract.test.ts
+  57-283 'returns the shapes apps/mobile/src/lib/api.ts expects' (list item 167-173; detail 188-217; results 226-230;
+       rematch + the `rematch` view, rematchInvitable a number, rematchLeftOut an array, rematch_exists 255-273)
+  374  'names the zone each reader's days are counted in on a çelınc, which a profile change does not move' (402-417)
+
+apps/server/test/lifecycle.test.ts
+  127  'activates, scores, finalizes and awards badges'; behind a shared first place 198, 228; co-leaders' order 287
+  379  '"başladı" does not wake a kanka for whom it is night'
+  448  'sends at most one reminder per local day'
+  582  'the daily reminder only points at something that still counts today' ('skips a sleeper whose only çelınc is a
+       morning check-in already past its deadline' 593; a bedtime check-in is still reminded 620)
+  653  'the daily reminder is about what the reader typed, not what the phone sent by itself' (688, 717, 730); 751
+
+apps/server/test/nudges.test.ts
+  101  'mid-day nudges' (one per person per day 147, 167; switched off 279; before noon 304; small gap 318;
+       'leaves check-in çelınclar alone — they have their own reminder' 332; final hour 397)
+  442  'mid-day nudges on a day the reader already logged' (yes/no marked 455; a counter asks for more 490; full day 520)
+  602  across a block        730 two zones
+
+apps/server/test/scheduler.test.ts
+  164  'scheduler: finalization' (finish, winner, badges 165; 'leaves a dead heat without a winner and says so to both
+       of them' 213); the phones' hour 298
+  500  'scheduler: an itiraz nobody answers' (throws the entry out 501; five-player majority 630; holds the result 661;
+       no new itiraz during the wait 707; a step çelınc's hour 733); 809; 1127; majority shrinks when somebody leaves 1444
+  2544 'a winner who never says "KOYDUM MU?"'
+
+apps/server/test/limits.test.ts:113 (a çelınc with LIMITS.PARTICIPANTS_MAX friends and the longest stakes)
+apps/server/test/routes.test.ts:155-156 ('registers every endpoint the SPEC promises': a NEW route must be added to SPEC 2.2)
+
+packages/shared/src/__tests__/scoring.test.ts   (RUN: green at base)
+  40 'computeScore' (rejected out, disputed in 49; yes/no distinct days 58; check-in counts the 1s 68; lower-is-better
+  average 76); 134 'rankParticipants' (shared rank 1 and winnerId null 167; a tie below the top 178; everyone at zero is
+  a tie 185; deterministic order 211); 219 'winMargin'; 269 'acceptClosesAt'; 290 'LIMITS.MANUAL_PICKER_DAYS';
+  299 'formatting' (tr-TR numbers 300; scoreLabel 321)
+packages/shared/src/__tests__/time.test.ts: 25 'dayKeyInTz'; 66 'dayKeysBetween' (60-day window = 60 or 61 keys, 119);
+  167 'startOfDayInTz'; 206 'localInstant'; 250 'HH:mm helpers' (isBeforeOrEqualHHmm 259); 337 'formatDayKeyTr'
+packages/shared/src/__tests__/schemas.test.ts: 235 'CreateChallengeBody' (60 days 261; participant count 283);
+  354 'InviteToChallengeBody'; 366 'EntryBody' (369, 382, 395, 430, 446); 452 'small bodies' (DisputeBody 453,
+  EntryProofBody 464); 502 'query schemas' (feed 509; list 519)
+packages/shared/src/__tests__/data.test.ts: 54 'challenge catalog' (unique keys 55; every check-in type has a deadline 82;
+  caps 95; whole numbers 104; deadline outside the window 119; 'gives every yes/no type its own question and answers, and
+  the rules name those buttons' 150); 383 'copy and badges' ('defines all microcopy keys at three levels' 384)
+
+apps/mobile/src/__tests__/reminders.test.ts   (RUN: green at base)
+  105 'reminder scheduling maths'; 168 'which days get a check-in poke' (one dated poke per day left 169; only invited ->
+  nothing 195; waiting for a second yes 215; 'skips today once today is checked in' 256; a 00:10 deadline 272; the joined
+  zone 283; a cut day 309; 'takes back only today's poke after a check-in, and a refresh does not put it back' 339;
+  logout 357, 370); 403 'the end of a step çelınc'; 470 'the "Saatli çelınc uyarıları" switch' (471, 480, 488, 507, 525);
+  542 'the check-in copies a cold morning opens on'
+apps/mobile/src/__tests__/format.test.ts: 21 'Turkish formatting' (thousands 22; durations 46; days 60; Bugün / Dün 66;
+  relative times 90); 171 'parseTypedNumber'
+apps/mobile/src/__tests__/datetime.test.ts: resolveTimezone 10; safeTodayKey 28; safeDayKey 46; safeDayKeysBetween 66; clampToMyDays 90
+apps/mobile/src/__tests__/shareText.test.ts: 27 'resultShareText' (podium order 28; tie medals 43; levels 60; behind a tie 72;
+  a local link left out 99)
+apps/mobile/src/__tests__/screens.test.tsx (10939 lines; it renders the real screens, so it pins visible strings and
+  accessibility labels of exactly the three screens being redesigned)
+  376 'empty lists' (home empty state 377)        447 'API errors' (home retry card 448)
+  594 'standings verdict' (612, 625)
+  3047 'a check-in' (poke taken back 3073; parked 3090; the first tap's time kept 3129; thrown out 3271, 3289)
+  3327 'a morning check-in with the server out of reach' (3381-3659; Home lists the kept check-ins 3582)
+  3705 'a yes/no day' ('asks whether the day went smoke-free and answers "İçmedim" / "İçtim", never "Yapmadım"' 3744;
+       sends a 1 for the clean day 3760; yesterday stays correctable 3777; a thrown-out day has no buttons 3802)
+  4053 'an itiraz on the feed' (4093, 4120, 4141, 4166, 4180, 4192, 4206, 4263, 4372, 4514)
+  5495 'a group rival who is not a friend' ('says under the rematch button that they will not be invited, and how to fix
+       it' 5520 pins '… kankan değil, rövanşa çağrılmaz. Tablodan adına dokun, ekle.'; 5530; profile rows labelled like
+       '1., <ad>, 15.000 adım' 5540; 'names only the players the rematch really invited' 5563 pins 'Davet gitti: <ad>.' and
+       the button title 'Rövanş İstiyorum')
+  5594 'a rematch somebody already opened' (5629, 5645, 5661, 5684; 'keeps the button but greys it out when nobody is
+       left to invite' 5726; the zone-short note 5743)
+  5755 'a result sent to the WhatsApp group' (5788, 5807, 5835)
+  5959 'the itiraz chip once the çelınc is over' (6000-6012)
+  7167 'settings notification preferences'        7608 'a permission the phone said no to'
+  8998 'the first morning of a check-in çelınc'    9946 'a tap on a Gelen row'
+  10379 'the pull-to-refresh spinner'              10412 'a pull-to-refresh with an entry parked'
+Other mobile test files that touch this layer (their `it` lines were not collected): offlineQueue.test.ts,
+  parkedRefusal.test.tsx, queueDrainOpen.test.tsx, queueRaces.test.ts, notificationsFallback.test.ts,
+  permissionPrompts.test.ts, pushRegistration.test.tsx, components.test.tsx, savedDetails.test.ts, inboxNotifier.test.ts,
+  notificationRefresh.test.ts, replanAfterLogout.test.tsx, zonedTime.test.ts, serverClock.test.ts.
+Three small files a redesign of these screens will meet even though they are not about data:
+  apps/mobile/src/__tests__/tabsLayout.test.tsx:57-83 pins the tab bar's screen-reader text: 'says how many notifications
+       are unread, and which tab of the four, in Turkish' (66) and 'names Gelen plainly with nothing unread' (83): a "+" in
+       the middle of the bar changes the count the label speaks (`sekme ${n}/${total}`, (tabs)/_layout.tsx:36-40).
+  apps/mobile/src/__tests__/routes.test.ts:109-150 pins the route tree against the SPEC and that no navigation call goes to a
+       route that does not exist: a new route or a renamed one must be in SPEC 3.3 too.
+  apps/mobile/src/__tests__/theme.test.ts:26-47 pins text contrast of the theme colours (WCAG maths).
+
+
+======================================================================
+9. THE PEOPLE x DAYS GRID OF THE ÇELINC PAGE: WHERE THE DATA IS
+======================================================================
+(asked for by the redesign: people rows x day columns with ✓ / ✕ / empty circle and a total; "Kim ne zaman bastı")
+  - The server sends NO matrix. Per player it sends only totals: ParticipantView.score, .days, .lastEntryAt.
+  - Other players' days exist only as FEED ROWS: FeedItem { userId, displayName, dayKey, value, source, status, createdAt, … }.
+      detail.feed ........ the newest 40 entries of the whole çelınc + every row still disputed
+                           (challengeFeed, apps/server/src/services/challengeViews.ts:149-161)
+      detail.feedCursor .. where the older rows start; NULL when the feed already reaches the first entry
+                           (feedCursor, challengeViews.ts:224-231): null = the detail alone holds every row
+      older rows ......... GET /challenges/:id/feed?before=&beforeId=&userId=&limit<=100 (challengeFeedPage 185-216);
+                           useChallengeFeed(id) loads pages of 80 (hooks/queries.ts:139-148, feedRows 158-176);
+                           the screen's button is "Daha eski girişler" (index.tsx:2281)
+      my own days ........ detail.myEntries (all of them, always)
+  - A check-in çelınc writes at most one row per player per day (on time or late), so players x days rows in all:
+    2-4 players x 5 mornings fit in the detail's 40; 16 players x 61 days (976 rows) do not, and need up to ten pages.
+  - A cell, from a row:  value > 0 and status !== 'rejected' -> ✓ (status 'disputed' still counts);
+                         value 0 (a late tap) or status 'rejected' -> ✕;
+                         no row -> ✕ once that day's deadline has passed FOR THAT PLAYER, else an empty circle.
+    "For that player" matters: each player's day keys and deadlines are in their own pinned zone
+    (ParticipantView.timezone, sent for accepted players; zoneCityTr names the city, datetime.ts:117-120).
+    Columns by day key line up by calendar date; whether a rival's "today" is over is a question about THEIR zone.
+  - Each player's scored days can differ by a day at the edges (scoringWindow per zone, services/challenges.ts:408-455);
+    only MY window is sent (myDays). The client cannot tell an unscored edge day of a rival from a missed one.
+  - THE TOTAL AT THE END OF A ROW: use ParticipantView.score (the server's count). Do not add the cells up: with
+    paging, zones and thrown-out rows a client sum can disagree with the standings.
+  - "Kim ne zaman bastı" = the same rows with formatTime(createdAt, tz). A check-in row's createdAt is the instant it
+    was judged at; the screen formats it in MY çelınc zone today (`Kayıt saati: ${formatTime(entry.createdAt, tz)}`,
+    index.tsx:1455), so a rival in another zone shows in my time.
+  - The itiraz chips live on these rows (3.2). A "Kim ne zaman bastı" list that drops the chips removes the only place
+    an itiraz can be filed, taken back or answered.
+  - A yes/no çelınc gives the same grid (value 1 ✓, value 0 ✕); counters and steps give numbers per day, several rows
+    a day for a counter.
+
+
+======================================================================
+10. MUST SURVIVE A REWRITE (data, side effects, states, permissions)
+======================================================================
+Day and zone
+  M1  "Today" of a çelınc is its myTimezone's day, never the phone's or the profile's: useChallengeTimezone
+      (apps/mobile/src/hooks/useTimezone.ts:27-30), index.tsx:218, 313-314; entry form entry.tsx:64-88. A home card must
+      do the same per row (two rows can have different todays).
+  M2  A day outside my scored days has no action, only its sentence (index.tsx:1367-1369, 1547-1549).
+  M3  The check-in action is keyed by the day so last night's "sırada" does not survive midnight (index.tsx:1051).
+Writes
+  M4  Every entry write goes through useAddEntry (hooks/queries.ts:463-518): parking when the server is out of reach,
+      the hold/release of the parked copy, the flush after a success, the invalidation. A home card that posts with
+      api.addEntry directly loses all of it.
+  M5  `queued: true` is not "done": the three "sırada" messages (index.tsx:1493-1497, 1664-1669, 1393 + 1334-1341) and a
+      still-enabled "Geldim" while one is parked.
+  M6  A second "Geldim" while one is parked keeps the first tap's clientTime (index.tsx:1380-1388).
+  M7  After a check-in the server took: skipTodayCheckinReminder(id, tz) (index.tsx:1397), or the 06:30 poke rings for
+      a morning already counted. A "Geldim" on Home must call it too.
+  M8  A counter with challenge.proofRequired has no one-tap add (index.tsx:1690-1693); the entry form with its photo step
+      is the way (entry.tsx:236-299).
+  M9  The counter's cap: a chip over what is left is greyed, 'Günlük tavan doldu (…)' (index.tsx:1697-1711).
+  M10 Yes/no: the answer stays changeable after it is given, and YESTERDAY stays answerable ("Dün" / "Dün (boş kalmış)",
+      index.tsx:1552-1565). A "today only" home row must not be the only place left.
+  M11 Thrown-out days: no buttons, "İTİRAZLA DÜŞTÜ" and its sentence (index.tsx:1598-1612); check-in 'İtirazla düştü' +
+      sentence (1428, 1438); steps and screen-time variants (SPEC.md:1305-1309).
+  M12 Screen time: read by the phone where it can, never typed over a phone's day ('Bugünün değerini telefon okudu, elle
+      değiştirilemez.'; device_locked), and its permission path "Kullanım erişimi ver" (index.tsx:1743-1944).
+  M13 Steps: "Senkronla", "Beyan et" only when the phone cannot count, "Eksik günü yaz" (index.tsx:1068-1255).
+Itiraz
+  M14 The chip is offered only to an accepted player, while active and before disputesCloseAt, on a row of a player
+      still in the race (index.tsx:2057-2072, 2248); 'Geri çek', 'İtiraz ettin', "Kanıt ekle" 📸, 'Sil' (2449-2479).
+  M15 The owner's clock is visible on the row (disputeStatusText, index.tsx:1968-1984) and the page says
+      'Kanıt bekleniyor' while the result is held (364-366, 508).
+  M16 The itiraz sheet's errors are announced to a screen reader (index.tsx:2134-2139).
+Reminders and notifications
+  M17 The reminder re-plan after accept / decline / leave / cancel (hooks/queries.ts:401-427) and after a drain or a
+      pull's flush (NotificationBridge.tsx:391; queries.ts:574).
+  M18 Notification taps and Gelen rows open `/challenge/${id}` and `/challenge/${id}/results`
+      (apps/mobile/src/services/notifications.ts:256-272; (tabs)/inbox.tsx:124-150; NotificationBridge openRoute 73-79):
+      the two routes and their `id` (and `invite`) parameters must stay.
+  M19 Nothing asks for the notification permission out of nowhere: the bridge registers with askAgain false
+      (NotificationBridge.tsx:132); a button the user taps may ask.
+  M20 The unread badge and its spoken label on the Gelen tab ((tabs)/_layout.tsx:36-44, 72-78; tabsLayout.test.tsx:66, 83).
+Home
+  M21 The banners above the list: UpdateBanner, OtaReadyCard, PermissionBanner, BatteryBanner, ClockSkewCard
+      ((tabs)/index.tsx:141-145).
+  M22 States: loading (149-155); the error card "Liste gelmedi" / 'Çelınclar yüklenemedi.' / "Tekrar dene" (157-173);
+      the offline section "Son bilinen hali" 📴 with the kept check-in çelınclar when there is no list (97-103;
+      screens.test.tsx:3582) - a cold morning with the server asleep must still reach "Geldim";
+      invitations with "Kabul" ✅ / "Reddet" 🚫, only while a yes can still go through (stillJoinable, 76-78; InviteCard 552-711);
+      "Başlamadı" çelınclar; "Bitenler" (the newest 5) + `Hepsini gör (${past.length})` -> /history;
+      the empty state with its two cases, no kanka yet / no çelınc yet (284-315, t('home_empty', level));
+      the way to open a çelınc (FAB 318-324; now the "+" of the bar).
+  M23 Pull-to-refresh sends the parked entries first, then reads (112-115).
+  M24 The device's own step count and "Senkronla" / "İZİN VER" (StepsHeader 454-510) - or another home for them.
+Çelınc page
+  M25 The stale note 'Sunucuya ulaşamıyorum, gördüğün son bilinen hali.' (+ ' Girişin sıraya alınır, bağlantı gelince
+      gider.') (index.tsx:415-420) and the saved copy a check-in çelınc opens on with no server (queries.ts:99-127).
+  M26 The answering states of somebody not yet in: "Varım" / "Yokum" (784, 791), "Katıl" (848), and the closed-invite text.
+  M27 The footer actions and their confirmations: "Sonuçları gör" 🏆 on a finished one, "İptal et" (creator), "Ayrıl"
+      (2796-2850). The mockup's three dots have to hold them.
+  M28 "Kanka çağır" only while canInvite (isPlayer && !settling && joinable, index.tsx:403); friends only on the server
+      (requireFriend, routes/challenges.ts:155-161, invite 785-894).
+  M29 The rival's zone is shown when it is not mine (ParticipantView.timezone, types.ts:436-443): it is what makes a
+      00:30 "morning" check-in questionable.
+Result
+  M30 A tie has no winner and nobody is "the loser" among the co-leaders; a player behind the tie lost
+      (results.tsx:440-449). Rewards read 'Öndekilerin ödülü' then (519).
+  M31 Rematch states: the link when one exists ('Rövanşın sonucu' / 'Rövanş daveti sende' / 'Rövanşa git', 187-198),
+      rematch_exists / already_rematched handled as "it is there" (327-356), the greyed button + 'Rövanşa çağrılacak
+      kimse kalmadı.' (499, 877-881), the zone-short note (168-184), the toast naming who was invited (queries.ts:640-667).
+  M32 Sharing: Share.share with resultShareText, the web clipboard path 'Kopyalandı' / 'WhatsApp grubuna yapıştır gitsin.'
+      (results.tsx:524-554; shareText.ts:36-62).
+  M33 The states before a result exists or for somebody who left: 'Çelınca dön' / 'Listeye dön' / 'Tekrar dene' (402, 429),
+      LEFT_SUB (107-111).
+  M34 The one answer a loser may send ("Cevap ver", REPLY_CTA 201-205) and the tie's mutual one (TIE_CTA 208-212):
+      the server allows exactly one each.
+Copy
+  M35 Every string has three levels (SPEC.md:167-191; data.test.ts:384 pins the microcopy keys at three levels;
+      byLevel / t(key, level)). The mockup's sentences are one voice (they match level 2: 'Cevap ver', 'Gruba at').
+
+
+======================================================================
+11. SURPRISES, CONTRADICTIONS, HARDER / EASIER THAN IT LOOKS
+======================================================================
+  S1  HARDER: no call gives "today for me" across çelınclar; the list item has no entries
+      (apps/server/src/services/challengeViews.ts:397-425). Even the heading "Bugün iki işin var" cannot be counted
+      exactly from the list. The only existing guess, me.lastEntryAt's day (apps/mobile/src/services/reminders.ts:261), is
+      wrong for yes/no after a backfill, blind to which answer, and unmoved by a changed answer
+      (upsert keeps created_at, apps/server/src/services/entries.ts:216-234; lastEntryAt = MAX(created_at),
+      apps/server/src/services/challenges.ts:810-824).
+  S2  CONTRADICTION (the one the brief names): a late tap is stored as a row with value 0, and the button then reads
+      'Bugün geldin ✅' above the "Geç kaldın" text (index.tsx:1428 with 1398-1447; services/entries.ts:573-577).
+      And the button is live after the deadline and before the window opens: nothing on the client looks at
+      checkinWindowStart (only reminders.ts:260 and the wizard do). EASIER than it looks to fix: hiding "Geldim" after
+      the deadline needs no server change (2.4).
+  S3  HARDER: "+1" on Home is not always one tap. A counter çelınc that asks for a photo refuses a bare add
+      (services/entries.ts:462-469), and five of the seven counter types ask for one by default (table in 1).
+      "Su Bardağı Yarışı" does not by default, but its creator can switch it on.
+  S4  HARDER: there is no "undo +1". Taking one back is a DELETE of that entry's id (routes/entries.ts:209-235), which a
+      parked add does not have yet; and api.deleteEntry is typed { ok: true } although the server also sends the
+      standings (lib/api.ts:497-499).
+  S5  EASY TO GET BACKWARDS: in most yes/no types the good answer is a negative verb: "Yemedim" = value 1, "Yedim" =
+      value 0 (catalog.ts:217-218; index.tsx:1477-1480 explains the bug this once caused).
+  S6  CONTRADICTION in the code about the rematch: the route invites friends only on purpose
+      (apps/server/src/routes/social.ts:143-178), the copy comment next to it says "The rematch goes to the whole old
+      line-up, winner included." (challengeViews.ts:768-772), and the invite copy has a 'won' role for the winner
+      (social.ts:544-546). The friends-only rule is pinned by SPEC.md:519-520, audit.test.ts:680-724,
+      challenges.test.ts:2930-2943 and screens.test.tsx:5495-5592. EASIER than it looks on the server: accept has no
+      friendship check, so removing four lines (171-174) is the whole rule change; the rest is tests, SPEC and the
+      LEFT_OUT_NOTE copy.
+  S7  The results never list who a rematch WOULD invite, only a count and who is left out (social.ts:592-600); deleted
+      and blocked players are skipped silently, so circles drawn from the standings can show one too many.
+  S8  "Yarın 06.45'te dürt beni" is partly there already: a 06:30 poke exists for every check-in morning
+      (reminders.ts:131, 421-457), invisible on the çelınc screen. And a naive one-off dies at the next foreground:
+      syncReminders cancels everything of its kind first (reminders.ts:301-308).
+  S9  Without notification permission the reminder service does nothing and says nothing (reminders.ts:56-75); the only
+      hint in the app is Home's PermissionBanner, which can be dismissed for good (StorageKeys.dismissedNotifCard).
+  S10 After "Bugün yandı" nothing from the server will speak about tomorrow: the daily reminder skips a check-in past its
+      deadline (services/challenges.ts:1884-1902) and the mid-day nudge never touches check-in çelınclar (2139).
+      Tomorrow's wake-up is the phone's 06:30 poke alone.
+  S11 challenge.dailyTarget is a dead field: accepted, stored, served, never sent by the app and never shown
+      (schemas.ts:345; routes/challenges.ts:514; types.ts:395; lib/api.ts:453). No target exists for a steps bar.
+  S12 summary.participants also holds people who are not playing (invited, declined, left) with rank 0
+      (services/challenges.ts:873-889): "the first row" is the leader only after filtering to accepted.
+  S13 A screen-time score leaves today out while the çelınc runs (services/challenges.ts:719-736): its "sen …" number
+      is yesterday's average, and typing today's value does not move the row.
+  S14 No objection list and no deep link: itiraz notifications and Gelen rows open the çelınc screen only
+      (inbox.tsx:124-150); GET /me/inbox cannot filter by type (services/notifications.ts:150-163). A home "Bak >" row
+      built from the inbox can be stale (3.5).
+  S15 Objecting needs an entry id, which only a çelınc's feed has (3.6): "objecting from the home screen" is a feed
+      read plus a reason sheet, not a button.
+  S16 The mockup's formats and words do not exist in code: dot times ("07.22"), a weekday alone, number words ("iki"),
+      rank words ("İkincisin"), "N gün kaldı", short type names ("Erken Kalkan"), "Kahvaltı borcun var" (the reward is free
+      text). All new copy, each at three levels if the house rule holds (M35).
+  S17 The two-circle result is head to head; data allows 16 players and a result with no winner (6.3).
+  S18 The grid is not served (9): beyond 40 entries it needs feed pages, and rivals' days live in their own zones.
+  S19 Mutation hooks take the çelınc id when called (useAddEntry(id), useDispute(id)): a home card needs one child
+      component per çelınc row, not one hook with a variable id.
+  S20 Saved offline copies exist for check-in çelınclar only, five at most (savedDetails.ts:26, 52): offline, Home can
+      offer "Geldim" but not a yes/no or a "+1" row with its state (the write itself would still be parked).
+  S21 A çelınc can stay `active` after its end (the phones' hour, an itiraz waiting up to 12 h): a "days left" row needs
+      a state for "bitti, sonuç bekleniyor" (ChallengeCard.tsx:84 has it today).
+  S22 The server's clock decides a check-in's minute; the phone's can differ (utils/serverClock.ts): "Şu an 07.22" and
+      "the hour has passed" should be read from serverNow(), in the çelınc's zone.
+  S23 EASIER: the write's own answer { entry, standings } is enough to repaint a home row at once, and every entry
+      write already invalidates the lists and the detail.
+  S24 EASIER: the mockup's "Cevap ver" and "Gruba at" are today's level-2 strings (results.tsx:203, 884).
+
+
+======================================================================
+12. OPEN QUESTIONS (could not be settled by reading)
+======================================================================
+  Q1  Today's state on Home: N detail reads (2.6 (1)) or a new field on the list item (2.6 (2), a contract change)?
+      How many hand çelınclar a real account has at once decides it; no data on that in the repo.
+  Q2  Is a late tap wanted at all once "Geldim" disappears after the deadline? (The server keeps accepting it; old
+      apps keep sending it.) And what should the card say before the window opens (03:50 on an erken_kus)?
+  Q3  "Yarın 06.45'te dürt beni": a second ring after the existing 06:30, a replacement of it for that morning, or
+      only a visible confirmation of what already rings? What does the button do when "Saatli çelınc uyarıları" is off,
+      and on the last morning (no tomorrow)? Does exact-time delivery hold on a phone in battery saving (not testable here)?
+  Q4  The home itiraz row: is a possibly stale row from the inbox acceptable, or must it be exact (details or a new
+      server list)? Which of the four "pending" kinds (3.4) earn a row: only (a), or also "called to look" (c)?
+  Q5  Objecting from Home: which entry does the row offer to question (the rival's newest? today's?), and is a feed
+      read per row acceptable, or only on demand?
+  Q6  Rematch for everybody: do ex-kankalar who unfriended get invited (the removed comment's worry)? Do players who LEFT
+      the old çelınc count as "played"? Do zone-short friends stay out? Should the results list the invitees?
+  Q7  The result picture with more than two players or with a tie: who are the two circles?
+  Q8  The grid for long or large çelınclar (up to 16 x 61): scroll, cut, or a different picture? And for metrics that
+      are numbers, not ticks?
+  Q9  Do the new sentences need all three levels (M35), or does the new look speak with one voice?
+  Q10 Whether another mapper's scope (theme, tab bar, avatar circles) changes the accessibility strings pinned in
+      tabsLayout.test.tsx and screens.test.tsx; not looked at here.
+  Q11 Not read in full for this map: apps/mobile/src/app/(app)/challenge/new.tsx (the wizard), focus/[id].tsx, taunt.tsx,
+      history.tsx, the friends and profile tabs, services/inboxNotifier.ts and backgroundWork.ts beyond the lines cited,
+      and the server's friends / users / auth routes. Line numbers of functions in apps/server/src/services/challenges.ts
+      were checked by search; bodies were read only where quoted.

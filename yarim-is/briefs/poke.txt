@@ -1,0 +1,91 @@
+TASK "poke": "YARIN 06.45’TE DÜRT BENİ" - A REMINDER THE READER ASKS FOR
+========================================================================
+Read first: briefs/common.txt. Then maps/data.txt section 4 whole (what the
+phone schedules by itself, what the server sends, and 4.3: three honest shapes
+of this feature - you build shape B), apps/mobile/src/services/reminders.ts
+whole and its tests src/__tests__/reminders.test.ts.
+
+You own apps/mobile/src/hooks/tomorrowPoke.ts (today a stub that always answers
+{ state: 'none' }), apps/mobile/src/services/reminders.ts, and a new
+apps/mobile/src/services/tomorrowPoke.ts for the store. A storage key goes into
+apps/mobile/src/lib/storage.ts next to the others (the one shared file you may
+add a line to). New tests: src/__tests__/tomorrowPoke.test.tsx, and additions
+to reminders.test.ts.
+Docs: the reminders passage of SPEC.md (grep "reminders.ts", "Saatli çelınc
+uyarıları"), one sentence in README.md where it explains the check-in
+reminder.
+
+WHAT IT IS
+On a check-in çelınc the phone already rings 30 minutes before every deadline.
+The owner's drawing adds, on the card of a morning that was missed, a button:
+"Yarın 06.45’te dürt beni" - one extra ring, 15 minutes before the NEXT day's
+deadline, because the reader asked. Another implementer draws the button on the
+çelınc screen's today card right now, against the TYPES in
+hooks/tomorrowPoke.ts. Those types are the contract and are final:
+  useTomorrowPoke({ challengeId, title, day, deadline, tz }) ->
+    { state: 'none' }
+    { state: 'offer',   day, at, busy, set() }
+    { state: 'set',     day, at, busy, clear() }
+    { state: 'blocked', day, at, reason: 'permission' | 'switch', fix() }
+  day = the day key it would ring on (the caller passes the reader's next
+  check-in day, null when the çelınc has none left); at = "HH:mm", 15 minutes
+  before `deadline`, in the zone `tz`.
+
+THE HOOK'S ANSWERS
+  none      the web (no local notifications); the notification module cannot
+            load; day is null; the ring's instant is not in the future any more
+  blocked   reason 'permission': notifications are denied for the app
+            (pushPermissionStatus() === 'denied'); fix() opens the system
+            settings (openAppSettings, as PermissionBanner does).
+            reason 'switch': this phone's "Saatli çelınc uyarıları" is off
+            (deviceRemindersEnabled() false); fix() opens the app's Ayarlar.
+  offer     it can be set. set(): when the permission was never asked, ask now
+            (registerForPush({ askAgain: true })); if the answer is no the state
+            becomes blocked/permission; else store the wish and re-plan the
+            reminders so it is really scheduled before the promise resolves.
+  set       the wish for exactly this çelınc and day is stored. clear() drops
+            it and re-plans.
+  The state is re-read when the app returns to the foreground (the reader may
+  have changed the permission in the system settings) and after set / clear.
+  A promise that silently does nothing is the failure to avoid: never answer
+  'set' when nothing will ring.
+
+THE STORE AND THE SCHEDULE (shape B of the map)
+  syncReminders cancels every notification of ours and plans the whole set
+  again on every refresh, so a one-off scheduled once would vanish at the next
+  foreground. Therefore: the WISH is stored (per account, like the other
+  per-account data in lib/storage.ts: çelınc id + day key), and syncReminders
+  plans it with the rest, with an identifier of its own beside
+  koydum-checkin-<id>-<day>.
+  It is planned only when: the çelınc is still in the list the refresh reads and
+  the reader still plays it, the day is one of the reader's check-in days, the
+  instant (zonedInstant of that day, deadline minus 15 minutes, in the çelınc's
+  myTimezone) is after now, at or after the start and before the end. A wish
+  whose day has passed, or whose çelınc is gone, is REMOVED from the store by
+  the refresh (no stale wishes for ever).
+  It obeys what the other reminders obey: the cap of 60 (it is among the
+  soonest, so it survives the cut), the "Saatli çelınc uyarıları" switch (off:
+  nothing planned; the wish stays stored so the 'blocked/switch' state can say
+  why), logout (clearReminders: notifications AND that account's wishes), the
+  owner account only.
+  When the reader checks in on that day before it rings, it must not ring:
+  skipTodayCheckinReminder cancels that day's 30-minute poke today; it has to
+  cancel the asked one too.
+  The automatic 30-minute poke of that morning STAYS: the phone rings at 06.30
+  and at 06.45. Say so in your report (the owner may prefer one ring).
+  The notification: channel, sound and data as the check-in poke has them (a
+  tap opens the çelınc); title and body at the reader's level, three levels,
+  saying that it is the poke they asked for and that 15 minutes are left, with
+  the çelınc's title. Level 1 without "lan" and without 🍆.
+
+TESTS
+  reminders.test.ts already pins which days get a check-in poke and the switch:
+  the new slot fits in without changing those. Add: planned at deadline - 15 on
+  the wished day only; not planned once past, once checked in, outside the
+  reader's days, after the end, with the switch off, on the web; survives a
+  second refresh; removed from the store when its day passed or the çelınc left
+  the list; another account's wish is not planned and not deleted; the cap.
+  tomorrowPoke.test.tsx: each state of the hook and each transition (offer ->
+  set -> clear; undetermined permission asked and refused -> blocked; denied;
+  switch off; foreground re-read), with the services mocked.
+  screens.test.tsx is not yours.

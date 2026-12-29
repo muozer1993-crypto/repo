@@ -1,0 +1,284 @@
+diff --git a/apps/mobile/src/lib/storage.ts b/apps/mobile/src/lib/storage.ts
+index 63f6b78..1b556b3 100644
+--- a/apps/mobile/src/lib/storage.ts
++++ b/apps/mobile/src/lib/storage.ts
+@@ -95,6 +95,8 @@ export const StorageKeys = {
+   dismissedNotifCard: 'koydum.dismissedNotifCard',
+   /** the last detail of each running check-in çelınc, for one account (see services/savedDetails) */
+   savedDetails: 'koydum.savedDetails',
++  /** the pokes a reader asked for ("Yarın 06.45’te dürt beni"), each with its account (see services/tomorrowPoke) */
++  askedPokes: 'koydum.askedPokes',
+   /**
+    * '1' once this install has shown the notification permission dialog. Kept on
+    * logout: the permission belongs to the phone, not the account.
+diff --git a/apps/mobile/src/services/reminders.ts b/apps/mobile/src/services/reminders.ts
+index 2245785..73c2534 100644
+--- a/apps/mobile/src/services/reminders.ts
++++ b/apps/mobile/src/services/reminders.ts
+@@ -5,7 +5,16 @@ import type { ApiClient } from '@/lib/api';
+ import { StorageKeys, getItem, removeItem, setItem } from '@/lib/storage';
+ import { localNotifications, type LocalNotifications } from '@/services/expoNotifications';
+ import { ANDROID_CHANNEL_ID, ensureAndroidChannel, installNotificationHandler } from '@/services/notifications';
++import { currentOwnerId, ownerOfToken } from '@/services/offlineQueue';
+ import { saveChallengeDetail, syncSavedWithList } from '@/services/savedDetails';
++import {
++  addPokeWish,
++  forgetPokeWishes,
++  pokeWishes,
++  prunePokeWishes,
++  removePokeWish,
++  type PokeWish,
++} from '@/services/tomorrowPoke';
+ import {
+   clampToMyDays,
+   cutShortOn,
+@@ -15,6 +24,7 @@ import {
+   safeTodayKey,
+   zonedInstant,
+ } from '@/utils/datetime';
++import { ASKED_POKE_MINUTES, askedPokeInstant } from '@/utils/tomorrowPoke';
+ 
+ /**
+  * Local reminders scheduled on the device itself.
+@@ -34,6 +44,13 @@ import {
+  * they were merely invited to, and an unanswered invite has no deadline to miss.
+  * Nor does one still waiting for a second yes: it has not started.
+  *
++ * A fourth rings only for somebody who asked: "Yarın 06.45’te dürt beni" on a
++ * check-in çelınc's card, a quarter of an hour before the next day's deadline
++ * and on top of that day's own half-hour poke. Every refresh clears what is
++ * scheduled and plans it again from the list, which knows nothing of it, so
++ * the wish is kept on the phone (services/tomorrowPoke) and planned with the
++ * rest; the same switch, cap and logout apply to it.
++ *
+  * `expo-notifications` is reached through `services/expoNotifications` rather
+  * than imported: the barrel throws at import time in Expo Go on Android, and a
+  * reminder is never worth taking the app down for.
+@@ -126,6 +143,11 @@ export interface ReminderChallenge {
+   tz: string;
+   /** the reader's scored days (`ChallengeSummary.myDays`); absent from an older server */
+   myDays?: ChallengeSummary['myDays'];
++  /**
++   * The days the reader asked a later poke for on top of this çelınc's own
++   * (services/tomorrowPoke), each with the deadline the card showed them.
++   */
++  asked?: readonly Pick<PokeWish, 'day' | 'deadline'>[];
+ }
+ 
+ const MINUTES_BEFORE_DEADLINE = 30;
+@@ -145,6 +167,11 @@ function checkinIdentifier(challengeId: string, dayKey: string): string {
+   return `koydum-checkin-${challengeId}-${dayKey}`;
+ }
+ 
++/** The poke the reader asked for that day, beside the çelınc's own: either can be taken back alone. */
++function askedIdentifier(challengeId: string, dayKey: string): string {
++  return `koydum-asked-${challengeId}-${dayKey}`;
++}
++
+ /**
+  * Today's slots the reader checked in for on this phone. A refresh that read
+  * the list just before the check-in landed would put the slot right back.
+@@ -153,6 +180,14 @@ function checkinIdentifier(challengeId: string, dayKey: string): string {
+  */
+ const checkedInHere = new Set<string>();
+ 
++/**
++ * What the last list read in this run of the app knew of the çelınclar it
++ * sets reminders for, and whose list it was. A poke asked for on a çelınc's
++ * card is checked against it there and then (`askedRing`): the card knows the
++ * day and the hour, not where the çelınc ends.
++ */
++let lastList: { ownerId: string | null; byId: Map<string, ReminderChallenge> } | null = null;
++
+ /** False once the reader switched the alerts off in Ayarlar; on until then. */
+ export async function deviceRemindersEnabled(): Promise<boolean> {
+   return (await getItem(StorageKeys.deviceRemindersOff)) !== '1';
+diff --git a/apps/mobile/src/services/tomorrowPoke.ts b/apps/mobile/src/services/tomorrowPoke.ts
+new file mode 100644
+index 0000000..f701344
+--- /dev/null
++++ b/apps/mobile/src/services/tomorrowPoke.ts
+@@ -0,0 +1,136 @@
++import { addDays } from '@koydum/shared';
++
++import { StorageKeys, getJson, setJson } from '@/lib/storage';
++
++/**
++ * The pokes a reader asked for ("Yarın 06.45’te dürt beni"), kept on the phone.
++ *
++ * Every refresh of the phone's reminders cancels all of them and plans the
++ * whole set again from the çelınc list (services/reminders). The list knows
++ * nothing of a poke somebody asked for by hand, so one that was only scheduled
++ * was gone the next time the app came to the front. What is kept here is the
++ * wish; the refresh plans it with the rest, and drops it once it can no longer
++ * ring.
++ *
++ * Each wish belongs to the account that made it. Two accounts on one phone can
++ * play the same çelınc, and one's wish must not ring for the other, nor be
++ * thrown away by the other's refresh because its çelınc is not on their list.
++ * A logout takes the leaving account's wishes with its alarms
++ * (`clearReminders`).
++ */
++
++export interface PokeWish {
++  challengeId: string;
++  /** the day it is for, as a day key in the zone the çelınc counts the reader's days in */
++  day: string;
++  /**
++   * That day's deadline as the card showed it, "HH:mm". Kept with the wish so
++   * the phone rings at the hour the reader was promised, whatever a later
++   * list makes of the day.
++   */
++  deadline: string;
++}
++
++interface StoredWish extends PokeWish {
++  /** the account that asked (the stored profile's id) */
++  ownerId: string;
++}
++
++/** A reader asks for the next morning of a çelınc or two; this only keeps a broken caller from filling the storage. */
++const MAX_WISHES = 40;
++
++let chain: Promise<unknown> = Promise.resolve();
++
++/**
++ * One read-modify-write at a time: a wish stored while a refresh writes back
++ * the ones it kept would otherwise be lost with it.
++ */
++function serially<T>(task: () => Promise<T>): Promise<T> {
++  const run = chain.then(task, task);
++  chain = run.catch(() => {});
++  return run;
++}
++
++function sameWish(a: PokeWish, b: Pick<PokeWish, 'challengeId' | 'day'>): boolean {
++  return a.challengeId === b.challengeId && a.day === b.day;
++}
++
++async function readAll(): Promise<StoredWish[]> {
++  const stored = await getJson<unknown>(StorageKeys.askedPokes);
++  if (!Array.isArray(stored)) return [];
++  // cut short, or written by another build: the refresh must not throw on it
++  return stored.filter(
++    (item): item is StoredWish =>
++      typeof item?.ownerId === 'string' &&
++      typeof item.challengeId === 'string' &&
++      typeof item.day === 'string' &&
++      typeof item.deadline === 'string'
++  );
++}
++
++/**
++ * A wish nobody can still be waiting for, whoever made it. Its çelınc's zone
++ * is not known here, so it goes by the calendar alone: every zone is past a
++ * day two UTC dates later. The account's own refresh is more exact and has
++ * dropped its wishes long before; this is for the ones no refresh looks at
++ * (an account that never signed in here again, alerts switched off for weeks).
++ */
++function longGone(wish: PokeWish, now: Date): boolean {
++  return wish.day < addDays(now.toISOString().slice(0, 10), -1);
++}
++
++async function writeIfChanged(before: StoredWish[], after: StoredWish[]): Promise<void> {
++  if (JSON.stringify(after) === JSON.stringify(before)) return;
++  await setJson(StorageKeys.askedPokes, after.slice(-MAX_WISHES));
++}
++
++/** The wishes `ownerId` has made on this phone. */
++export function pokeWishes(ownerId: string): Promise<PokeWish[]> {
++  return serially(async () =>
++    (await readAll())
++      .filter((item) => item.ownerId === ownerId)
++      .map(({ challengeId, day, deadline }) => ({ challengeId, day, deadline }))
++  );
++}
++
++/** Keeps `wish` for `ownerId`; one for the same çelınc and day is replaced. */
++export function addPokeWish(ownerId: string, wish: PokeWish, now: Date = new Date()): Promise<void> {
++  return serially(async () => {
++    const all = await readAll();
++    const others = all.filter((item) => !(item.ownerId === ownerId && sameWish(item, wish)) && !longGone(item, now));
++    await writeIfChanged(all, [
++      ...others,
++      { ownerId, challengeId: wish.challengeId, day: wish.day, deadline: wish.deadline },
++    ]);
++  });
++}
++
++/** `ownerId` no longer wants the poke for that day of that çelınc. */
++export function removePokeWish(ownerId: string, challengeId: string, day: string): Promise<void> {
++  return prunePokeWishes(ownerId, (wish) => !sameWish(wish, { challengeId, day }));
++}
++
++/**
++ * Keeps of `ownerId`'s wishes only the ones `keep` says yes to, and of
++ * everybody's only the ones whose day is not long gone. Another account's
++ * wish is otherwise left as it is: this account's list says nothing about it.
++ * With no account, only the long gone go.
++ */
++export function prunePokeWishes(
++  ownerId: string | null,
++  keep: (wish: PokeWish) => boolean,
++  now: Date = new Date()
++): Promise<void> {
++  return serially(async () => {
++    const all = await readAll();
++    await writeIfChanged(
++      all,
++      all.filter((item) => !longGone(item, now) && (item.ownerId !== ownerId || keep(item)))
++    );
++  });
++}
++
++/** Every wish of `ownerId` goes with its session (logout, account deletion, a 401 in the background). */
++export function forgetPokeWishes(ownerId: string): Promise<void> {
++  return prunePokeWishes(ownerId, () => false);
++}
+diff --git a/apps/mobile/src/utils/tomorrowPoke.ts b/apps/mobile/src/utils/tomorrowPoke.ts
+new file mode 100644
+index 0000000..d214892
+--- /dev/null
++++ b/apps/mobile/src/utils/tomorrowPoke.ts
+@@ -0,0 +1,41 @@
++import { addDays } from '@koydum/shared';
++
++import { zonedInstant } from '@/utils/datetime';
++
++/**
++ * The clock of "Yarın 06.45’te dürt beni": when the poke a reader asked for
++ * rings. Pure, and in a file of its own, because two places must agree to the
++ * minute: the card that promises the hour (hooks/tomorrowPoke) and the service
++ * that sets the alarm (services/reminders).
++ */
++
++/** How long before the deadline it rings. The reminder every check-in gets by itself comes at 30. */
++export const ASKED_POKE_MINUTES = 15;
++
++function minutesOf(hhmm: string): number | null {
++  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
++  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
++}
++
++/** "07:00" → "06:45", the hour the card names; null when `deadline` is no clock time. */
++export function askedPokeTime(deadline: string): string | null {
++  const minutes = minutesOf(deadline);
++  if (minutes === null) return null;
++  const at = (minutes - ASKED_POKE_MINUTES + 1440) % 1440;
++  return `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
++}
++
++/**
++ * The instant a poke asked for `day` rings: `ASKED_POKE_MINUTES` before that
++ * day's `deadline` on the clock of `tz`, the zone the çelınc counts the
++ * reader's days in. A deadline in the first quarter of an hour after midnight
++ * is poked the evening before, as the half-hour reminder is. Null when the day
++ * or the hour cannot be read.
++ */
++export function askedPokeInstant(day: string, deadline: string, tz: string): Date | null {
++  const minutes = minutesOf(deadline);
++  if (minutes === null) return null;
++  const at = minutes - ASKED_POKE_MINUTES;
++  const wall = (at + 1440) % 1440;
++  return zonedInstant(at < 0 ? addDays(day, -1) : day, Math.floor(wall / 60), wall % 60, tz);
++}

@@ -1,0 +1,1921 @@
+KOYDUM MOBILE: THE DESIGN SYSTEM AND THE NAVIGATION AS THEY ARE
+================================================================
+Base: commit 214849f, branch claude/yeni-dil, read from the plain copy only.
+All paths below are relative to /tmp/claude-0/s/553709533056/scratchpad/gorunus/base.
+Nothing was changed in that copy. This is a map for the redesign of three screens
+(home, the çelınc page, the result screen); it describes what exists, not what to build,
+except where a question asked "what would it take".
+
+Conventions
+  - file:line means the line in the base copy. A list "file: 12, 40, 77" is the same file.
+  - Turkish strings are quoted exactly as in the code. Sample person names that appear in
+    test fixtures and in the e2e story are replaced by <ad> (a display name) or
+    <kullanıcı> (a username): this file carries no names.
+  - "H" = home  apps/mobile/src/app/(app)/(tabs)/index.tsx (772 lines)
+    "C" = çelınc page  apps/mobile/src/app/(app)/challenge/[id]/index.tsx (2939 lines)
+    "R" = result screen  apps/mobile/src/app/(app)/challenge/[id]/results.tsx (1268 lines)
+  - Counts of JSX call sites come from a TypeScript-AST scan of every non-test .tsx under
+    apps/mobile/src (1508 JSX elements). A call site is cited by the line of its opening tag.
+  - Level = the reader's "adamlık seviyesi" (useLevel(): 1 nazik, 2 delikanlı, 3 ağır abi;
+    apps/mobile/src/store/auth.ts:293-295, default 2). byLevel(level, a, b, c) picks a string
+    (apps/mobile/src/utils/levelCopy.ts:11-15); t(key, level) reads packages/shared/src/copy.ts.
+
+Contents
+  0. Checks that were run
+  A. Theme tokens
+  B. Components, every file in apps/mobile/src/components (30 files)
+  C. Navigation shell
+  D. How the three screens use the system (with counts)
+  E. Answers to the eight questions (numbered 1 to 8)
+  F. What a rewrite must not lose
+  G. Surprises
+  H. Tests that pin what is mapped here
+  I. Open questions
+
+
+0. CHECKS THAT WERE RUN
+-----------------------
+  a) In the base copy, one file only:
+       cd apps/mobile && npx jest src/__tests__/tabsLayout.test.tsx --testTimeout=60000
+     PASS, 4 of 4. The run left no new file in the copy.
+  b) Everything else in the base copy was reading (ls, grep, awk, node scripts over my own
+     scan output). No other jest or vitest file was run there. No export, no e2e run.
+  c) A tab-bar experiment in a PRIVATE scratch copy of apps/mobile (outside the base, since
+     removed; the experiment files are kept in
+     /tmp/claude-0/s/553709533056/scratchpad/sysmap-tools/tabbar-experiment/).
+     It answers question 1 by execution, not only by reading. Each run was one jest file:
+       expTabs.test.tsx, first try     FAILED TO LOAD: the test imported the package root
+                                       'expo-router' ("SyntaxError: Cannot use import statement
+                                       outside a module", from standard-navigation)
+       expTabs.test.tsx, second try    FAILED TO LOAD: it imported the app's (app)/_layout.tsx,
+                                       which imports the package root
+       expTabs.test.tsx, third try     PASS 9 of 9: an overlay "+" and a custom tabBar each
+                                       keep the four tabs' roles, names, selected flags and
+                                       hrefs; "+" is one button; pressing it opens the wizard
+                                       over the tabs and back returns to the same tab; a fifth
+                                       Tabs.Screen without a route file is dropped with a warning
+       tabsLayout.test.tsx, UNCHANGED, against the real layout with an overlay "+" that
+       navigates through useNavigation()                      PASS 4 of 4
+       expPlusNav.test.tsx (same layout: "+" opens the wizard through the parent stack,
+       back returns to the Kankalar tab)                      PASS 1 of 1
+       tabsLayout.test.tsx, UNCHANGED, against the same layout importing `router` from
+       'expo-router'                                          FAILED TO LOAD (same SyntaxError)
+       a copy of that test with jest.mock('expo-router', ...) added    PASS 4 of 4
+     (Once, two of these small files were given to jest in one command; every other run was
+     a single file.)
+  d) The contrast figures in E.4 were computed with the WCAG formula that
+     apps/mobile/src/__tests__/theme.test.ts:10-22 uses.
+  e) After the work: no file in the base copy is newer than the copy itself (checked with
+     find -newer against SPEC.md, node_modules excluded).
+
+
+A. THEME TOKENS
+---------------
+File: apps/mobile/src/theme/tokens.ts (103 lines). apps/mobile/src/theme/index.ts:1 re-exports it.
+Its header comment (tokens.ts:1-3): "KOYDUM visual language: dark, loud, neon. Everything is
+built from these tokens." SPEC.md:939 names it "(dark neon)"; SPEC.md:1418-1426 (section 3.7,
+"Visual language") fixes the palette values.
+
+Colors (tokens.ts:4-39)
+  bg #0B0B0F (page)            surface #16161D (cards, sheets)   surfaceHigh #1F1F29 (raised/pressed)
+  border #2A2A36 (hairlines)   accent #FF3D71 ("the brand pink — CTAs, winner, shame")
+  accentDim #7A1B34            yellow #FFD400   yellowDim #6B5900
+  success #2EE59D  successDim #12513A   danger #FF4D4D  dangerDim #5C1B1B   info #4D9BFF
+  text #F5F5F7   textMuted #9A9AA5   textFaint #868692 (comment 26-31: must keep 4.5:1 on bg,
+  surface and surfaceHigh and stay below textMuted)   bronze #CD7F32 (third place)
+  black #000000  white #FFFFFF  scrim rgba(0,0,0,0.72)
+Spacing (43-51)   xs 4, sm 8, md 12, lg 16, xl 24, xxl 32, xxxl 48
+Radius (53-59)    sm 8, md 14, lg 20, xl 28, pill 999
+FontSize (61-71)  micro 11, tiny 12, small 14, body 16, lead 18, title 22, big 28, huge 36, giant 52
+FontWeight (73-79) regular 400, medium 500, semibold 600, bold 700, black 900
+Shadow (82-97)
+  card        black, opacity 0.4, radius 12, offset 0/6, elevation 6
+  glowAccent  shadowColor Colors.accent, opacity 0.5, radius 16, offset 0/0, elevation 10
+              (tokens.ts:90-96; this is "the red glow")
+Layout (99-103)   maxWidth 640, tabBarHeight 62, headerHeight 56
+  Layout.headerHeight has no user anywhere. Layout.tabBarHeight is read only by the tab layout
+  (apps/mobile/src/app/(app)/(tabs)/_layout.tsx:63). Layout.maxWidth is read by
+  apps/mobile/src/components/Screen.tsx:128, Sheet.tsx:120, Toast.tsx:236 and
+  apps/mobile/src/app/onboarding.tsx:88, 244, 281.
+No custom font is loaded: the app draws in the system font (expo-font is a dependency in
+apps/mobile/package.json:19 but nothing calls it). The only fontFamily in the source is a
+monospace for the invite code (apps/mobile/src/app/(app)/(tabs)/friends.tsx:572) and for the
+error text of the root ErrorBoundary (apps/mobile/src/app/_layout.tsx:126). There is no light
+theme (apps/mobile/app.json "userInterfaceStyle": "dark"; SPEC.md:880).
+
+What the redesign's numbers meet in the tokens
+  page #0B0B0F = Colors.bg and cards #16161D = Colors.surface: unchanged values.
+  corners 20-22: Radius.lg is 20 (Card), Radius.xl 28 (Sheet top, TauntBubble). No token is 22.
+  thin divider: Colors.border #2A2A36; contrast 1.39:1 on bg and 1.27:1 on surface (computed),
+  so it is a hairline, not something that carries meaning on its own.
+  Raw colours outside the tokens (complete list): Screen.tsx:100 (the top gradient),
+  TauntBubble.tsx:32, 48, 77, Standings.tsx:231 (my row, rgba(255,61,113,0.07)),
+  apps/mobile/src/app/(app)/challenge/[id]/taunt.tsx:781 (rgba(255,61,113,0.10)).
+
+
+B. COMPONENTS (apps/mobile/src/components, 30 files, 3130 lines)
+----------------------------------------------------------------
+For each: props (defaults), look, accessibility, and where the three screens use it.
+SPEC.md:940-945 (section 3.2) is the contract for this folder; docs/ARCHITECTURE.md:893
+calls it "tasarım sistemi".
+
+B.1 Text.tsx (113 lines)
+  Props (25-34): variant = 'body' (giant|huge|big|title|lead|body|small|tiny|micro|label),
+  color, muted, faint, bold, black, center, upper, plus every RN Text prop.
+  Variant styles (97-112):
+    giant 52/black/-1.5/lineHeight x1.18   huge 36/black/-1/x1.2   big 28/black/-0.6/x1.22
+    title 22/bold/-0.3/x1.25   lead 18/semibold/x1.35   body 16/regular/x1.4
+    small 14/regular/x1.4   tiny 12/medium/x1.35   micro 11/semibold/x1.3
+    label 11/black/letterSpacing 1.2/textTransform 'uppercase'/color textMuted (106-112;
+          no lineHeight of its own)
+  Upper-casing: `const caps = upper || variant === 'label';` (71). When caps, string children
+  go through upperTr (capitalised(), 52-56, 88); `upper` also adds textTransform 'uppercase'
+  (84). So variant "label" ALWAYS prints Turkish capitals, and `upper` does it for any variant.
+  fittedLineHeight (45-49): a style that sets fontSize without lineHeight gets
+  lineHeight = round(fontSize x 1.25), so İ, Ğ, Ş are not sliced.
+  Style order (75-87): base, variant, fitted line height, muted, faint, bold, black, center,
+  upper, color, style.
+  Pinned by components.test.tsx:491-523 ("Text line height fits the font size").
+
+B.2 Button.tsx (149 lines)
+  Props (20-29): title (string), variant = 'primary' (primary|secondary|ghost|danger|success|
+  yellow), size = 'md' (sm|md|lg|xl), loading, icon (an emoji string), fullWidth, style,
+  haptic = true, plus Pressable props (disabled, onPress, accessibilityLabel, ...).
+  Colours (31-47): primary accent/white, secondary surfaceHigh/text, ghost transparent/textMuted
+  with a 1 px border (135-138), danger danger/white, success success/black, yellow yellow/black.
+  Sizes (49-54): sm pad 8x12 font 12; md 12x16 font 14; lg 14x24 font 16; xl 18x24 font 18.
+  Look (128-148): pill (Radius.pill), minHeight 44 (133), fullWidth = alignSelf 'stretch',
+  pressed opacity 0.75 + scale 0.98, disabled opacity 0.4.
+  Label (109-121): numberOfLines 2, flexShrink 1, centred, weight black, letterSpacing 0.6,
+  textTransform 'uppercase' (118) AND `{upperTr(title)}` (120): EVERY Button title is drawn in
+  Turkish capitals, with no prop to turn that off. The icon is a separate Text, fontSize
+  font+2, marginRight 8, flexShrink 0 (106-108). Row maxWidth '100%' (148; comment 142-147).
+  Behaviour: accessibilityRole "button", accessibilityState { disabled, busy } (84-85);
+  haptic impact Medium on press, not on web (72-80); loading shows an ActivityIndicator
+  instead of the row (102-103) and disables the button (70).
+  SPEC.md:941 fixes the two-line label rule; components.test.tsx:186-212 pins it
+  (hostText('BAĞLANTIYI KOPYALA'), numberOfLines 2, textAlign center, flexShrink 1, icon
+  flexShrink 0, row maxWidth '100%').
+  144 call sites in 25 files. By variant/size: primary lg 21, primary md 13, primary sm 9,
+  primary xl 7, secondary sm 22, secondary md 17, secondary lg 5, ghost sm 18, ghost md 16,
+  ghost lg 1, success sm 3, danger md 3, danger lg 1, yellow lg 1, computed 7.
+
+B.3 Card.tsx (85 lines)
+  Props (6-37): children, onPress, style, edgeColor (a 4 px coloured LEFT border, 56),
+  padded = true (padding 16), glow, clip = true (overflow hidden), flat (no shadow),
+  accessibilityLabel (for a pressable card; replaces the children's texts).
+  Look (76-85): bg surface, borderRadius Radius.lg (20), 1 px border Colors.border.
+  Shadow (57): `flat ? null : glow ? Shadow.glowAccent : Shadow.card`.
+  Pressable only with onPress: role "button", pressed opacity 0.85 + scale 0.995 (64-73).
+  Comments to keep in mind: a card that changes size or border while on screen must pass
+  clip={false} (14-24: on Android the clip made a tapped row stop painting), and `flat`
+  exists because a black shadow on #0B0B0F is invisible and costs an elevation outline (26-31).
+  72 call sites in 25 files; 37 pass edgeColor; 4 pass glow (see D.2).
+
+B.4 Chip.tsx (96 lines)  -- the "badges"
+  Props (6-16): label, icon, color = textMuted, filled, selected, onPress, style,
+  size = 'md' ('sm'|'md').
+  Look: an outlined pill in `color` (borderWidth 1), transparent unless filled/selected, then
+  solid `color` with black or white text by luminance (pickForeground, 75-84). sm: padding 3x8,
+  font 11; md: 5x12, font 12. Label weight black, letterSpacing 0.4, one line (39-48).
+  The Chip does NOT upper-case: capitals in chips are typed in the source (see D.4).
+  Pressable only with onPress: role "button", accessibilityLabel = `${icon} ${label}` or label,
+  accessibilityState { selected }, hitSlop 4 on every side (53-62, CHIP_SLOP 72; comment 65-71).
+  SPEC.md:945; components.test.tsx:87-128.
+  37 call sites in 14 files.
+
+B.5 Avatar.tsx (42 lines)  -- see E.4
+  Props (6-12): emoji, name, size = 44, ring, style. NO user id.
+  Draws `emoji || fallback` where fallback = first UTF-16 unit of the trimmed name through
+  toLocaleUpperCase('tr-TR'), or '?' (16, 30). Circle: bg surfaceHigh, 1 px Colors.border, or
+  2 px in `ring`; text fontSize size x 0.5, lineHeight size x 0.62; overflow hidden (35-41).
+  13 call sites in 11 files. No accessibility props of its own.
+
+B.6 Screen.tsx (131 lines)
+  Props (18-39): children, scroll, onRefresh (implies scroll), refreshing, glow, padded = true
+  (16 px sides), style, contentStyle, bottomInset = 0, safeBottom, keyboard.
+  Root (97, 126): flex 1, bg Colors.bg, paddingTop = insets.top.
+  glow (98-104, 130): a LinearGradient ['rgba(255,61,113,0.22)', 'rgba(255,61,113,0.02)',
+  'transparent'], absolute at the top, full width, 280 high, pointerEvents none. This is "the
+  crimson gradient at the top". It sits behind the content and under the status bar.
+  Body (61-71, 128): flex 1, width 100%, maxWidth 640, centred; paddingBottom = bottomInset
+  (+ insets.bottom when safeBottom and not scrolling).
+  Scroll (73-94, 129): the body is put INSIDE a full-width ScrollView (keyboardShouldPersistTaps
+  "handled", no scroll indicator) whose content container adds paddingBottom 32 (32 +
+  insets.bottom with safeBottom); RefreshControl in accent on a surface disc. So on a scroll
+  screen `bottomInset` is blank space at the END of the scrolled content, the scroll view
+  itself reaches the bottom edge of the route (the tab bar on a tab screen, the physical
+  bottom of the window on a stack screen), and only the content is capped at 640: the
+  gradient and the scroll area span the whole window on a wide browser.
+  keyboard (105-117): KeyboardAvoidingView, behavior keyboardBehavior() ('padding' on iOS and
+  Android, none on web: apps/mobile/src/utils/keyboard.ts), offset insets.top on iOS, 0 on
+  Android, plus the offline strip's height.
+  safeBottom is "Not for tab screens" (32-36; SPEC.md:942; docs/ARCHITECTURE.md:927-935).
+  Pinned by components.test.tsx:248-306 (keyboard) and 308-354 (bottom insets; the test finds
+  the body as the first host node whose style has maxWidth === Layout.maxWidth, line 322).
+  54 call sites; 9 pass glow.
+  Used: H :119 (glow, onRefresh, bottomInset 80). C :259, :274, :291 (guard states, scroll)
+  and :407 (scroll, glow, onRefresh, bottomInset 32). R :361, :376, :390, :419 (guards) and
+  :557 (scroll, glow, onRefresh, bottomInset 32).
+
+B.7 Sheet.tsx (136 lines)
+  Props (11-18): visible, onClose, title, children, scroll = true.
+  An RN Modal (67-72): transparent, 'slide' ('fade' on web), statusBarTranslucent,
+  onRequestClose = onClose. Backdrop Pressable in Colors.scrim, role "button",
+  accessibilityLabel "Kapat" (78-83). Panel (111-122): bg surface, top corners Radius.xl (28),
+  1 px border without the bottom edge, maxHeight '88%', maxWidth 640, centred,
+  paddingBottom max(insets.bottom, 16) (84). Grabber 44x4 (123-131). Title in variant "title"
+  (57-61). Body padding 16 sides, gap 12 (134). KeyboardAvoidingView around it (77).
+  Closes itself when its screen loses focus (24-53) and draws the toast inside the Modal while
+  it is the top layer (54, 103; useToastLayer). SPEC.md:943; docs/ARCHITECTURE.md:907-914.
+  Pinned by components.test.tsx:525-675 and 819-885.
+  15 call sites. Used: C :695 ("Kanıt", scroll false: the proof photo), :888 (invite picker:
+  'Kimi çağıralım?' / 'Kimi çağırıyorsun?' / 'Kimi getiriyorsun? 🍆'), :2291 (title
+  t('dispute_button', level) = "İtiraz Et" / "Yalan Bu" / "Palavra Bu"), :2321 ("Kanıt ekle"),
+  :2718 (the poke picker; title `${dativeTr(name) ?? `${name} için`} ne diyelim?`).
+  H and R open none.
+
+B.8 Toast.tsx (241 lines)
+  useToast()({ title, body?, kind? = 'info' (info|success|danger|taunt), durationMs? = 4200,
+  onPress?, mirrorsBanner? }) (12-25, 33-35, 129). One toast at a time.
+  Look (226-240): absolute at top = real status-bar inset + 8, zIndex 100, full width up to
+  640, bg surfaceHigh, radius 14, 1 px border and a 4 px left stripe in the kind's colour
+  (info blue, success green, danger red, taunt pink; 75-80), Shadow.card. Title small/bold one
+  line; body tiny/muted, never cut (209-219). The whole toast is a Pressable (role "button")
+  that runs onPress and hides (200-205). Fade 180 ms.
+  Screen readers: announced as "title. body" through utils/a11y announce (135); with an action
+  and a screen reader on it stays at least 60 s (89, 137-146); mirrorsBanner toasts are neither
+  announced nor kept longer (132). SPEC.md:943.
+  Layers: ToastProvider draws it only while no Sheet is open; the Sheet opened last draws it
+  (55-73, 163-185). Pinned by components.test.tsx:525-817.
+  Used: H via useToast at :344 and :562 (7 toast calls); C 32 toast calls; R :291 (6 calls).
+
+B.9 EmptyState.tsx (40 lines)
+  Props (7-13): emoji = '🫥', title, subtitle, actionLabel, onAction.
+  Centred column, padding 32/16: emoji 52, title (variant title, centred), subtitle (small,
+  muted, centred, maxWidth 320), optional Button size md (primary, so pink and upper-cased).
+  29 call sites. Used: H :286 (the empty home). C :261 ("Çelınc bulunamadı"), :293. R :363,
+  :392, :421. SPEC.md:1426: "every list has an EmptyState with level copy".
+
+B.10 Standings.tsx (242 lines)
+  Props (13-48): participants, type, meId, limit, finished, closed, onPressUser, freshness
+  { now, level }, zone, style.
+  One row per player (146-189): rank text ("1." / medal 🥇🥈🥉 for the first three when
+  finished / "—" when unranked), Avatar size 30 (ring yellow for rank 1, accent for me),
+  name (+ " (sen)") and score on one line (score yellow for the leader), a ProgressBar of
+  height 6 (yellow for the leader, accent for me, surfaceHigh for others), optional
+  "🕐 <şehir> saati" and the quiet-phone line (59-67: `Telefonundan ${since} veri gelmedi` /
+  `Telefonu ${since} ses vermiyor, sayı eski olabilir` / `${since} ses yok bundan, sayı eski`).
+  An invited player's score reads 'bekliyor' (126). My row has a pink wash
+  rgba(255,61,113,0.07) (230-236). Empty: "Henüz kimse giriş yapmadı." (212).
+  With onPressUser every row but mine is a Pressable: role "button", accessibilityLabel = the
+  row spoken ("1., <ad>, 12.430 adım, ..."; 136-144), accessibilityHint "Profilini açar"
+  (191-203). limit keeps the top rows and always me (takeWithMe, 220-225).
+  Pinned by components.test.tsx:371-479.
+  3 call sites: C :574, R :656, ChallengeCard.tsx:65 (limit 3; that is how H shows it).
+
+B.11 ChallengeCard.tsx (190 lines)  -- the home list's card
+  Props (13-18): summary (ChallengeSummary), level, meId, onPress.
+  A pressable Card with edgeColor = the status colour and glow when I am losing and the
+  çelınc has not ended (44). Header: type emoji 28, title (lead, 2 lines), "N kişi · 🎁 ödül"
+  (tiny, muted, 1 line), then the status Chip UNDER the title (58-60; filled only for 'won').
+  Standings (limit 3) unless pending (64-74). Footer: a Countdown ("⏳ 2g 4sa"; finished label
+  '⏳ İptal olacak' / '⏳ Sonuç bekleniyor'; or "🚦 başlıyor: ...", '🚦 başlıyor' /
+  '🚦 kabul bekleniyor'), or '🤝 Berabere' / '🏁 Bitti' / '🚫 İptal'; and on a running çelınc
+  the verdict line t('challenge_active_leading' | 'challenge_active_tie' |
+  'challenge_active_losing', level) (76-123).
+  statusOf (134-174) holds the chip labels, typed in capitals: 'İPTAL', 'KAÇIRDIN', 'DAVET',
+  'BAŞLAMADI', 'BERABERE', 'KAZANDIN' (level 1) / 'KOYDUN', 'KAYBETTİN' (level 1) / 'YEDİN',
+  'RAKİP YOK', 'HENÜZ 0-0', 'BAŞA BAŞ', 'ÖNDESİN', 'GERİDESİN'; colours textFaint, yellow,
+  info, success, danger, accent.
+  5 call sites: H :183, :212, :227, :248; apps/mobile/src/app/(app)/history.tsx:222.
+  Pinned by history.test.tsx:140-330 and screens.test.tsx (chip labels, title lines).
+  SPEC.md:996-1008.
+
+B.12 TauntBubble.tsx (78 lines)
+  Props (8-17): title, body, fromName, fromEmoji, timeLabel, loud, style.
+  A rounded box (Radius.xl 28, 1 px accentDim border) holding a LinearGradient:
+  loud [Colors.accent, '#B5164A'], quiet ['#2A1520', '#1B1119'] (31-35); shadow
+  `loud ? Shadow.glowAccent : Shadow.card` (30). Header: Avatar size 28 (ring white when loud,
+  accent otherwise) + fromName (tiny, bold) and the time (micro). Title in variant huge (loud)
+  or title, with `upper` (54): the title is ALWAYS capitals. Body lead (loud) or body, white.
+  7 call sites: R :601 (the laf I received, loud), :610 (my answer, quiet), :641 (a tie's
+  lafs); apps/mobile/src/app/(app)/(tabs)/inbox.tsx:411 (loud while unread);
+  apps/mobile/src/app/(app)/challenge/[id]/taunt.tsx:689 (preview, loud);
+  apps/mobile/src/app/(app)/settings.tsx:1159 and apps/mobile/src/app/(auth)/register.tsx:254
+  (level previews with a hard-coded sample name and fromEmoji "🔥"; loud at level 3).
+  Pinned by components.test.tsx:56-85 (renders 'KOYDUM MU?' and 'SONUÇ GELDİ!' from the title
+  "Sonuç geldi!"). SPEC.md:1414 asks for this render test.
+
+B.13 ProgressBar.tsx (39 lines)
+  Props (5-12): value (0..1), color = accent, track = surfaceHigh, height = 8, style.
+  A rounded track with a fill of width pct%; minWidth = height when pct > 0 (30).
+  4 call sites: Standings.tsx:175; apps/mobile/src/app/(app)/(tabs)/profile.tsx:201, 573;
+  apps/mobile/src/app/(app)/focus/[id].tsx:617. None of H, C, R uses it directly.
+  Pinned by components.test.tsx:356-369.
+
+B.14 Stat.tsx (44 lines)
+  Props (6-13): label, value, emoji, color = text, style, compact.
+  A tile (flex 1, minWidth 78, bg surface, radius 14, 1 px border): emoji 18, the value in
+  variant big (title when compact) with adjustsFontSizeToFit on one line, numbers through
+  toLocaleString('tr-TR'), and the label in variant "label" (22), so in capitals.
+  13 call sites: profile.tsx:397-419 (6), apps/mobile/src/app/(app)/user/[id].tsx:344-358 (3),
+  RecapCard.tsx:74-90 (4). None of H, C, R uses it.
+
+B.15 Countdown.tsx (92 lines)
+  Props (6-16): target (ISO), prefix, finishedLabel = 'Bitti', warnMinutes = 60, onFinish, plus
+  Text props (variant, color, bold, muted...). Text that ticks every second in the last hour,
+  every 30 s before; red (Colors.danger) inside warnMinutes. formatRemaining (82-92):
+  "2g 4sa", "3sa 12dk", "1dk 30sn", "9sn". Pinned by components.test.tsx:481-489.
+  6 call sites: C :457, :485, :523, :538; ChallengeCard.tsx:81, 93.
+
+B.16 Loading.tsx (28 lines): Loading({ label, style }) = accent spinner + small muted label;
+  Skeleton({ height = 16, width = '100%', style }) = a surfaceHigh block, radius 8, opacity 0.6.
+  Skeleton: H :152, :153, :465; C :276-278; R :378-380. Loading: C :957.
+B.17 Input.tsx (112 lines): label (drawn in variant "label", 41), error, hint, suffix,
+  containerStyle + TextInput props. Field bg surface, radius 14, border 1.5 (accent focused,
+  danger on error), minHeight 48 (108). accessibilityLabel defaults to the label,
+  accessibilityHint to error or hint (60-61). C :2296. Pinned by components.test.tsx:215-246.
+B.18 SegmentedControl.tsx (92 lines): options [{ value, label, emoji }], value, onChange.
+  A 44 dp pill, active segment yellow with black text; segments at least 36 dp with hitSlop
+  to the pill's edge; accessibilityState { selected } (30-41, 57-70). Not on H, C, R.
+B.19 FriendRow.tsx (67 lines): { user, selected, onToggle }; role "checkbox", Avatar 40,
+  name + @username, a round check. C :1006 (invite picker); challenge/new.tsx:709.
+B.20 ChallengeRules.tsx (137 lines): a Card (clip false) titled "Kurallar" (label, 81-83)
+  with the type's description, "📅 N gün · ...", "⏰ Her gün saat HH:MM olmadan “Geldim” demen
+  lazım", "📸 Elle girdiğin her sayıya kanıt fotoğrafı lazım", "⚠️ Girmediğin gün ... yazılır",
+  "🎁 ödül", "💀 ceza", and the toggle 'Nasıl sayılıyor? ▾' / '▴' (role button,
+  accessibilityState expanded, hitSlop 12). Exports needsProof and scheduleLine. C :623, :655.
+B.21 RecapCard.tsx (128 lines): the weekly recap in Gelen; Stat tiles labelled 'Galibiyet' /
+  'Koydun', 'Yenilgi' / 'Yedin', "Berabere", "Adım" (28-29, 74-91). Not on H, C, R.
+B.22 OfflineBanner.tsx (154 lines): OfflineFrame, the red strip (dangerDim) under the status
+  bar while the server is out of reach; it tells the screens below that the top inset is taken
+  (70-73) and exports useOfflineStripHeight. Wraps every route (apps/mobile/src/app/_layout.tsx:91).
+B.23 Home banners, each a Card with a yellow or red left edge and two sm Buttons:
+  UpdateBanner.tsx (83; "İndir" / "Sonra"), OtaReadyCard.tsx (109; "Yenile" / "Sonra"),
+  PermissionBanner.tsx (94; "Ayarları aç" / "Kalsın"), BatteryBanner.tsx (88; "Kısıtlamayı
+  kaldır" / "Kalsın"), ClockSkewCard.tsx (47; 'Saatler tutmuyor' ...). H :141-145, in that
+  order (SPEC.md:1009).
+B.24 PendingInviteBanner.tsx (76) and ChooseServerCard.tsx (110): login/register only.
+B.25 UsageAccessHelp.tsx (87): a "Nasıl açılır?" button and a Sheet; C uses it once.
+
+
+C. NAVIGATION SHELL
+-------------------
+Library: expo-router 57.0.20 (node_modules/expo-router/package.json:3). It vendors React
+Navigation under node_modules/expo-router/build/react-navigation/. apps/mobile/app.json has
+"experiments": { "typedRoutes": true, "reactCompiler": true } and "web": { "output":
+"static" }, scheme "koydum". There is no .expo/types folder in the copy, so typed routes are
+not generated and tsc does not catch a dead href: routes.test.ts is the guard (SPEC.md:1415).
+
+C.1 Root: apps/mobile/src/app/_layout.tsx (137 lines)
+  Module scope: SplashScreen.preventAutoHideAsync() (19), primeReducedMotion() (21).
+  ErrorBoundary (29-46), built from react-native only: "Bu ekran açılmadı", "Tekrar dene.
+  Sorun geçmezse aşağıdaki yazıyı bize gönder, ne olduğunu anlarız.", the error message or
+  'Bilinmeyen hata', a pink pill "Tekrar dene" (its own styles 118-136, not the Button).
+  RootLayout (48-113): hydrates the session (53-55), hides the splash when hydrated (57-59);
+  on web only <Head><title>KOYDUM</title></Head> (65-70). Tree (82-111):
+    GestureHandlerRootView > SafeAreaProvider > QueryClientProvider > ToastProvider >
+    StatusBar style "light", NotificationBridge, OfflineFrame > Stack
+  Stack options (93-97): headerShown false, contentStyle bg, animation 'none' on web.
+  <Stack.Protected guard={!token}> holds "(auth)"; <Stack.Protected guard={!!token}> holds
+  "(app)" and "onboarding" (animation 'fade') (98-105). So a signed-out browser can open only
+  the auth screens and davet/[code]; everything else lands on the login.
+  SPEC.md:957-960.
+C.2 apps/mobile/src/app/(auth)/_layout.tsx (14 lines): a bare Stack, no header.
+C.3 apps/mobile/src/app/(app)/_layout.tsx (19 lines): Stack, headerShown false, contentStyle
+  bg; declares "(tabs)" (12), "challenge/new" presentation 'modal' (13),
+  "challenge/[id]/entry" modal (14), "challenge/[id]/taunt" modal (15), "settings" (16). The
+  other files in (app) are plain stack screens found by file name. The tab bar belongs to the
+  "(tabs)" screen only: every screen pushed over it covers the bar.
+C.4 apps/mobile/src/app/(app)/(tabs)/_layout.tsx (120 lines): the bottom bar. Full detail in E.1.
+C.5 Route files (URL as the web build serves it; groups in parentheses are invisible)
+    /                         (app)/(tabs)/index.tsx          772 lines   tab "Çelınclar"
+    /friends                  (app)/(tabs)/friends.tsx        586         tab "Kankalar"
+    /inbox                    (app)/(tabs)/inbox.tsx          517         tab "Gelen"
+    /profile                  (app)/(tabs)/profile.tsx        808         tab "Ben"
+    /challenge/new            (app)/challenge/new.tsx         936         modal, the 4-step wizard
+    /challenge/[id]           (app)/challenge/[id]/index.tsx  2939
+    /challenge/[id]/results   (app)/challenge/[id]/results.tsx 1268
+    /challenge/[id]/taunt     (app)/challenge/[id]/taunt.tsx  791         modal
+    /challenge/[id]/entry     (app)/challenge/[id]/entry.tsx  546         modal
+    /focus/[id]  679, /history  242, /settings  1579, /user/[id]  609    (all under (app))
+    /login 194, /register 331, /server 241                                (under (auth))
+    /onboarding 284, /davet/[code] 388, +not-found 46, +html 21           (under app/)
+  routes.test.ts:111-134 pins exactly this list (19 routes). It walks every .ts/.tsx under
+  apps/mobile/src/app and treats each file that is not a _layout.tsx or +html.tsx as a route
+  (routes.test.ts:24-34, 47-51): a helper component saved inside src/app becomes a route for
+  the test (and for expo-router). Components belong in src/components.
+C.6 apps/mobile/src/utils/navigation.ts (49 lines)
+    export type TabHref = '/(app)/(tabs)' | '/(app)/(tabs)/inbox' | '/(app)/(tabs)/friends';  (6)
+    goToTab(href) (18-21):   if (router.canDismiss()) router.dismissAll(); router.navigate(href);
+    leaveForTab(href) (41-49): from a screen on the ROOT stack (not-found, davet): replace when
+      nothing can be dismissed; otherwise dismissAll, stop if the welcome slides are up
+      (useAuth.getState().onboarding), else goToTab on the next tick.
+  Why (comments 8-17, SPEC.md:1353-1356, docs/ARCHITECTURE.md:593-598): a push or navigate to
+  a tab route from a screen stacked over the tabs puts a SECOND tab bar over that screen.
+  TabHref has no profile member, although inbox.tsx:137 returns '/(app)/(tabs)/profile' and
+  navigates to it with router.navigate (inbox.tsx:245) from inside the tabs, where it is safe.
+C.7 Every place that names a tab route (complete, non-test source)
+    goToTab:      apps/mobile/src/providers/NotificationBridge.tsx:74 (inbox), :75 (friends),
+                  :317 (inbox); C :988 (friends, "Kankalara git"); challenge/new.tsx:688 (friends)
+    leaveForTab:  apps/mobile/src/app/+not-found.tsx:23 (home); apps/mobile/src/app/davet/[code].tsx:124
+                  (home), :294 (friends, "Kankalara git")
+    router.replace('/(app)/(tabs)'):  (auth)/login.tsx:78; onboarding.tsx:104; and the "no
+                  history" fallback of every back button: C :253, R :303,
+                  challenge/[id]/entry.tsx:109, challenge/new.tsx:383, history.tsx:96,
+                  settings.tsx:1138, user/[id].tsx:264
+    from a tab:   H :303 and :323 router.push('/(app)/(tabs)/friends') when the user has no
+                  kanka; inbox.tsx:129, 134 (friends), 137 (profile);
+                  profile.tsx:142 href { pathname: '/(app)/(tabs)' }
+  Every opener of the wizard (/challenge/new): H :303, :311, :323 (the FAB);
+    inbox.tsx:368 (empty Gelen); history.tsx:214; user/[id].tsx:132 (with param friend; its
+    Button "Çelınc aç" is at user/[id].tsx:439); profile.tsx:117, 122, 127, 132, 137 (badge
+    how-to links, three with a `type` param). The wizard reads the params `type` and `friend`.
+C.8 Notifications to routes
+  apps/mobile/src/services/notifications.ts:231-272: RouteTarget is challenge (with optional
+  invite), results, inbox or friends; friend_request / friend_accepted go to the Kankalar tab,
+  a row without a çelınc to Gelen, taunt / challenge_finished / a taunt_followup reminder to
+  the result screen, the rest to the çelınc page. NotificationBridge.tsx:73-79 opens them
+  (goToTab for the two tabs, router.navigate for the two screens).
+  Deep links: only koydum://davet/CODE?server=... has a screen (davet/[code].tsx; SPEC.md:1287;
+  the server builds the link in apps/server/src/routes/invites.ts:96). No link, push or share
+  text names a tab by position or count; they name routes.
+C.9 Headers
+  There is no shared header component and Layout.headerHeight is unused. The tab screens have
+  no bar: H draws its own wordmark row. Stack screens each draw a local header:
+    C :712-723 and R :908-919, the same code twice: a 34x34 circle (surface, 1 px border;
+    C :2864-2873) with "‹" in variant title, accessibilityRole "button", accessibilityLabel
+    "Geri", hitSlop 8; then the title in variant "label", one line (so in capitals).
+    taunt.tsx:732-743 (the title in variant title on up to 2 lines + a 34x34 circle "✕",
+    accessibilityLabel "Kapat", hitSlop 8), challenge/new.tsx:445-462 (see E.2),
+    history.tsx:123, settings.tsx:1139, user/[id].tsx:293, 326 (back controls with hitSlop 12).
+
+
+D. HOW THE THREE SCREENS USE THE SYSTEM
+---------------------------------------
+D.1 Skeleton of each screen in system parts
+
+HOME  apps/mobile/src/app/(app)/(tabs)/index.tsx      SPEC.md:983-1016
+  <View root :118> holds <Screen glow onRefresh refreshing bottomInset={80} :119-123> and,
+  as a SIBLING after it, the floating Button (:318-324).
+  Inside the Screen, top to bottom:
+    header row :124-139   wordmark "KOYDUM" (variant big, accent, letterSpacing -1.5), the
+                          tagline TAGLINE.level1|2|3 (tiny, faint, 2 lines), and the level Chip
+                          (:133-138; label LEVEL_LABEL :48-52 'NAZİK' / 'DELİKANLI' / 'AĞIR ABİ',
+                          colour info / yellow / accent, opens /settings)
+    banners :141-145      UpdateBanner, OtaReadyCard, PermissionBanner, BatteryBanner, ClockSkewCard
+    StepsHeader :147      (:454-510) a Card with a green or grey left edge: label "Bugün"
+                          (:463), the step count in variant huge + "adım", Button "Senkronla"
+                          🔄 (:482) or 'Health Connect' / 'İZİN VER' (:491-495), note
+                          "Yaklaşık (uygulama açıkken sayılıyor)"; or a reason text (:518-532)
+    loading :149-155      SectionHeader "Yükleniyor" + two Skeletons of 140
+    error :157-173        Card (red edge) "Liste gelmedi", 'Çelınclar yüklenemedi.' or the
+                          server's message, Button "Tekrar dene"
+    sections              SectionHeader (:536-550) = label "<emoji> <title>" + a count:
+                          📴 "Son bilinen hali" :175-192, ✉️ "Davetler" :194-206 (InviteCard
+                          :552-711), 🔥 "Devam eden" :208-221, 🚦 "Başlamadı" :223-236,
+                          🏁 "Bitenler" :238-282 (newest 5; under a won one the Button
+                          TAUNT_CTA :255-266; "Hepsini gör (N)" 🗂️ :272-279 opens /history)
+    empty :284-315        EmptyState, title t('home_empty', level) ("Henüz çelınc yok" /
+                          "Kimse kimseye bulaşmamış" / "Ne bu sessizlik lan?"), see E.2
+  InviteCard :640-709: Card with a yellow edge; the text block is a Pressable (role button,
+  accessibilityHint "Çelıncı açar", :644-648) and the Buttons "Kabul" ✅ (success, sm) and
+  "Reddet" 🚫 (ghost, sm) sit OUTSIDE it (:687-708; comment :641-643: a pressable card around
+  them was one element to VoiceOver).
+  System parts on H: Screen 1, Card 3 (:158, :460, :640), ChallengeCard 4 (:183, :212, :227,
+  :248), Chip 1 (:133), EmptyState 1 (:286), Button 9 (:165, :255, :272, :307, :318, :482,
+  :491, :688, :698), Skeleton 3, the five banners, Text 18, Pressable 1 (:644).
+  No Avatar, Standings, Countdown or ProgressBar of its own: they arrive through ChallengeCard.
+
+ÇELINC PAGE  apps/mobile/src/app/(app)/challenge/[id]/index.tsx      SPEC.md:1056-1168, 1290-1334
+  Guard states: no id :257-270 (Header "Çelınc", EmptyState "Çelınc bulunamadı" / "Bu
+  bağlantıda çelınc numarası yok. Listeden birine dokun." / "Listeye dön"); loading :272-281
+  (Skeletons 150, 190, 120); missing or error :289-306 ('Bu çelınc sende yok' / 'Çelınc
+  gelmedi', 'Listeye dön' / 'Tekrar dene').
+  Main :406-707: <Screen scroll glow onRefresh refreshing contentStyle bottomInset={32} :407>,
+  content gap 16 (:2861). In order:
+    Header :712-723       back circle + the type's name (type?.nameTr ?? 'Çelınc') as a label
+    stale line            "Sunucuya ulaşamıyorum, gördüğün son bilinen hali."
+    hero Card :423        glow while the çelınc is active, left edge in the status colour;
+                          emoji 38, title (variant title, up to 4 lines), "N kişi · birim",
+                          the status Chip :437 (STATUS_META :139-144: 'BEKLİYOR' info, 'AKTİF'
+                          success, 'BİTTİ' textMuted, 'İPTAL' danger; filled while active),
+                          then a clock block = a label + a big line: "Kabul bekleniyor" :445,
+                          "Bitmesine" :456 and :537 (Countdown), "Başlamasına" :484,
+                          "Süre bitti" :499 and :507, "Rakip bekleniyor" :515, "Kapandı" :550
+    standings Card :570   label "Sıralama" :571, Standings :574, the verdict line
+    InviteMore :864, ChallengeRules :623 or :655, InviteActions :733 (Card :780, Buttons
+    "Varım" :783 / "Yokum" :790), RejoinCard :809 (Card :838, "Katıl" :848)
+    ActionArea :1041      Card :1044, label "Senin sıran" :1045, then one of StepsAction :1068,
+                          FocusAction :1295, CheckinAction :1343, BooleanAction :1464,
+                          CountAction :1639, LowerAction :1743
+    Feed :1986            Card :2219, label "Son girişler" :2220, FeedRow :2386 with the small
+                          Chips 'Geri çek' :2453, "İtiraz ettin" :2461, t('dispute_button') :2465,
+                          "Kanıt ekle" 📸 :2468, 'Sil' 🗑️ :2471
+    PokeSection :2574     Card :2660, label 'Mesaj gönder' / 'Laf sok' / 'Laf sok 🍆' :2661,
+                          a row per rival with Avatar 34 :2697 and Button t('poke_button') :2706
+    FooterActions :2746   "Sonuçları gör" 🏆 xl :2826, "İptal et" :2835, "Ayrıl" :2845
+    Sheets                :695, :888, :2291, :2321, :2718 (see B.7)
+  System parts on C: Screen 4, Card 7, Chip 9, Button 32, Sheet 5, Countdown 4, EmptyState 2,
+  Standings 1, Avatar 1, Skeleton 3, Loading 1, Input 1, FriendRow 1, ChallengeRules 2,
+  UsageAccessHelp 1, Text 98 (14 of them variant "label"), expo-image Image 3, Pressable 3.
+
+RESULT SCREEN  apps/mobile/src/app/(app)/challenge/[id]/results.tsx      SPEC.md:1169-1210
+  Guards: no id :359-372; loading :374-383 (Skeletons 64, 210, 160); error :385-411; not
+  finished :417-434 ('Bu çelınc iptal edildi' / 'Çelınc daha bitmedi', "Çelınca dön").
+  Main :556-903: <Screen scroll glow onRefresh refreshing contentStyle bottomInset={32} :557>.
+    Header :908-919       back circle + (challenge.title || type?.nameTr || 'Sonuç') as a label
+    headline              WinnerHeader :921 (variant giant, yellow, WIN_TITLE :70-74 'KAZANDIN' /
+                          'KOYDUN LAN' / 'SAPLADIN 🍆', one line, shrinks to fit), ShameHeader
+                          :942 (giant, accent, t('shame_screen_title') = "Bu tur senin değil" /
+                          "YEDİN" / "OTURDU MU? 🍆", 2 lines), NeutralHeader :965 (emoji 40 +
+                          variant big; TIE_TITLE :76-80 'BERABERE' / 'BERABERE LAN' / 'KİMSE
+                          KOYAMADI'; 'ÇELINC BİTTİ' :582 for somebody who only watched)
+    podium Card :590      padded false; Confetti :1137 (CONFETTI_EMOJI :1132 includes 🍆, the
+                          polite set :1134 does not) and Podium :986: columns of Crown 👑 or a
+                          medal, Avatar :1061 (72 / 52 / 48, ring yellow / textMuted / bronze),
+                          name, score, a pedestal 104 / 78 / 60 high with the rank
+    the laf               TauntBubble loud :601 (what I received), my answer :610 or the
+                          Button REPLY_CTA 💬 secondary lg :619 ('Cevap yaz' / 'Cevap ver' /
+                          'Lafı geri sok 🍆'); a "waiting" Card :630 (edge accentDim); a tie's
+                          bubbles :641
+    final table Card :652 label "Final tablosu" :653, Standings :656 (finished, rows open
+                          profiles), the gap lines
+    winner Card :671      edge accent AND glow; label "Laf hakkı senin" :672; a row per loser:
+                          Avatar 38 :696 (ring success when done, accentDim otherwise), Chip
+                          TAUNT_DONE_CHIP ✅ :716 or Button TAUNT_CTA sm :723; Button TAUNT_ALL
+                          yellow lg :736
+    loser/tie Card :756   edge info (tie) or danger; label 'Ortada kalan hesap' / 'Öndekilerin
+                          ödülü' / 'Kazananın ödülü' / 'Ceza' :757; Button TIE_CTA 💬 :766
+    summary Card :816     label "Çelınc özeti" :817; Button rematchLinkTitle 🔁 xl :841 or the
+                          rematch Button xl :854 (REMATCH_WINNER or t('rematch_button') =
+                          "Rövanş İste" / "Rövanş İstiyorum" / "Rövanş Lan Rövanş"); Button
+                          'Sonucu paylaş' / 'Gruba at' / 'Gruba at, herkes görsün' 📨 secondary
+                          lg :883; Button "Çelınca dön" ghost md :893
+  Motion: useRise :252 (spring; none under reduce motion), the crown bobs twice :1088,
+  confetti; SPEC.md:940. Haptics on the winner header (:924-927) and on rematch.
+  System parts on R: Screen 5, Card 6, Button 8, TauntBubble 3, EmptyState 3, Avatar 2,
+  Standings 1, Chip 1, Skeleton 3, Text 49 (5 of them variant "label"), Animated.View 4,
+  Animated.Text 2, Pressable 1 (:911). No Sheet, no Countdown, no Input.
+
+D.2 The red glow and the crimson gradient: every source and every use
+  Sources (5: one token, three props of shared components, one local style. Complete; found
+  with a grep for Shadow., shadowColor, elevation, LinearGradient, rgba):
+    S1 Shadow.glowAccent                         apps/mobile/src/theme/tokens.ts:90-96
+    S2 Card prop `glow` -> Shadow.glowAccent     apps/mobile/src/components/Card.tsx:57      SHARED
+    S3 Screen prop `glow` -> the top gradient    apps/mobile/src/components/Screen.tsx:98-104, 130   SHARED
+    S4 TauntBubble prop `loud` -> glowAccent + the pink gradient [accent, '#B5164A']
+                                                 apps/mobile/src/components/TauntBubble.tsx:30-35     SHARED
+    S5 the FAB's own style `...Shadow.glowAccent`   H :765-771                                 LOCAL
+  Only two LinearGradients exist in the app: Screen.tsx:99 and TauntBubble.tsx:31.
+  Uses of Screen glow: 9 of 54 Screen call sites
+    H :119; C :407; R :557; (tabs)/friends.tsx:222; (tabs)/profile.tsx:337;
+    challenge/[id]/taunt.tsx:170; challenge/new.tsx:443; (auth)/login.tsx:91;
+    (auth)/register.tsx:184.
+    Not on: inbox, history, settings, entry, focus, user, davet, onboarding, not-found, nor on
+    any guard state of C and R (:259, :274, :291; :361, :376, :390, :419).
+  Uses of Card glow: 4 of 72 Card call sites
+    ChallengeCard.tsx:44 (home card while I am losing and it has not ended), C :423 (hero while
+    active), R :671 (the winner's "Laf hakkı senin" card), challenge/new.tsx:729.
+  Uses of loud TauntBubble: R :601 always; inbox.tsx:411 while unread; taunt.tsx:689;
+    settings.tsx:1159 and register.tsx:254 at level 3.
+  Per screen: H has S3 once, S5 once, and S2 on each losing card; C has S3 once and S2 once;
+  R has S3 once, S2 once (winner) and S4 once (loser with a laf).
+  Removing the glow everywhere is three shared edits (Card.tsx:57, Screen.tsx:98-104,
+  TauntBubble.tsx:30-35) plus H :770; removing it only on the three screens is the props at
+  H :120, C :409 and :423, R :559 and :671, R :601 (`loud`) and ChallengeCard.tsx:44.
+  The other tinted surfaces that read as red or pink: Card edgeColor (37 of 72 call sites; a
+  4 px left border, e.g. danger on R :756, accent on R :671), Standings' wash on my row
+  (Standings.tsx:231), and Shadow.card (black) under every non-flat Card and under the Toast.
+  SPEC.md:1001 mentions the glow by name ("no verdict line and no red glow").
+
+D.3 UPPERCASE: every source and every use
+  Shared mechanisms (3)
+    U1 Text variant "label"  (Text.tsx:71, 106-112)    61 call sites in 17 files
+    U2 Text prop `upper`     (Text.tsx:71, 84)         2 call sites: profile.tsx:446,
+                                                       TauntBubble.tsx:54
+    U3 Button                (Button.tsx:118, 120)     all 144 call sites
+    Helper: upperTr (apps/mobile/src/utils/turkish.ts:9-11) maps i -> İ and ı -> I before
+    toUpperCase, because textTransform is not locale-aware (comment :1-8). Pinned by
+    turkish.test.ts:46.
+  Local upper-casing (3): C :1602 `label={upperTr(value === 1 ? yes : no)}`;
+    user/[id].tsx:391 and Avatar.tsx:16 use toLocaleUpperCase('tr-TR').
+  Capitals typed in the source (shown as typed, mostly in Chips and headlines):
+    H :48-52 (level chip), :495 'İZİN VER'; ChallengeCard.tsx:136-173 (status chips)
+    C :139-144 (status chip), :1599 "İTİRAZLA DÜŞTÜ"
+    R :70-74, :76-80, :582; apps/mobile/src/utils/levelCopy.ts:27-31 TAUNT_CTA ('Mesaj Gönder' /
+      'KOYDUM MU?' / 'KOYDUM MU? 🍆'), :41-45 TAUNT_ALL ('Hepsine gönder' / 'HEPSİNE KOY' /
+      'HEPSİNE KOY 🍆'), :54-58 TAUNT_DONE_CHIP ('GÖNDERİLDİ' / 'KOYDUN' / 'KOYDUN 🍆');
+      packages/shared/src/copy.ts:28 shame_screen_title ("YEDİN", "OTURDU MU? 🍆")
+    elsewhere: friends.tsx:288 "KANKA", :290 "BEKLİYOR"; profile.tsx:703 "SEN";
+      taunt.tsx:45-51, 93-95, 532, 562; challenge/new.tsx:47 ('TÜR', 'AYARLAR', 'KANKALAR',
+      'ÖZET'), :831 'KOY BAKALIM'; onboarding.tsx:225 'BAŞLAYALIM' / 'DEVAM'.
+    Laf titles are NOT typed in capitals: of the 110 templates in packages/shared/src/taunts.ts
+    one title is "KOYDUM MU?" and the other 109 are sentence case ("Sonuç belli", "Bu tur
+    gitti"). They appear in capitals only because TauntBubble passes `upper`
+    (TauntBubble.tsx:54).
+  U1 call sites (61), by file
+    H: 463 ("Bugün"), 539 (SectionHeader, drawn 6 times: :151, :177, :196, :210, :225, :240)
+    C: 445, 456, 484, 499, 507, 515, 537, 550, 571, 718, 1045, 1595, 2220, 2661   (14)
+    R: 653, 672, 757, 817, 914                                                    (5)
+    (tabs)/friends.tsx: 430, 483     (tabs)/inbox.tsx: 373     (tabs)/profile.tsx: 383, 394, 431, 466
+    challenge/[id]/entry.tsx: 342, 392, 432, 486     challenge/[id]/taunt.tsx: 514, 595, 685
+    challenge/new.tsx: 149, 205, 488, 530, 548, 625, 770     focus/[id].tsx: 411, 601
+    settings.tsx: 518, 1149, 1172, 1236, 1260, 1285, 1311, 1350, 1433, 1480
+    user/[id].tsx: 373, 422     (auth)/register.tsx: 244     (auth)/server.tsx: 194
+    components: ChallengeRules.tsx:81, Input.tsx:41 (every Input label), Stat.tsx:22 (every Stat)
+  U3 call sites on the three screens: H 9, C 32, R 8 (lines in D.1); 49 of the app's 144.
+  Sentence-case copy does not exist yet either: packages/shared/src/copy.ts holds Title Case
+  ("Çelınc Aç", "Rövanş İstiyorum", "Kankaları Çağır"), which the Button then capitalises.
+
+D.4 Badges
+  Three different things are badge-like:
+  a) Chip (B.4): 37 call sites in 14 files. On the three screens:
+     H :133 (level, pressable) and, through ChallengeCard.tsx:59, one status chip per card.
+     C :437 (status), :1599 "İTİRAZLA DÜŞTÜ", :1601 (the day's yes/no answer, filled),
+       :1699 (+n quick-add, pressable), :2453, :2461, :2465, :2468, :2471 (feed row actions;
+       four of them pressable)
+     R :716 (TAUNT_DONE_CHIP ✅)
+     Others: friends.tsx:288, 290; inbox.tsx:273 (`${unreadCount} yeni`, filled);
+     profile.tsx:370, 703; entry.tsx:365, 372, 398; taunt.tsx:520, 532, 561;
+     challenge/new.tsx:191, 551, 559; history.tsx:134, 140; settings.tsx:232, 1124, 1286,
+     1351, 1434; user/[id].tsx:340, 430; onboarding.tsx:178, 191.
+     Note that 17 of the 37 are CONTROLS (they pass onPress: the two level chips, quick adds,
+     day and hour pickers, filters, target pickers, feed-row actions), not status badges:
+     "no badges" cannot mean deleting the Chip component. The 20 that only show a state are
+     friends.tsx:288, 290; inbox.tsx:273; profile.tsx:703; C :437, :1599, :1601, :2461;
+     R :716; taunt.tsx:561; challenge/new.tsx:191; settings.tsx:232, 1286, 1351, 1434;
+     user/[id].tsx:340, 430; onboarding.tsx:178, 191; ChallengeCard.tsx:59.
+  b) The unread count on the Gelen tab (tabs/_layout.tsx:72-78, styles 107-119). See E.1.
+  c) "Rozetler", the achievement ladders on the Ben tab (profile.tsx:431-470) and on a
+     friend's profile (user/[id].tsx:422-432). Not on the three screens.
+
+D.5 Emoji in the system (the redesign's plain look meets these on the three screens)
+  Buttons carry emoji icons through the `icon` prop (e.g. H :257, :276, :320, :484, :690, :700;
+  R :619 💬, :841 and :854 🔁, :883 📨; C :2826 🏆); section labels start with one (H :177-240);
+  ChallengeCard and the C hero show the type's emoji; medals and the crown on R.
+  The eggplant: H :320 (the FAB's icon at levels 2 and 3), tabs/_layout.tsx:14 (the Ben tab's
+  icon), R :73 and :1132, levelCopy.ts:30, 44, 57 and copy at level 3. SPEC.md:1425 says
+  "Emoji-heavy"; the tab layout's comment (tabs/_layout.tsx:17) already notes that "Nazik"
+  asked for no 🍆.
+
+
+E. ANSWERS TO THE EIGHT QUESTIONS
+---------------------------------
+
+E.1  THE BOTTOM BAR
+===================
+E.1.1 What it is today
+  File: apps/mobile/src/app/(app)/(tabs)/_layout.tsx (120 lines). It renders <Tabs> from
+  'expo-router/js-tabs' (:1), which is React Navigation's JS bottom-tab navigator as vendored
+  by expo-router 57.0.20 ('expo-router/js-tabs' and 'expo-router/tabs' both resolve to
+  node_modules/expo-router/build/layouts/Tabs.js -> TabsClient.js; the bar itself
+  is node_modules/expo-router/build/react-navigation/bottom-tabs/views/BottomTabBar.js and
+  BottomTabItem.js). It is NOT the native tab bar (expo-router/unstable-native-tabs is not used).
+  Contract: SPEC.md:982.
+
+  Four tabs, left to right; the order is the constant ORDER (:28) and the screens are declared
+  from it (:82-84):
+    #  route name  label (:20-25)  icon (:10-15)            file                      web URL
+    1  index       "Çelınclar"     🔥                        (app)/(tabs)/index.tsx    /
+    2  friends     "Kankalar"      🫂                        (app)/(tabs)/friends.tsx  /friends
+    3  inbox       "Gelen"         📬 + unread badge         (app)/(tabs)/inbox.tsx    /inbox
+    4  profile     "Ben"           🍆 (👤 at level 1, :17-18)  (app)/(tabs)/profile.tsx  /profile
+  Icons are emoji drawn with the app's Text (fontSize 18, lineHeight 22 in a 30x22 box, :104-105),
+  at opacity 0.45 when the tab is not focused (:71, :106). There is no icon font or SVG icon in
+  the bar. Label: fontSize 10, lineHeight 14, bold, letterSpacing 0.2, marginTop 2,
+  flexShrink 0 (:103); colour Colors.accent when focused, Colors.textFaint otherwise (:59-60).
+
+  Badge (:72-78, styles :107-119): only on "inbox" and only when unreadCount > 0. A pink pill
+  (Colors.accent) at top -4 / right -6 of the icon box, minWidth 16, height 16, white text
+  9/black, showing the count or "99+". The count is useUnread().data?.count
+  (apps/mobile/src/hooks/queries.ts:261-271: GET unread count, refetch every 30 s, stale after
+  10 s). The navigator's own tabBarBadge option is not used: the badge is part of tabBarIcon.
+  The inbox screen shows the same number as a chip "N yeni" (inbox.tsx:273).
+
+  Screen-reader names (:36-40, :68), pinned by tabsLayout.test.tsx:
+    Android and web:  "Çelınclar", "Kankalar", "Gelen" or "Gelen, 3 okunmamış bildirim", "Ben"
+    iOS:              the same + ", sekme N/4" ("Gelen, 3 okunmamış bildirim, sekme 3/4"),
+                      because iOS draws a tab with role "button" (BottomTabItem.js:107-108) and
+                      the library's default name would be English ("Gelen, tab, 3 of 4",
+                      BottomTabBar.js:283-287). N and 4 come from ORDER.indexOf(name) + 1 and
+                      ORDER.length (:39).
+  Each tab is a pressable with 'aria-selected' = focused, role "tab" on Android and web, and
+  on the web an href (BottomTabItem.js:100-110); the row is role "tablist" (BottomTabBar.js:258).
+
+  Height and safe area (:46-53, :61-64, :90-96)
+    bottomInset = Math.max(insets.bottom, 10)
+    bar height  = Layout.tabBarHeight (62) + bottomInset;  paddingTop 8;  paddingBottom bottomInset
+    so the tabs always have 54 dp (62 - 8) and the system's area below is left empty.
+    iPhone with a home indicator: insets.bottom 34, bar 96.   Phone or browser with no inset:
+    bottomInset 10, bar 72.   Android: every route is drawn edge-to-edge (SPEC.md:942,
+    docs/ARCHITECTURE.md:901-905, 927-935), so insets.bottom is the system navigation bar: a
+    3-button bar is 48 dp (bar 110), a gesture pill less.
+    The numeric height in tabBarStyle wins over the library's own 49 + inset
+    (BottomTabBar.js:100-112), and tabBarStyle is applied after the library's paddingBottom
+    (BottomTabBar.js:250-257).
+    The tab SCREENS do not pad their bottom for the system bar: the bar stands on it. That is
+    why Screen `safeBottom` must never be used on a tab screen (Screen.tsx:32-36, SPEC.md:942).
+    The offline strip changes only the TOP inset (OfflineBanner.tsx:70-73), so the bar is
+    not affected by it.
+  Other facts of the library bar that a new bar must match or decide about
+    - Bar look: bg Colors.surface, 1 px top border Colors.border (:90-95); on Android the
+      library adds elevation 8 (BottomTabBar.js:314-319).
+    - It spans the whole window width; the screens above it are capped at 640 (Screen.tsx:128).
+    - It is a sibling under the screens (BottomTabView.js), never floating over them, and it
+      is not hidden when the keyboard opens (tabBarHideOnKeyboard is left at false,
+      BottomTabBar.js:121, 132).
+    - Label font scaling: off on iOS 13+ (the system's large content viewer is used instead,
+      BottomTabItem.js:12-17, 105-106), on for Android and the web. The layout's comment
+      (:97-102) records that the label needs 4 dp more than the bar leaves and was cut on the
+      web until flexShrink 0; e2e/smoke.mjs:331-351 checks it.
+    - In a window at least 768 px wide (or wider than tall) the library puts the labels BESIDE
+      the icons when 125 px per tab fits (BottomTabBar.js:53-83). Phones are portrait-locked
+      (apps/mobile/app.json "orientation": "portrait"), so this only shows in a desktop browser.
+      tabBarLabelPosition: 'below-icon' would pin it; the smoke test's viewport is 420x900
+      (e2e/smoke.mjs:441), where labels are below.
+    - Tabs stay mounted once visited (docs/ARCHITECTURE.md:569-572; SPEC.md:1406-1409).
+    - Pressing the focused tab does nothing extra (no scroll-to-top handler in the app).
+
+E.1.2 What five slots "Çelınclar, Kankalar, +, Gelen, Ben" take, in expo-router 57.0.20
+  Constraints read from the installed library:
+    a) A <Tabs.Screen name> with no route file is dropped with a console warning
+       (node_modules/expo-router/build/useScreens.js, getSortedChildren:
+       '[Layout children]: No route named "plus" exists in nested children:').
+       VERIFIED by experiment: 4 tabs rendered, the warning printed.
+    b) `href` and `tabBarButton` cannot be combined on one screen
+       (node_modules/expo-router/build/layouts/TabsClient.js throws 'Cannot use `href` and
+       `tabBarButton` together.'), and `href: null` hides a tab.
+    c) The navigator accepts a `tabBar` prop: (props: BottomTabBarProps) => ReactNode with
+       { state, descriptors, navigation, insets }
+       (node_modules/expo-router/build/react-navigation/bottom-tabs/types.d.ts).
+    d) 'expo-router/js-tabs' re-exports BottomTabBar and BottomTabBarProps;
+       'expo-router/react-navigation' re-exports useNavigation, useLinkBuilder,
+       PlatformPressable, CommonActions.
+  So the "+" cannot be a fifth Tabs.Screen unless a fifth ROUTE FILE exists. Three ways:
+
+  WAY A  keep the library's bar, draw "+" over its middle           (VERIFIED, smallest change)
+    Wrap <Tabs> in <View style={{ flex: 1 }}> and add, after it, one absolutely positioned
+    Pressable: alignSelf 'center', bottom = bottomInset + (Layout.tabBarHeight - SIZE) / 2,
+    round, Colors.accent. Open the middle with tabBarItemStyle margins: marginRight on
+    "friends" and marginLeft on "inbox" (half the button + a gap).
+    Kept for free: the four route tabs with their roles, names, "sekme N/4", hrefs, badge,
+    heights. The "+" is role "button", so [role="tab"] stays 4 and
+    ORDER.length stays 4.
+    Costs: the "+" comes AFTER the four tabs in screen-reader and keyboard order (it is a
+    later sibling), not between Kankalar and Gelen; the two inner tabs are narrower than the
+    outer ones (margins) unless all four get symmetric padding; a wide browser window needs
+    tabBarLabelPosition 'below-icon' or the beside-icon layout shifts the gap.
+    Because the button's parent is the full-screen wrapper, it MAY stick out above the bar and
+    still take taps there.
+  WAY B  a bar of our own through `tabBar`                           (VERIFIED, most control)
+    tabBar={(props) => <Bar {...props} />}; Bar draws tab 0, tab 1, the "+", tab 2, tab 3 in
+    one row. For each tab it must reproduce what BottomTabBar/BottomTabItem do:
+      onPress: navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true })
+               then navigation.navigate(route.name, route.params) when not focused and not
+               prevented; onLongPress emits 'tabLongPress'
+      'aria-label' = options.tabBarAccessibilityLabel, role = Platform.select({ ios: 'button',
+      default: 'tab' }), 'aria-selected' = focused, href = useLinkBuilder().buildHref(route.name,
+      route.params) (PlatformPressable takes href), the row's role "tablist"
+      the inbox badge, the focused/unfocused colours, height Layout.tabBarHeight + bottomInset
+      and paddingBottom bottomInset from props.insets, the label's flexShrink 0 for the web.
+    Gains: the "+" sits between Kankalar and Gelen in reading order, five equal slots, no
+    768 px rule, no elevation surprise, full control of the look (thin divider, no emoji icons).
+    Costs: about 80 lines that re-implement the bar; on Android a child drawn outside its
+    parent's bounds does not take touches, so a "+" that rises above the bar is only tappable
+    inside the bar's box (keep it inside, or make the bar taller with a transparent top).
+  WAY C  a fifth placeholder route                                   (not recommended)
+    A file (tabs)/plus.tsx plus tabBarButton and a 'tabPress' listener that preventDefaults
+    and pushes the wizard. It adds a real route: /plus becomes an address, routes.test.ts:111-134
+    fails until the list changes, iOS says "sekme N/5" (ORDER.length), smoke.mjs:348 finds 5
+    tabs, and a deep link or a state restore could land on an empty screen.
+
+  What the experiment showed (jest, private scratch copy; rendered through
+  expo-router/build/ExpoRoot with getMockContext, like tabsLayout.test.tsx):
+    - Way A and Way B both give exactly the four tab nodes tabsLayout.test.tsx reads (roles,
+      labels with and without unread, selected flags) plus ONE extra pressable with role
+      button and no `selected`; tab hrefs '/', '/friends', '/inbox', '/profile'.
+    - With Way A written into the real layout, the UNCHANGED tabsLayout.test.tsx passes 4/4.
+    - Pressing "+" opens the wizard OVER the tabs (the modal of (app)/_layout.tsx:13);
+      router.canGoBack() is true and back returns to the tab the user was on.
+    Not verified: how it looks or stacks on a device or in a browser (jest has no layout),
+    and the web role="tab" (jest's Platform.select answered 'button'; the web value is read
+    from BottomTabItem.js:108).
+  How the "+" opens the wizard, and one trap
+    The wizard is apps/mobile/src/app/(app)/challenge/new.tsx, a modal screen of the (app)
+    stack ((app)/_layout.tsx:13); it closes with router.back() or, without history,
+    router.replace('/(app)/(tabs)') (new.tsx:383) and replaces itself with the new çelınc on
+    success (new.tsx:436). router.push('/challenge/new') is what every other opener uses.
+    TRAP: under the app's jest config the package root 'expo-router' cannot be imported
+    unmocked (its entry pulls the ESM package standard-navigation, which the preset does not
+    transform; notificationStack.test.tsx:41-52 says so). tabsLayout.test.tsx renders the real
+    layout WITHOUT mocking expo-router. VERIFIED: a layout that adds
+    `import { router } from 'expo-router'` makes that test fail to load ("SyntaxError: Cannot
+    use import statement outside a module"). Two ways out, both verified:
+      - keep the layout free of the package root: `useNavigation()` from
+        'expo-router/react-navigation' and navigation.navigate('challenge/new') (the action
+        bubbles to the (app) stack); the unchanged test passes; or
+      - import router and add jest.mock('expo-router', () => ({ router: { push: jest.fn() } }))
+        to tabsLayout.test.tsx (passes 4/4).
+    routes.test.ts only polices path literals that start with "/" inside router.* / goToTab /
+    leaveForTab calls, `pathname:` and `href=` (routes.test.ts:72-80): a
+    navigation.navigate('challenge/new') is invisible to it, a router.push('/challenge/new')
+    is checked.
+  What else the "+" must take over from the FAB it replaces (see E.2)
+    - The FAB is not always "new çelınc": with no kanka it reads t('invite_friends_cta') with
+      🫂 and opens the Kankalar tab (H :68-70, :319-323). The tab layout has no friends query
+      today. Either the "+" always opens the wizard (its third step already handles "Kanka yok"
+      with a button to the Kankalar tab, new.tsx:682-689), or the layout reads useFriends().
+    - It needs an accessibilityLabel in Turkish (a bare "+" is read as "artı"); the FAB's was
+      its title.
+    - On a tab screen the "+" is on all four tabs, not only on home: SPEC.md:1009 ("FAB
+      "Çelınc Aç"") and SPEC.md:982 describe the old arrangement and need the new one.
+  Minimum touch size: the app's floor is 44 dp (Button.tsx:133); the tab items are 54 dp tall.
+
+E.1.3 "Ben" is the profile tab
+  apps/mobile/src/app/(app)/(tabs)/profile.tsx (808 lines), SPEC.md:1039. Top to bottom:
+    :337   <Screen scroll onRefresh refreshing glow bottomInset={32}>
+    :340   my Avatar, size 92, pink ring, with a ✏️ badge; a tap opens the Sheet "Suratını seç"
+           (:504, a grid of the 32 emoji of AVATAR_EMOJI :49-54); accessibilityLabel
+           "Suratını değiştir"
+    :353   my display name (variant big) + ✏️; a tap opens the Sheet "İsmin" (:526);
+           accessibilityLabel "İsmini değiştir"
+    :367   "@<kullanıcı>" and the level Chip (:370, opens /settings)
+    :383   Card: label "Davet kodun", the code, Button "Kopyala" 📋
+    :394   label "Karne" + six Stat tiles: 'Galibiyet' or 'Koydum' (🏆 or 🍆), 'Yenilgi' or
+           'Yedim' 😵, "Berabere" 🤝, "Kanka" 🫂, "Çelınc" ⚔️, "Rövanş" 🔁
+    :431   label "Rozetler" + n/total, then a ladder per badge family (:446 the family name in
+           micro/bold/upper, "seviye n/m", a row of rungs; a rung opens the Sheet :550)
+    :466   label "Sıralama" ('en çok kazananlar' / 'en çok koyanlar'), a Card with the
+           leaderboard rows (Avatar 30 :699, Chip "SEN" :703)
+    :485   Button "Ayarlar" ⚙️ (secondary, lg)   :493 Button "Çıkış yap" 🚪 (ghost, md), which
+           opens the Sheet "Çıkış" (:595)
+  So "Ben" is where the avatar is chosen, where settings and logout live, and where badge
+  how-to links open the wizard (profile.tsx:117-137).
+
+E.1.4 Everything that depends on the tabs' names, order or count
+  Code
+    (tabs)/_layout.tsx:10-28, 36-40      ICONS, LABELS, ORDER; "sekme N/4" from ORDER
+    utils/navigation.ts:6                TabHref (three members; no profile)
+    C.7 above                            every href that names a tab route (23 lines in 15 files)
+    services/notifications.ts:231-272, providers/NotificationBridge.tsx:73-79   push -> tab
+    (tabs)/inbox.tsx:129-137, 245        Gelen rows -> friends / profile tab
+    (tabs)/inbox.tsx                     the screen's heading "Gelen Kutusu" (SPEC.md:982)
+  Tests
+    __tests__/tabsLayout.test.tsx        the four names, "sekme 1/4".."4/4", roles, the unread
+                                         wording; mounts exactly index, friends, inbox, profile
+                                         (lines 57-104)
+    __tests__/routes.test.ts:111-134     the exact list of 19 routes (a new route file breaks it)
+    __tests__/routes.test.ts:142-147     every navigation literal must be a route
+    __tests__/notificationStack.test.tsx:38   ['/', '/inbox', '/friends', '/profile'] are the tab
+                                         routes of its fake router; :244-371 pin the stacks
+                                         '(tabs) /', '(tabs) /friends', '(tabs) /inbox'
+    __tests__/pollToast.test.tsx:194     '/(app)/(tabs)/inbox'
+    __tests__/inviteScreen.test.tsx:40-68, 296-334    leaveForTab targets
+    __tests__/onboarding.test.tsx:281, 331   router.replace('/(app)/(tabs)')
+    __tests__/notFound.test.tsx:83, 93   leaveForTab('/(app)/(tabs)')
+    __tests__/screens.test.tsx:8310, 8334, 10218      back fallback and "Kankalara git"
+  End to end
+    e2e/smoke.mjs:331-351                exactly 4 elements with role="tab", labels drawn whole
+    e2e/smoke.mjs:502                    the address /inbox
+    e2e/smoke.mjs:468, 498               home is recognised by text only ('Çelınc', 'çelınc',
+                                         'Su İçme', 'Devam'); the word "Çelınclar" in the tab
+                                         bar is enough for it to pass
+  Documents
+    SPEC.md:982 (the four tabs, the wording, "sekme 3/4"), SPEC.md:1009 (the FAB),
+    SPEC.md:1354-1356 (goToTab), README.md:385, 466, 489, 952, 1113, 1126 ("Kankalar sekmesi",
+    "Gelen ve Kankalar sekmeleri"), docs/ARCHITECTURE.md:569-572, 593-598, 927-935,
+    docs/screens/02-home-loser.png, 05-home-winner.png, 06-inbox.png, 09-weekly-recap.png
+    (they show the bar; README.md:18-20 embeds three of the screenshots).
+  Not dependent: no deep link, push payload or share text carries a tab index; the server
+  knows nothing about tabs.
+
+
+E.2  "THE BIG PINK BUTTON ABOVE THE TEXT"
+=========================================
+  It is home's floating button, the only floating Button in the app.
+    H :318-324
+      <Button
+        title={noFriends ? t('invite_friends_cta', level) : t('create_challenge_cta', level)}
+        icon={noFriends ? '🫂' : level === 1 ? undefined : '🍆'}
+        size="lg"
+        style={styles.fab}
+        onPress={() => router.push(noFriends ? '/(app)/(tabs)/friends' : '/challenge/new')}
+      />
+    H :765-771   fab: { position: 'absolute', right: Spacing.lg (16), bottom: Spacing.xl (24),
+                        paddingHorizontal: Spacing.xl (24), ...Shadow.glowAccent }
+  What the user sees: a pink pill (variant primary, size lg: 16 px black capitals, minHeight
+  44) with a pink glow, at the bottom right of the home tab, 24 dp above the tab bar, drawn
+  OVER the scrolling list (it is a sibling after <Screen> inside the root View, H :118, :316-318,
+  so it covers whatever text scrolls under it). The text, through Button's upper-casing:
+    level 1 "ÇELINC BAŞLAT", level 2 "🍆 ÇELINC AÇ", level 3 "🍆 BİRİNE BULAŞ"
+    with no kanka: "🫂 ARKADAŞ DAVET ET" / "🫂 KANKALARI ÇAĞIR" / "🫂 KURBAN GETİR"
+    (packages/shared/src/copy.ts:20-21).
+  What it opens: the wizard /challenge/new (modal); with no kanka the Kankalar tab instead
+  (pushed with router.push from inside the tabs, which only switches tab).
+  What exists only because of it: the Screen's bottomInset of 80 (H :123, Spacing.xxxl +
+  Spacing.xxl) so the last card can scroll clear of the button; the root View wrapper (H :118,
+  styles.root) that lets it float; the import of Shadow in H :41 (its only use there).
+  The same two actions exist a second time on home, in the empty state (H :284-315): the
+  EmptyState's pink Button under the text (same title, same target) and, with no kanka, a
+  ghost Button t('create_challenge_cta') that opens the wizard anyway (H :306-313).
+  The same copy key is also the wizard's own title (challenge/new.tsx:447).
+  What depends on it
+    Tests: nothing presses it or asserts its text. No file under apps/mobile/src/__tests__
+    contains "Çelınc Aç", "ÇELINC AÇ", "Birine Bulaş" or "Çelınc Başlat"; 'KANKALARI ÇAĞIR' and
+    'Kankaları Çağır' appear only for the çelınc page's invite button and the wizard
+    (screens.test.tsx:8332, 10124-10300). screens.test.tsx renders home in 32 places
+    (require('@/app/(app)/(tabs)/index')), so the button is in those trees, but no assertion
+    looks for it.
+    packages/shared/src/__tests__/data.test.ts:392-393 and apps/server/test/social.test.ts:2206
+    pin the key home_empty only.
+    e2e: e2e/smoke.mjs never clicks it; submitForm (265-269) clicks "the first <button>" only
+    on the login and the invite screens.
+    Documents: SPEC.md:1009 `FAB "Çelınc Aç"` is the only mention; docs/screens/02-home-loser.png
+    and 05-home-winner.png show it (with an older text, see G).
+  Other large pink buttons that sit above text on the three screens (not floating; for the
+  record, since "the big pink button" could be mistaken for them):
+    H :255-266  under a won card: TAUNT_CTA ('Mesaj Gönder' / 'KOYDUM MU?' / 'KOYDUM MU? 🍆',
+                icon ✉️ / 🍆 / 🍆), size md, full width
+    C :1427 "Geldim" xl, :1313 "Odak seansı başlat" lg, :1716 "+ Giriş" lg, :1870 "Senkronla" lg,
+      :2826 "Sonuçları gör" xl (each full width, above its explanatory text)
+    R :841 / :854 the rematch button xl, :766 TIE_CTA lg, :736 TAUNT_ALL (yellow) lg
+
+
+E.3  RED GLOW, CRIMSON GRADIENT, BADGES, UPPERCASE: SOURCES AND USES
+====================================================================
+  The inventories are in D.2 (glow and gradient), D.3 (uppercase) and D.4 (badges). In short:
+
+  Source                                   defined at                     shared?  uses in the app
+  Shadow.glowAccent                        theme/tokens.ts:90-96          token    3 readers (the next
+                                                                           two rows and the FAB)
+  Card `glow`                              components/Card.tsx:57         shared   4 of 72 Cards
+  Screen `glow` (top gradient, 280 dp)     components/Screen.tsx:98-104   shared   9 of 54 Screens
+  TauntBubble `loud` (pink gradient+glow)  components/TauntBubble.tsx:30-35 shared 5 of 7 bubbles can be loud
+  the FAB's glow                           (tabs)/index.tsx:770           local    1
+  Card `edgeColor` (4 px coloured edge)    components/Card.tsx:56         shared   37 of 72 Cards
+  Chip                                     components/Chip.tsx            shared   37 (20 states, 17 controls)
+  tab unread badge                         (tabs)/_layout.tsx:72-78       local    1
+  Text variant "label"                     components/Text.tsx:71,106-112 shared   61 call sites, 17 files
+  Text prop `upper`                        components/Text.tsx:71, 84     shared   2
+  Button's capitals                        components/Button.tsx:118, 120 shared   144 (all Buttons)
+  upperTr called directly                  utils/turkish.ts:9-11          helper   1 (C :1602)
+  toLocaleUpperCase('tr-TR')               -                              local    2 (Avatar.tsx:16, user/[id].tsx:391)
+  capitals typed in source                 see D.3                        local    roughly 60-70 literals
+
+  Per screen (call sites in that file; ChallengeCard is counted where it is defined)
+                                   HOME            ÇELINC PAGE          RESULT
+    Screen glow                    1 (:119)        1 (:407)             1 (:557)
+    Card glow                      0 (+1 in        1 (:423, while       1 (:671, winner)
+                                   ChallengeCard     active)
+                                   :44, losing)
+    loud TauntBubble               0               0                    1 (:601)
+    FAB glow                       1 (:770)        0                    0
+    Card edgeColor                 3 (:158, :460,  4 (:423, :780,       3 (:630, :671, :756)
+                                   :640) + every     :838, :1044)
+                                   ChallengeCard
+    Chip                           1 (:133) + 1    9                    1 (:716)
+                                   per ChallengeCard
+    Text variant "label"           2 (:463, :539;  14                   5
+                                   :539 drawn up
+                                   to 6 times)
+    Text `upper`                   0               0                    0 here; every
+                                                                        TauntBubble title
+    Button (always capitals)       9               32                   8
+    capitals typed in source       LEVEL_LABEL     STATUS_META :139-144, WIN_TITLE :70-74,
+                                   :48-52,         "İTİRAZLA DÜŞTÜ"      TIE_TITLE :76-80,
+                                   'İZİN VER'      :1599                 'ÇELINC BİTTİ' :582,
+                                   :495, and                             TAUNT_CTA, TAUNT_ALL,
+                                   ChallengeCard                         TAUNT_DONE_CHIP
+                                   :136-173                              (utils/levelCopy.ts),
+                                                                         shame_screen_title
+                                                                         (shared copy.ts:28)
+  Shared vs local, for planning: glow, gradient, label capitals and button capitals are each
+  ONE line in a shared component, so a global change is small in code and large in tests
+  (E.5). The badges' capitals and the result headlines are literals spread over the screens,
+  the level copy and the shared copy table, so they change string by string.
+
+
+E.4  AVATARS
+============
+E.4.1 The component
+  apps/mobile/src/components/Avatar.tsx (42 lines).
+    export interface AvatarProps { emoji?: string | null; name?: string; size?: number;
+                                   ring?: string | null; style?: ViewStyle }      (:6-12)
+    const fallback = (name ?? '?').trim().charAt(0).toLocaleUpperCase('tr-TR') || '?';   (:16)
+    <Text style={{ fontSize: size * 0.5, lineHeight: size * 0.62 }}>{emoji || fallback}</Text>   (:30)
+  A circle of `size` (default 44): background Colors.surfaceHigh (#1F1F29), a 1 px border in
+  Colors.border, or a 2 px border in `ring`; overflow hidden. Its own comment (:14):
+  "Emoji-first avatar; falls back to the first letter of the display name." It takes NO user
+  id and no username, sets no accessibility props, and its initial fallback is reached only
+  when the emoji is empty, which the server never sends (the column is NOT NULL with a default).
+
+E.4.2 Every use (13 call sites in 11 files) and what each has at hand
+    file:line                                  size  ring                       the user object there
+    (tabs)/friends.tsx:520                     40    -                          PublicUser (has id)
+    (tabs)/profile.tsx:345                     92    accent                     me (has id)
+    (tabs)/profile.tsx:699                     30    -                          leaderboard row.user
+    challenge/[id]/index.tsx:2697  (C)         34    -                          rival.user
+    challenge/[id]/results.tsx:696 (R)         38    success / accentDim        loser.user
+    challenge/[id]/results.tsx:1061 (R)        72/52/48  yellow/textMuted/bronze participant.user
+    challenge/[id]/taunt.tsx:544               40    accent                     chosen.user, or the
+                                                     "everybody" face: '👥' at level 1, '🍆' otherwise
+    challenge/new.tsx:774                      36    -                          friend
+    settings.tsx:544                           36    -                          a blocked user
+                                                                                ("Engellediklerin")
+    user/[id].tsx:333                          92    accent                     user
+    components/FriendRow.tsx:25                40    accent when selected       user
+    components/Standings.tsx:155               30    yellow leader / accent me  participant.user
+    components/TauntBubble.tsx:39              28    white (loud) / accent      ONLY fromName and
+                                                                                fromEmoji strings
+  Every site but TauntBubble holds a PublicUser, so an id (or username) can be passed straight
+  through. TauntBubble's seven callers:
+    R :601  senderOf(received)?.user ?? winner?.user   (a participant: id available)
+    R :610  mine?.user ?? me                           (id available)
+    R :641  senderOf(taunt)?.user                      (id available)
+    (tabs)/inbox.tsx:411   context?.fromName / fromEmoji from TauntContextInfo
+            (inbox.tsx:97-101, built at :214-224): the sender is looked up among the çelınc's
+            participants by data.fromUserId or the winner; when it is not found the bubble
+            shows the ÇELINC's title and the type's emoji instead of a person. So an id is
+            known there (fromId) but it is not passed on, and there is a non-person fallback.
+    challenge/[id]/taunt.tsx:689   myName, me?.avatarEmoji (me.id available)
+    settings.tsx:1159 and (auth)/register.tsx:254   a preview with a hard-coded sample name and
+            fromEmoji "🔥": no user at all (a fixed colour must be chosen by hand there).
+  On the three screens: H draws avatars only inside ChallengeCard -> Standings (:155);
+  C has Standings (:574) and the poke rows (:2697); R has the podium (:1061), the loser rows
+  (:696), Standings (:656) and the TauntBubbles (:601, :610, :641).
+  The emoji is also drawn WITHOUT the Avatar component at:
+    challenge/[id]/taunt.tsx:520-524   a Chip per loser, icon = loser.user.avatarEmoji
+    davet/[code].tsx:143               inviter?.avatarEmoji ?? (level === 1 ? '👤' : '🍆')
+    (tabs)/profile.tsx:504-524         the picker grid
+    apps/server/src/routes/invites.ts:170, 271   the invite web page: <div class="avatar">
+
+E.4.3 Where the emoji comes from
+  Stored on the server: users.avatar_emoji TEXT NOT NULL DEFAULT '🍆'
+  (apps/server/src/db/migrations.ts:20; SPEC.md:389).
+  Set at sign-up by defaultAvatar(id, level) (apps/server/src/services/accounts.ts:57-67, 79):
+    level 3 ("Ağır Abi") -> '🍆'; otherwise DEFAULT_AVATARS[seedFrom(id) % 8] from
+    ['😎', '🔥', '👑', '🐐', '🦅', '🚀', '🎯', '💪']. SPEC.md:479, README.md:928-931.
+    Pinned by apps/server/test/audit.test.ts:1194-1197.
+  Changed only on the Ben tab: tap the avatar (profile.tsx:340-351), pick one of the 32 emoji
+  of AVATAR_EMOJI (profile.tsx:49-54, the first is '🍆'), chooseEmoji (profile.tsx:287-291)
+  PATCHes /me { avatarEmoji } and toasts 'Surat değişti'. Server side:
+  apps/server/src/routes/me.ts:146; schema AvatarEmojiSchema, 1..4 characters
+  (packages/shared/src/schemas.ts:71-82, UpdateMeBodySchema :215-223; SPEC.md:199).
+  Sent to clients in every PublicUser { id, username, displayName, avatarEmoji, createdAt }
+  (packages/shared/src/types.ts:345-351; apps/server/src/serialize.ts:78; SPEC.md:230): friends,
+  participants, leaderboard, results, blocked list, and the invite JSON
+  GET /invites/:code -> inviter { username, displayName, avatarEmoji } (invites.ts:331-339;
+  SPEC.md:526), which carries NO id.
+  Is it shown in notifications or shared texts?  No.
+    - Push and inbox texts are titles and bodies built from names and numbers; no template
+      inserts avatar_emoji (the only server readers of the column are serialize.ts:78 and
+      invites.ts:170, 337).
+    - apps/mobile/src/utils/shareText.ts (result and invite share texts) uses names, scores and
+      medals, never the avatar (its texts are pinned by __tests__/shareText.test.ts).
+    - It IS shown outside the app in one place: the server-rendered invite page
+      (invites.ts:170 `input.inviter?.avatar_emoji || '🍆'`, :271), screenshot
+      docs/screens/07-invite-page.png.
+  So coloured circles in the app need no server change; the stored emoji and the picker can
+  stay as they are (unused by the three screens) or be retired later. Decisions that follow:
+  what the Ben tab's "Suratını seç" does afterwards (profile.tsx:340-351, 504-524;
+  SPEC.md:1039 "avatar emoji picker"), and whether the invite page keeps the emoji.
+
+E.4.4 "The eggplant is everybody's picture": what it can refer to
+  In the code as it is, an account shows 🍆 as its picture when (a) it signed up at level 3,
+  (b) it was created before the defaultAvatar rule (the column default is '🍆'), or (c) its
+  owner picked it (first cell of the picker). On top of that the eggplant stands in for a
+  person or for "me" in places that are not anybody's choice:
+    (tabs)/_layout.tsx:14        the Ben tab's icon is 🍆 at levels 2 and 3
+    H :320                       the FAB's icon at levels 2 and 3
+    davet/[code].tsx:143         the inviter's face until the name arrives (levels 2, 3)
+    invites.ts:170               the invite page when the code has no inviter row
+    taunt.tsx:534, 545           the "HEPSİ" chip and the target avatar in "everybody" mode
+    utils/levelCopy.ts:36-37, 49-50   icon of the "KOYDUM MU?" and "HEPSİNE KOY" buttons
+    profile.tsx:397              the "Koydum" Stat's emoji
+  Which of these the brief means cannot be told from the code (see I). The data needed to
+  know how many accounts actually carry 🍆 is in the owner's database, not in the repository.
+
+E.4.5 What a coloured initial circle needs
+  a) An identity to hash. PublicUser.id is a random UUID (apps/server/src/db/index.ts:20-22),
+     present everywhere except the invite JSON; username is immutable (no username in
+     UpdateMeBodySchema, schemas.ts:215-223; SPEC.md:199) and present everywhere including
+     the invite JSON. Either gives a colour that never changes for a person; displayName does
+     not (it is editable on the Ben tab).
+  b) A stable hash on the client. None exists in apps/mobile or packages/shared today. The
+     only one in the repository is the server's seedFrom (djb2-xor,
+     apps/server/src/services/taunts.ts:69-75). If the server's invite page should show the
+     same colour as the app, the hash and the palette belong in packages/shared.
+     Measured: seedFrom(uuid) % n over 20000 random UUIDs is even (n = 8: 2443..2550 per
+     bucket; n = 10: 1904..2069; n = 12: 1607..1722).
+  c) A palette that reads on both grounds. Contrast, WCAG formula as in
+     __tests__/theme.test.ts:10-22; "dark" is #0B0B0F:
+       fill               vs #0B0B0F   vs #16161D   vs #1F1F29   dark initial   white initial
+       #FF3D71 accent        5.76        5.28         4.79          5.76           3.41
+       #FFD400 yellow       13.72       12.57        11.40         13.72           1.43
+       #2EE59D success      11.98       10.98         9.96         11.98           1.64
+       #4D9BFF info          6.97        6.38         5.79          6.97           2.82
+       #FF9F43 orange        9.63        8.82         8.00          9.63           2.04
+       #A78BFA violet        7.22        6.61         6.00          7.22           2.72
+       #2DD4BF teal         10.55        9.67         8.77         10.55           1.86
+       #A3E635 lime         13.03       11.94        10.83         13.03           1.51
+       #38BDF8 sky           9.17        8.40         7.62          9.17           2.14
+       #FB7185 rose          7.30        6.69         6.07          7.30           2.69
+       #E879F9 fuchsia       7.98        7.32         6.63          7.98           2.46
+       #FBBF24 amber        11.77       10.78         9.78         11.77           1.67
+     Reading: with a solid bright fill, a DARK initial passes 4.5:1 on every one of them and a
+     WHITE initial passes on none (best 3.41 on the pink). Each fill stands out from page and
+     card by at least 4.79:1, so no ring is needed. The opposite recipe (a fill tinted at 24 %
+     over the card with the initial in the full colour) measured 3.94..6.78 for the initial
+     (blue 4.32, violet 4.40 and pink 3.94 fall under 4.5) and the circle itself only
+     1.3..2.0 against its ground, so it needs a border.
+     The pink, yellow, green and red already mean something in this app (accent = me / CTA,
+     yellow = leader, success/danger = won/lost; Standings.tsx:115, 155-160): a person's fixed
+     colour next to those signals can be misread, which argues for a palette without the four.
+     The nearest pair above is green/teal (RGB distance 38).
+  d) Collisions. A hash cannot promise different colours inside one çelınc. Chance that at
+     least two people share a colour: with 8 colours 13 % for 2 people, 34 % for 3, 59 % for 4;
+     with 10 colours 10 / 28 / 50 %; with 12 colours 8 / 24 / 43 %. "Fixed colour per person"
+     and "always distinct in a group" cannot both hold; the initial is what tells them apart.
+  e) The initial. Avatar.tsx:16 uses charAt(0).toLocaleUpperCase('tr-TR'). Two problems:
+     Hermes has no reliable locale casing (the code says so itself: profile.tsx:444-445,
+     utils/turkish.ts:1-8), so a name that starts with "i" can come out as "I" instead of "İ"
+     on a phone; and
+     charAt(0) cuts a surrogate pair in half when a display name starts with an emoji.
+     DisplayNameSchema (packages/shared/src/schemas.ts:55-64) allows 1..30 characters of any
+     visible kind after trimming, so a name can start with a digit, a symbol or an emoji.
+     What is needed: the first code point (Array.from(name.trim())[0]) through upperTr
+     (apps/mobile/src/utils/turkish.ts:9-11: i -> İ, ı -> I), a fallback such as '?' when the
+     name is empty, and a decision for names that start with an emoji (show it as is).
+     packages/shared/src/text.ts has grapheme COUNTING helpers (approximateGraphemeCount :161,
+     countGraphemes :188, Intl.Segmenter only behind a typeof guard) but no "first grapheme".
+  f) Plumbing. Add an id (or username) prop to Avatar and pass it at the 12 sites that hold a
+     user; give TauntBubble a fromId (3 callers on R have it, inbox has fromId at
+     inbox.tsx:214, taunt.tsx has me.id, the two previews need a constant); decide the colour
+     of the non-person fallback in the inbox and of the "everybody" avatar (taunt.tsx:545).
+     Sizes in use: 28, 30, 34, 36, 38, 40, 48, 52, 72, 92; the letter is size x 0.5 with
+     lineHeight size x 0.62 (:30), so a 28 dp circle draws a 14 px letter.
+  g) Rings. `ring` today marks leader (yellow), me (accent), selection (accent), podium place
+     and "laf sent" (success): R :696, :1061, Standings.tsx:155-160, FriendRow.tsx:25. On a
+     solid coloured circle a 2 px ring in another colour still works, but it competes with the
+     fill; the states it carries must not be lost (see F).
+  h) Screen readers. Avatar sets no accessibility props; the name is always printed next to
+     it, and the rows that are pressable speak one label for the whole row
+     (Standings.tsx:136-144). On rows that are NOT one accessible element, e.g. the R loser
+     rows (:695-729) and the C poke rows (:2696-2713), the avatar's Text is its own node:
+     today a screen reader gets the emoji there, tomorrow it would get a stray letter before
+     the name, unless the circle is hidden from accessibility (importantForAccessibility="no",
+     accessibilityElementsHidden, aria-hidden). This is read from the tree, not heard on a
+     device.
+  i) Tests. No mobile test asserts what an Avatar draws; fixtures only carry avatarEmoji
+     (e.g. components.test.tsx:65 passes fromEmoji="🍆"). Nothing breaks, and nothing protects
+     the new circle until a test is written (theme.test.ts is the natural home for the
+     palette's contrast).
+
+
+E.5  TEXT AND BUTTON: VARIANTS, AND WHAT A CHANGE OF CASE COSTS
+==============================================================
+E.5.1 Text (apps/mobile/src/components/Text.tsx; details in B.1)
+  542 <Text> call sites of the app's component in non-test source. By variant:
+    small 160, tiny 157, label 61, micro 36, body 53 (20 explicit + 33 with no variant),
+    big 22, lead 18, title 16, huge 11, giant 4, computed 4.
+  Flags: muted 139, faint 104, color 91, numberOfLines 77, bold 65, center 54,
+    adjustsFontSizeToFit 9, upper 2, black 1.
+  On the three screens: H 18 Text (small 5, tiny 5, lead 2, label 2, big 1, huge 1, micro 1,
+    plain 1); C 98 (tiny 42, small 28, label 14, big 5, huge 4, title 2, lead 1, plain 2);
+    R 49 (small 19, tiny 12, label 5, lead 3, title 2, giant 2, big 1, micro 1, plain 3,
+    computed 1).
+  Upper-cased by the component: variant "label" (61 call sites, list in D.3) and prop `upper`
+  (2: profile.tsx:446, TauntBubble.tsx:54). 63 of 542.
+  What "label" is used for: section headings inside cards ("Sıralama", "Senin sıran",
+  "Final tablosu"), the caption over a big number ("Bitmesine", "Bugün"), screen titles in
+  the local headers (C :718, R :914), every Input's label and every Stat's caption.
+
+E.5.2 Button (apps/mobile/src/components/Button.tsx; details in B.2)
+  144 call sites in 25 files. Variant: primary 50, secondary 44, ghost 35, danger 4,
+  success 3, yellow 1, computed 7. Size: md 54 (28 by default), sm 53, lg 29, xl 8.
+  43 pass an icon, 74 pass fullWidth. Every title is upper-cased (Button.tsx:118, 120).
+  On the three screens (line:variant/size):
+    H  165 secondary/sm, 255 primary/md, 272 ghost/sm, 307 ghost/md, 318 primary/lg (the FAB),
+       482 secondary/sm, 491 secondary/sm, 688 success/sm, 698 ghost/sm
+    C  704 secondary/md, 783 primary/md, 790 ghost/md, 848 primary/md, 880 secondary/sm,
+       965 secondary/sm, 981 secondary/md, 1015 primary/lg, 1203 primary/md, 1215 computed/md,
+       1228 secondary/md, 1313 primary/lg, 1427 computed/xl, 1615 computed/md, 1623 computed/md,
+       1716 primary/lg, 1870 primary/lg, 1884 primary/lg, 1904 ghost/sm, 1928 primary/lg,
+       2280 ghost/sm, 2312 primary/md, 2318 ghost/md, 2344 primary/md, 2350 ghost/md,
+       2361 secondary/md, 2370 secondary/md, 2380 ghost/md, 2706 computed/sm, 2826 primary/xl,
+       2835 danger/md, 2845 ghost/md
+    R  619 secondary/lg, 723 primary/sm, 736 yellow/lg, 766 primary/lg, 841 primary/xl,
+       854 primary/xl, 883 secondary/lg, 893 ghost/md
+  Contrast of the primary button as it is: white on #FF3D71 is 3.41:1 (computed); the dark
+  page colour on the same pink is 5.76:1. The yellow and success variants use black text
+  (14.67:1 and 12.81:1). theme.test.ts does not test button text.
+
+E.5.3 How tests would see a change of case
+  Tests read the screen in two ways (apps/mobile/src/__tests__/screens.test.tsx harness):
+    - rendered(tree): all text of the rendered tree joined; what it contains is what the user
+      would see, so it holds "GELDİM", not "Geldim".
+    - by props on the React element: find a Button by its `title` prop or a Chip by its
+      `label` prop. These keep the SOURCE case and do not notice upper-casing.
+  Counted over every string literal in the mobile tests that contains an all-capital word
+  (237 literals, classified by where the capitals come from):
+    B  capital ONLY because Button upper-cases          44 assertions (17 negative), 30 tests
+    L  capital ONLY because of label / upper / Stat     52 assertions (18 negative), 32 tests
+    H  capitals typed in the source (chips, headlines)  62 assertions (17 negative), 40 tests
+    W  the wordmark 'KOYDUM'                             1 (screens.test.tsx:381)
+  "negative" = expect(...).not.toContain(...): after a case change these pass for the wrong
+  reason unless they are rewritten too.
+  Not affected by case: lookups by the `title` prop (screens.test.tsx 281 lines,
+  inviteScreen.test.tsx 15, onboarding.test.tsx 14, notFound.test.tsx 1, otaReadyCard.test.tsx 1)
+  and by the `label` prop (screens.test.tsx 70 lines, onboarding.test.tsx 3).
+
+  B, every assertion (S = screens.test.tsx, C = components.test.tsx, N = notFound.test.tsx;
+  "!" = negative):
+    "BAĞLANTIYI KOPYALA" C:203 | "ANA EKRANA DÖN" N:76 | "TEKRAR DENE" S:455 S:475 S:10863 |
+    "GELDİM" S:1112! S:2240 S:2256! | "BEYAN ET" S:1524! S:1581 S:1799 |
+    "AYRIL" S:1528! S:1582 S:9231! S:9236 S:9339 | "EKSİK GÜNÜ YAZ" S:1797 S:1818 S:1834! |
+    "İTİRAZLA DÜŞTÜ" S:3279 | "BUGÜN GELDİN" S:3283! | "İÇMEDİM ✅" S:3753 | "İÇTİM ❌" S:3754 |
+    "GALERİ" S:4138 S:4163 | "DAHA ESKİ GİRİŞLER" S:4552! S:4574! S:4625 | "VARIM" S:9229 |
+    "YOKUM" S:9230 S:9237! | "İPTAL ET" S:9294 S:9299! S:9308! S:9338! S:9370 |
+    "HEPSİNİ GÖR (7)" S:9769 | "HEPSİNİ GÖR" S:9781! | "DAHA ESKİLERİ GÖSTER" S:10076 S:10083! |
+    "KANKALARI ÇAĞIR" S:10153 S:10187 S:10237! S:10300!
+  L, every assertion:
+    "SONUÇ GELDİ!" C:83 | "KOYDUN" S:428 | "YEDİN" S:429 |
+    "SENİN SIRAN" S:1005 S:1523! S:1580 S:1833 S:2734 | "KURALLAR" S:1231 S:1232 |
+    "SÜRE BİTTİ" S:1516 S:1677 | "BİTMESİNE" S:1522! S:1579 S:10299 |
+    "DÜN (BOŞ KALMIŞ)" S:2104 S:3757 | "KABUL BEKLENİYOR" S:3399! S:9306 S:9368 |
+    "SON BİLİNEN HALİ" S:3598 S:3625! S:3637! S:3653! | "DÜN" S:3787 | "BOŞ KALMIŞ" S:3788! |
+    "CEZA" S:4873! S:5053! S:5069! | "ÖDÜLÜ" S:4896! | "KAZANANIN ÖDÜLÜ" S:4921! |
+    "ORTADA KALAN HESAP" S:5055! S:5068 | "GELEN İSTEKLER" S:6096 |
+    "BİLDİRİM TERCİHLERİ" S:7188 | "ARKA PLAN" S:7319! S:7328 |
+    the Stat tiles S:10660-10688, "KOYUŞ" S:10713, "YİYİŞ" S:10714,
+    "🫂 – KANKA" S:10810, "🫂 0 KANKA" S:10811! S:10824, "🫂 2 KANKA" S:10819
+  H, every assertion (Hi = history.test.tsx, O = onboarding.test.tsx):
+    "ÖNDESİN" C:95 C:98 Hi:270 S:1036! | "YEDİN" Hi:151 Hi:161! Hi:208! Hi:214 S:1441! S:5048 |
+    "BERABERE" Hi:153! Hi:159 S:5135 S:5947 | "KAZANDIN" Hi:204 S:9820 | "KOYDUN" Hi:205! Hi:213 |
+    "KAYBETTİN" Hi:207 S:9823 | "GERİDESİN" Hi:262 Hi:296 |
+    "RAKİP YOK" Hi:324 S:1035 S:1724 S:3984 | "DEVAM" O:241 O:242 O:257 O:258 O:259 |
+    "BAŞLAYALIM" O:260! O:279 O:327! | "KAÇIRDIN" S:1439 | "DAVET" S:1440! |
+    "YAPMADIM" S:3755! | "YAPTIM" S:3756! | "İÇTİM" S:3790 | "İTİRAZLA DÜŞTÜ" S:3811 S:3814 |
+    "AKTİF" S:3959 | "BERABERE LAN" S:5049! S:5067 S:5463 | "CEVAP" S:5120 |
+    "RÖVANŞ" S:5199 S:5225! | "EZİCİ FARK" S:5201! S:5224 | "SERİ" S:5212 | "GÖNDER 🍆" S:5255 |
+    "HEPSİNE KOY" S:5299! | "HEPSİ (" S:5313! | "KOYDUN LAN" S:5402 S:5420 |
+    "ÇELINC BİTTİ" S:5842 S:5889 | "İZİN VER" S:8073 | "KOY BAKALIM" S:9079 S:10931 |
+    "BEKLİYOR" S:9473!
+  Where they fall in screens.test.tsx, by the screen the test renders (B / L / H):
+    çelınc page 35 / 19 / 6;  result screen 0 / 7 / 10;  home 3 / 4 / 7;  profile 1 / 12 / 0;
+    taunt 0 / 0 / 9;  settings 0 / 3 / 1;  user 0 / 3 / 0;  inbox 2 / 2 / 0;  friends 1 / 1 / 1;
+    wizard 0 / 0 / 2;  history 0 / 0 / 2.
+  e2e/smoke.mjs depends on capitals four times: step 3 passes only through 'RÖVANŞ' (the
+  upper-cased rematch Button; :477), step 4 only through 'LAF HAKKI' (the label "Laf hakkı
+  senin"; :492), step 6b through 'DİĞER SEÇENEKLER' and /GÖNDER/ (Buttons; :511-515), step 9
+  through 'YEDİN' (a Stat label; :586).
+
+E.5.4 Reading it: a sentence-case variant, or a global change?
+  Global change in Button (delete the two lines): 144 buttons change at once, 44 assertions
+  in 30 tests need new strings (35 of them on the çelınc page), the smoke test needs new
+  needles in steps 3 and 6b, and SPEC.md:1424-1425 ("uppercase for CTAs: "KOY BAKALIM",
+  "GELDİM", "KOYDUM MU?"") and SPEC.md:941 (its examples are capitals) must be rewritten.
+  The copy is Title Case, not sentence case ("Çelınc Aç", "Rövanş İstiyorum", "Dürt Şunu":
+  packages/shared/src/copy.ts:20-41), and some titles are typed in capitals ('KOYDUM MU?',
+  'HEPSİNE KOY', 'KOY BAKALIM', 'İZİN VER', 'BAŞLAYALIM' / 'DEVAM'): dropping the transform
+  alone gives mixed case across the app until those strings are edited too.
+  A prop or variant (for example `caps={false}`, default unchanged): no existing test
+  moves; only the buttons of the three screens (49 of 144) opt in, so the cost is those
+  screens' own assertions: B on the çelınc page 35, home 3, result 0. The rest of the app
+  keeps capitals, which is a visible inconsistency between the three screens and the other
+  sixteen unless the sheets and banners that appear ON the three screens also opt in
+  (four of home's five banners carry two sm Buttons each: UpdateBanner.tsx:71-72,
+  OtaReadyCard.tsx:97-98, PermissionBanner.tsx:82-83, BatteryBanner.tsx:76-77; EmptyState's
+  Button, EmptyState.tsx:28; the Sheets of the çelınc page).
+  The same holds for Text "label": a global change moves 52 assertions in 32 tests (19 on the
+  çelınc page, 7 on the result screen, 4 on home, 12 on the profile through Stat), smoke
+  steps 4 and 9, and every Input label and Stat caption in the app; a new variant
+  (for example "caption": same size and colour, no capitals, no letterSpacing) used by the
+  three screens moves only their own.
+  The H group (62 assertions, 40 tests) is independent of both: those strings are typed in
+  capitals and change only by editing them (ChallengeCard.statusOf, STATUS_META, WIN_TITLE,
+  TIE_TITLE, levelCopy, shared copy.ts:28). The shared copy table is also read by the server
+  (notification texts use other keys, but apps/server/test and packages/shared tests pin some
+  strings: see H).
+
+
+E.6  THE NAMED COMPONENTS IN A FEW LINES, AND WHO USES THEM
+===========================================================
+  (Props and looks in full: section B.)
+  Component      in a few lines                                              H    C    R
+  Screen         page shell: top safe-area padding, 640 max width, optional  1    4    5
+                 scroll + pull-to-refresh, optional pink top gradient
+                 (`glow`), bottomInset, safeBottom, keyboard avoidance
+  Sheet          bottom sheet in an RN Modal: scrim, 28 dp top corners,      0    5    0
+                 grabber, title, scroll body, keyboard-aware, closes on blur
+  Toast          one toast at the top, 4.2 s, kinds info/success/danger/     7    32   6
+                 taunt, optional tap action, announced to screen readers     (toast calls)
+  EmptyState     centred emoji 52 + title + subtitle + optional pink Button  1    2    3
+  Standings      ranked rows: rank or medal, Avatar 30, name, score,         via  1    1
+                 6 dp progress bar, zone and quiet-phone lines; rows open    card
+                 profiles
+  ChallengeCard  the home list card: emoji, title (2 lines), "N kişi",       4    0    0
+                 status Chip, mini Standings (3), countdown, verdict line;
+                 coloured left edge; glows when losing
+  TauntBubble    a laf: gradient box, Avatar 28 + name + time, title in      0    0    3
+                 capitals, body; `loud` = pink gradient + glow
+  ProgressBar    rounded track + fill, default 8 dp                          via  via  via
+                                                                             Standings (6 dp)
+  Stat           a number tile with emoji and capital caption                0    0    0
+  Chip           small outlined/filled pill; pressable ones are controls     1+   9    1
+  Countdown      ticking remaining time ("2g 4sa"), red in the last hour     via  4    0
+                                                                             card
+  Also on the three screens: Card (H 3, C 7, R 6), Button (H 9, C 32, R 8), Avatar (C 1, R 2),
+  Skeleton (3 each), Loading (C 1), Input (C 1), FriendRow (C 1), ChallengeRules (C 2),
+  UsageAccessHelp (C 1), the five home banners (H), and local pieces: H SectionHeader,
+  StepsHeader, InviteCard; C Header and the action areas; R Header, the three headline
+  components, Podium, Crown, Confetti.
+  Existing pieces that already resemble parts of the brief (for reuse, not on the three
+  screens): "Aranızdaki hesap" on user/[id].tsx:367-394 (two huge numbers with "–" between:
+  the nearest thing to "score between two circles"); the yes/no pair of BooleanRow
+  (C :1570-1635: Buttons `${yes} ✅` and `${no} ❌` side by side) for inline "Yemedim / Yedim";
+  the quick-add chips "+n" (C :1699) for "+1".
+
+
+E.7  ACCESSIBILITY AND LAYOUT RULES A REDESIGN MUST KEEP
+========================================================
+  Each rule: what the code does, where, and the document or test that makes it a rule.
+
+  Touch size
+  1. A Button is at least 44 dp tall (Button.tsx:133). Its label wraps to two centred lines
+     and never shrinks its font; the icon keeps its size (Button.tsx:106-121, 142-148;
+     SPEC.md:941; components.test.tsx:186-212).
+  2. A pressable Chip is 22-27 dp tall and reaches 4 dp past each side with hitSlop; it
+     reports accessibilityState.selected (Chip.tsx:53-72; SPEC.md:945; components.test.tsx:87-128).
+  3. The header's back and close circles are 34 dp with hitSlop 8 (C :715, R :911,
+     challenge/new.tsx:457, taunt.tsx:738; SPEC.md:945).
+  4. A SegmentedControl segment is at least 36 dp inside a 44 dp pill, all of which answers
+     (SegmentedControl.tsx:30-41, 57-84; SPEC.md:945; components.test.tsx:130-184).
+  5. Inputs are at least 48 dp (Input.tsx:108); the rules toggle has hitSlop 12
+     (ChallengeRules.tsx:116); tab items are 54 dp tall (E.1.1).
+  Anything new that is tapped (the "+", inline "Yemedim / Yedim", "+1", "Bak >", three dots)
+  has to meet the same floor: 44 dp, or smaller with a hitSlop that does not overlap a
+  neighbour's.
+
+  Font scaling
+  6. Nothing in the app turns font scaling off: there is no allowFontScaling and no
+     maxFontSizeMultiplier in apps/mobile/src (grep: 0 hits). Every text grows with the
+     phone's text size. (The one exception is the library's tab label on iOS, E.1.1.)
+  7. Text gives every custom fontSize a fitting lineHeight, so Turkish dots and cedillas are
+     not cut (Text.tsx:36-49; components.test.tsx:491-523).
+  8. Shrink-to-fit is used only for single big numbers and headlines, 9 places:
+     Stat.tsx:19; R :931, :955; C :1177, :1303, :1682, :1843; friends.tsx:431; H :468.
+     Titles wrap instead: the home card's title takes 2 lines, the çelınc page's hero title
+     4, each with the status chip UNDER the title, because beside it a 360 dp phone cut the
+     title (ChallengeCard.tsx:51-60; C :426-439; SPEC.md:996-998, 1056-1057;
+     screens.test.tsx:3942-3993). 360 dp is the narrow width the SPEC argues from
+     (SPEC.md:941, 985, 997, 1057).
+  9. Two buttons side by side get one height and stretch (screens.test.tsx:3995-4051: "stretches
+     a yes/no pair to one height", "gives the wizard's "Vazgeç" its own width and both footer
+     pills one height", "puts "Senkronla" over "Beyan et" ..."). An inline "Yemedim / Yedim"
+     pair on a home card is this case.
+
+  Screen readers
+  10. Every pressable has a role and a name: Button role "button" with state { disabled, busy }
+      (Button.tsx:84-85); a pressable Card is a button and can be given one label for all its
+      content (Card.tsx:32-36, 64-73); icon-only controls carry Turkish labels ("Geri", "Kapat":
+      C :715, R :911, Sheet.tsx:78-83, challenge/new.tsx:453-457).
+  11. No pressable inside another pressable: a card that opens something keeps its buttons
+      BESIDE the pressable area, not inside it, or VoiceOver cannot reach them
+      (H :641-648, :687-708; screens.test.tsx:9604-9697, describe "a button VoiceOver can
+      reach": "a home invite card answers beside the tap that opens the çelınc, not inside
+      it"). This is the rule that inline "Yemedim / Yedim" on a pressable home card runs into:
+      ChallengeCard is one pressable Card today (ChallengeCard.tsx:44).
+  12. Rows that open something say so with a hint: "Çelıncı açar" (H :646), "Profilini açar"
+      (Standings.tsx:197). A Standings row is spoken as one sentence: rank, name, score, zone,
+      quiet-phone line (Standings.tsx:136-144; components.test.tsx:414-479).
+  13. The tabs name themselves in Turkish, with the unread count and, on iOS, the place
+      (SPEC.md:982; tabsLayout.test.tsx).
+  14. State is exposed, not only drawn: selected on chips, segments, the emoji cells and tabs;
+      checked on FriendRow (role "checkbox", FriendRow.tsx:20-24); expanded on the rules toggle
+      (ChallengeRules.tsx:112-121); Input's label and its error or hint (Input.tsx:60-61).
+      A day grid of ✓ ✕ ○ needs words for each mark; today's feed and standings always pair a
+      symbol with text.
+  15. A toast is read out as "title. body" on a phone and stays at least a minute when it has
+      an action and a screen reader is on (Toast.tsx:89, 132-146; SPEC.md:943;
+      components.test.tsx:677-817). Form errors are announced the same way (utils/a11y.ts).
+  16. The web page is <html lang="tr"> (apps/mobile/src/app/+html.tsx:11; SPEC.md:961-962).
+
+  Colour and contrast
+  17. Small text keeps 4.5:1: textMuted and textFaint on bg, surface and surfaceHigh; bronze on
+      the surfaces; text on dangerDim and successDim (SPEC.md:1420-1424; theme.test.ts:26-54).
+      "no card holding text is dimmed with opacity" (SPEC.md:1422-1423; RecapCard.tsx:111;
+      screens.test.tsx:6762-6875). A redesign that makes a "done" or "yandı" card quieter must
+      do it with colour, not opacity.
+  18. Colour is never the only carrier on the three screens today: a chip has a word, the
+      leader has "1." and a yellow score, a losing card has the verdict line. Removing chips
+      ("no badges") removes words, so the state has to move into text.
+
+  Motion and touch feedback
+  19. With the OS's reduce motion on there is no confetti, the crown stays put and headers and
+      podium appear in place (utils/animation.ts:32-46; R :252-283, :1088-1203; SPEC.md:940;
+      screens.test.tsx:5354-5428; components.test.tsx:1098-1127).
+  20. Haptics on key actions (SPEC.md:1425): every Button press (Button.tsx:72-80, off on web),
+      the winner's header (R :924-927), rematch (R :330).
+
+  Layout
+  21. Edge-to-edge Android: every route is drawn under the system bars. Screen pads the top
+      by insets.top; a stack screen that ends in a button passes safeBottom; a tab screen
+      never does (Screen.tsx:54-66, 97; SPEC.md:942; docs/ARCHITECTURE.md:901-905, 927-935;
+      components.test.tsx:308-354). C and R do not pass safeBottom: they scroll, and their
+      content ends with 32 + 32 dp of space (bottomInset 32 at C :413 and R :563, plus the
+      scroll container's 32), which clears a 48 dp button bar. A footer pinned to the bottom of
+      C or R (a fixed "Cevap ver" bar, for example) would need its own
+      max(insets.bottom, 16) like the wizard's footer (challenge/new.tsx:804) and every Sheet
+      (Sheet.tsx:84).
+  22. The offline strip takes the top inset while it shows; screens must read insets through
+      useSafeAreaInsets (not a constant) and use useOfflineStripHeight for keyboard offsets
+      (OfflineBanner.tsx:29-77, 137-139; Screen.tsx:55, 115; docs/ARCHITECTURE.md:916-925;
+      components.test.tsx:887-1096).
+  23. Width: content is capped at Layout.maxWidth 640 and centred (Screen.tsx:128, Sheet.tsx:120,
+      Toast.tsx:236). The web build must keep working (SPEC.md:874), and the smoke test draws
+      it at 420x900. Nothing in the three screens reads the window size (useWindowDimensions is
+      used only in onboarding.tsx); rows are flex layouts.
+  24. Keyboard: 'padding' on iOS and Android, nothing on the web (utils/keyboard.ts:15-17;
+      SPEC.md:945; components.test.tsx:248-306). A screen with a text field passes
+      `keyboard` to Screen or puts the field in a Sheet; scroll views keep taps while the
+      keyboard is up (Screen.tsx:77). H, C and R themselves have no text field outside a Sheet
+      (C's itiraz Input is in a Sheet, C :2291-2296).
+  25. Toasts over Sheets: a toast raised while a Sheet is open is drawn inside that Sheet's
+      Modal (Sheet.tsx:54, 103; Toast.tsx:55-73; SPEC.md:943; docs/ARCHITECTURE.md:907-914;
+      components.test.tsx:525-675; e2e/smoke.mjs:507-524). A new overlay (a menu behind the
+      three dots, for example) built as its own Modal must register the same way or toasts
+      will sit under it.
+  26. Pull to refresh goes through usePullRefresh, so the spinner shows only for a pull
+      (SPEC.md:944; screens.test.tsx:10379-10614); H, C and R all pass onRefresh/refreshing.
+  27. Android's back button is handled per screen (the wizard steps back, a focus session asks
+      first: screens.test.tsx:8217-8418); stack screens fall back to
+      router.replace('/(app)/(tabs)') when there is no history (C :253, R :303).
+  28. Every list keeps an empty state with level copy, and loading shows skeletons
+      (SPEC.md:1425-1426; H :149-155, :284-315; C :272-281; R :374-383).
+  29. Every user-visible string is Turkish and comes in the reader's register through t() or
+      byLevel() (apps/mobile/AGENTS.md; utils/levelCopy.ts:3-10). A level-1 reader is never
+      shown the eggplant ((tabs)/_layout.tsx:17-18; H :320; R :591, :1134; davet/[code].tsx:141-143).
+  30. Project rules for the code itself (apps/mobile/AGENTS.md): StyleSheet.absoluteFill, not
+      absoluteFillObject; the "@/..." alias; no manual memoisation (React Compiler); no npm
+      install; `npx tsc --noEmit` and `npx expo export --platform web` must pass.
+
+
+E.8  THE WEB BUILD: REACHING THE THREE SCREENS IN A BROWSER
+===========================================================
+  The contract: "Web build MUST work (`npx expo export --platform web`) — it is our automated
+  smoke-test target." (SPEC.md:874); verification steps SPEC.md:1432-1437; README.md:1587-1613
+  ("## Testler"); docs/ARCHITECTURE.md:897-899. Nothing below was run for this map.
+
+  Routes (static export: one .html per route; unknown paths fall back to index.html in the
+  smoke test's static server, e2e/static-server.mjs:35-40)
+    home            /                           needs a signed-in session
+    çelınc page     /challenge/<id>             <id> = the çelınc's UUID
+    result screen   /challenge/<id>/results     only for a finished çelınc; otherwise the
+                                                screen shows 'Çelınc daha bitmedi' (R :385-434)
+    also: /inbox, /friends, /profile, /challenge/new, /history, /settings, /user/<id>
+  Signed out, the root Stack only offers the auth group (apps/mobile/src/app/_layout.tsx:98-105):
+  any of the addresses above shows the login.
+
+  What must be in localStorage (the web keeps everything in AsyncStorage = localStorage,
+  apps/mobile/src/lib/storage.ts:1-50; keys :68-108). Each value is JSON:
+    'koydum.token'      JSON string: the session token from POST /auth/register or /auth/login
+    'koydum.me'         JSON object: the `me` from the same answer (level, id, name; the app
+                        refreshes it with GET /me right after start, store/auth.ts:120-131)
+    'koydum.serverUrl'  JSON string: the API's address. READ ONLY when the build has no baked
+                        address: store/auth.ts:112-115 uses it only if serverUrlIsEditable(),
+                        i.e. EXPO_PUBLIC_KOYDUM_API_URL was empty at export time
+                        (lib/config.ts:86-88). Otherwise the baked address wins. Without
+                        either, a web page guesses: same origin when it is served on port 4000,
+                        else <protocol>//<hostname>:4000 (lib/config.ts:14-23).
+  The token must be a JSON string or hydrate() drops it (store/auth.ts:101-103).
+  Optional, to keep home's banners out of a screenshot: none are needed on the web by
+  default; 'koydum.dismissedBatteryCard' and 'koydum.dismissedNotifCard' exist
+  (lib/storage.ts:93-95) for the phone cards.
+
+  The example: e2e/smoke.mjs (609 lines)
+    - starts the real server on a temp database with ENABLE_DEV_ROUTES=1 (:362-375), builds a
+      story through the HTTP API (buildStory, :134-227): two accounts set to level 3, friends, a step
+      çelınc "Gece Yürüyüşü" that is finished with POST /dev/finalize/<id> (:199), a live
+      water çelınc "Su İçme Yarışı" (:190-197), a taunt from the winner (:211-214);
+    - exports the web build with the API address baked in:
+      npx expo export --clear --platform web --output-dir <WEB_DIR> with
+      EXPO_PUBLIC_KOYDUM_API_URL=<API_URL> (:425-431), serves it with e2e/static-server.mjs
+      (:433), opens Chromium at 420x900 (:441);
+    - signs in once through the real form (:465-467) and later swaps accounts by writing the
+      three keys and navigating (seedSession, :231-241; used at :488, :541, :579);
+    - visits: / (:460, :497), /challenge/<finished id>/results as the loser (:472) and as the
+      winner (:489), /inbox (:502), /user/<id> (:510), the server's /davet/<code> page (:527),
+      /davet/<code>?server=... (:542). It never opens /challenge/<id> (the çelınc page) and
+      never /challenge/new.
+    - screenshots: 01-login, 02-home-loser, 03-shame, 04-winner, 05-home-winner, 06-inbox,
+      07-invite-page, 08-invite-app, 09-weekly-recap (.png), full page, into --shots.
+    - waits 1500 ms before a results screenshot so the podium's spring has settled (:261-263,
+      :484, :493); page.clock.setFixedTime exists for time-dependent cards (:581).
+    - time travel on the server: POST /dev/advance { now } runs one scheduler pass at that
+      instant (:569-573; apps/server/src/routes/dev.ts:70-75). Dev routes exist only with
+      ENABLE_DEV_ROUTES=1 (apps/server/src/routes/dev.ts:1-10; apps/server/src/app.ts:265)
+      and take no token.
+  Flags (:30-42): --port (default 4993), --data (default /tmp/koydum-e2e-data, DELETED at
+  start, :356), --web (default /tmp/koydum-e2e-web), --shots (default docs/screens, so a plain
+  run OVERWRITES the nine PNGs of the repository), --reuse-web, --headed.
+  On a machine shared with other runs, give each run its own --port, --data, --web and --shots.
+  Chromium: findChromium() (:76-92) takes CHROMIUM_PATH, else looks for chrome-linux/chrome,
+  chrome-linux/headless_shell or the mac bundle under PLAYWRIGHT_BROWSERS_PATH,
+  /opt/pw-browsers and ~/.cache/ms-playwright. On this machine the browser sits in a folder
+  named chrome-linux64, which that search does not match, and /opt/pw-browsers/chromium is a
+  link to the binary: by reading, CHROMIUM_PATH=/opt/pw-browsers/chromium is needed here.
+
+  A recipe for screenshots of the three screens, built from the same parts
+    1. server:  in apps/server, PORT=<p> HOST=127.0.0.1 DATA_DIR=<tmp> PUBLIC_URL=http://127.0.0.1:<p>
+                ENABLE_DEV_ROUTES=1 npx tsx src/index.ts   (as smoke.mjs:362-373)
+    2. data:    register accounts and build the states over HTTP as buildStory does
+                (POST /auth/register, PATCH /me { vulgarityMax }, POST /friends/request,
+                POST /friends/<id of the incoming request>/accept (smoke.mjs:157-160),
+                POST /challenges, POST /challenges/<id>/accept,
+                POST /me/steps or entries, POST /dev/finalize/<id>, POST /challenges/<id>/taunt)
+    3. build:   in apps/mobile, EXPO_PUBLIC_KOYDUM_API_URL=http://127.0.0.1:<p>
+                npx expo export --clear --platform web --output-dir <dir>
+                (--clear matters after any app.json change: SPEC.md:883-885)
+    4. serve:   node e2e/static-server.mjs <dir> <port>   (standalone mode, :68-73)
+    5. session: open <web>/, set 'koydum.token' and 'koydum.me' (and 'koydum.serverUrl' for a
+                build without a baked address), then go to /, /challenge/<id>,
+                /challenge/<id>/results
+  States the brief asks for and how they can be reached this way
+    - home with a job to do: an accepted, active çelınc with no entry today; "itiraz" rows
+      need a disputed entry (POST on the dispute route; see the server map).
+    - the çelınc page's late state ("Bugün yandı"): a check-in çelınc (typeKey 'erken_kus')
+      whose deadline has passed today. The page's own clock is the browser's: use
+      page.clock.setFixedTime as smoke.mjs:581 does, and the server's scheduler pass with
+      POST /dev/advance.
+    - result as loser with a laf, as winner, as a tie: the loser/winner pair is exactly smoke
+      steps 3 and 4.
+  What differs on the web (so a web screenshot is not a phone screenshot)
+    - no haptics, no announce(), Sheets fade instead of sliding (Sheet.tsx:70), stack
+      animation 'none' (app/_layout.tsx:96), safe-area insets 0 (tab bar 72 dp tall);
+    - step counting is unavailable: home's step card reads 'Adımlar telefondan sayılıyor.
+      Tarayıcıda sayaç yok.' (H :521-522);
+    - Button is a real <button role="button"> and a tab is role="tab" (smoke.mjs:247-255, 333);
+    - at 768 px and wider the tab labels move beside the icons (E.1.1);
+    - the browser tab is titled KOYDUM (app/_layout.tsx:65-70).
+  The smoke test after the redesign: steps 3, 4, 6b and 9 look for capitals (E.5.3), step 6
+  requires exactly four role="tab" elements (:348), and its home checks pass on the tab label
+  alone. New needles are needed where case changes; the tab check survives Way A and Way B of
+  E.1.2 as long as "+" is not role="tab".
+  How it reads a page: expectText compares needles, case-sensitively, with
+  document.body.innerText (:243-245, :308-324), which is the text AS RENDERED: a CSS
+  text-transform counts, so a label that is capital only through `textTransform` still matches
+  a capital needle, and one whose capitals are removed in both places no longer does. Step 6b
+  finds its buttons by accessible name with case-sensitive patterns (:512-515).
+
+
+F. WHAT A REWRITE MUST NOT LOSE
+-------------------------------
+(From the point of view of the system and the shell. The data states of each screen are in
+D.1; each item here names the place that would silently disappear with a careless rewrite.)
+
+Shell and navigation
+  F1  Tab names for screen readers, with the unread count and the iOS place, and the unread
+      badge capped at "99+"              (tabs)/_layout.tsx:36-40, 68, 72-78; SPEC.md:982
+  F2  The bar clears the system's bottom area: max(insets.bottom, 10)
+                                         (tabs)/_layout.tsx:46-53, 61-64
+  F3  Level 1 never sees the eggplant in the bar   (tabs)/_layout.tsx:17-18, 45
+  F4  Tab targets from a stacked screen go through goToTab / leaveForTab, or a second tab bar
+      is stacked                         utils/navigation.ts:8-49; SPEC.md:1353-1356
+  F5  Back with no history falls back to the tabs   C :253, R :303, challenge/new.tsx:383
+  F6  The wizard stays a modal over the tabs and accepts `type` and `friend` params
+                                         (app)/_layout.tsx:13; challenge/new.tsx:222-230
+  F7  Signed-out and onboarding guards   app/_layout.tsx:98-105
+  F8  The route list is closed: a new file under src/app is a new route
+                                         routes.test.ts:24-51, 111-134
+
+Home
+  F9  The five banners under the header, in this order: UpdateBanner, OtaReadyCard,
+      PermissionBanner, BatteryBanner, ClockSkewCard      H :141-145; SPEC.md:1009
+  F10 Today's steps with "Senkronla", the permission button ('Health Connect' / 'İZİN VER'),
+      the "Yaklaşık (uygulama açıkken sayılıyor)" note and the reason texts when the phone
+      cannot count                       H :147, :454-532; SPEC.md:983, 1016
+  F11 The level chip that opens Ayarlar  H :133-138
+  F12 Loading skeletons; the "Liste gelmedi" card with "Tekrar dene"; under it the
+      "📴 Son bilinen hali" section of check-in çelınclar kept on the phone
+                                         H :149-192; SPEC.md:1010-1015
+  F13 Invites that can still be answered, with "Kabul" / "Reddet" beside (not inside) the tap
+      that opens the çelınc; who invited; the already-started wording
+                                         H :194-206, :552-711; SPEC.md:983-995
+  F14 Sections and their order (Davetler, Devam eden, Başlamadı, Bitenler: newest 5 and
+      "Hepsini gör (N)"); the winner's laf button under a won card
+                                         H :208-282; SPEC.md:996-1008
+  F15 The empty state, which differs for a user with no kanka (text, emoji, target) and keeps
+      a second way into the wizard       H :68-70, :284-315
+  F16 The no-kanka branch of the floating button (invite first)   H :319-323
+  F17 Pull to refresh sends parked entries first (waits at most 3 s), then refetches list,
+      steps and me                       H :109-115; SPEC.md:944
+  F18 On each card: status in words, countdown or its finished label ('⏳ İptal olacak',
+      '⏳ Sonuç bekleniyor', '🚦 başlıyor', '🚦 kabul bekleniyor'), mini standings with me
+      always in it, the verdict line only while running with two players
+                                         ChallengeCard.tsx:36-123, 134-174; Standings.tsx:220-225
+
+Çelınc page and result screen (system side)
+  F19 The three guard states of each (no id, loading, missing or error) and the "stale" line
+      with the parked-entry promise      C :255-306, :415-420; R :358-434
+  F20 The hero's clock states: "Kabul bekleniyor", "Başlamasına", "Bitmesine", "Süre bitti"
+      (two kinds), "Rakip bekleniyor", "Kapandı"       C :442-566
+  F21 Standings rows open profiles and speak as one sentence; the quiet-phone and zone lines
+                                         Standings.tsx:59-67, 136-203
+  F22 The per-metric action area and its buttons; the feed with itiraz, proof and delete
+      actions; the poke rows with their cooldown; the footer ("Sonuçları gör", "İptal et",
+      "Ayrıl"); the five Sheets          C :1041-1057, :1986-2384, :2574-2744, :2746-2856
+  F23 Result headlines for every reader: winner, tie, behind a tie, loser with or without a
+      laf yet, somebody who left, somebody who watched       R :566-586, :921-978
+  F24 The waiting card "Daha sesi çıkmadı" when the winner has not spoken; my reply under the
+      laf; a tie's lafs                  R :598-649
+  F25 The winner's list: one row per loser with done/reachable states, "everybody" button,
+      the all-done line, the blocked wording          R :670-752
+  F26 The stake card (ceza / ödül / tie) and the summary card's rematch states (an open
+      rematch link, the rematch button with its disabled state, the left-out and zone notes),
+      share, "Çelınca dön"               R :755-901
+  F27 Motion rules: reduce motion, the 1.5 s spring, confetti without 🍆 at level 1
+                                         R :252-283, :591, :1088-1203; SPEC.md:940
+
+Shared behaviour
+  F28 Button: haptic on press, busy/disabled state, two-line label     Button.tsx:70-121
+  F29 Sheet: closes when its screen loses focus, pads for the system bar and keyboard, hosts
+      the toast while open               Sheet.tsx:24-54, 77-103
+  F30 Toast: announced, kept a minute with an action under a screen reader, tap action
+                                         Toast.tsx:89-147, 192-224
+  F31 Offline strip and the top inset    OfflineBanner.tsx:29-77
+  F32 Card: `clip={false}` on a card that resizes (Android stopped painting a tapped row);
+      `accessibilityLabel` for a pressable card         Card.tsx:14-36
+  F33 Avatar rings carry state: leader, me, selected, podium place, "laf sent"
+                                         Standings.tsx:155-160; FriendRow.tsx:25; R :696-701, :1061-1066
+  F34 Countdown turns red in the last hour and ticks every second there   Countdown.tsx:45-76
+  F35 Text's fitted line height; contrast floor of the tokens     Text.tsx:36-49; theme.test.ts
+  F36 Level copy everywhere, through t() and byLevel()             utils/levelCopy.ts:3-15
+  F37 Web: 640 max width, static export, real <button> and role="tab", <html lang="tr">
+                                         Screen.tsx:128; app/+html.tsx:11; SPEC.md:874
+
+
+G. SURPRISES
+------------
+Things that make part of the redesign harder or easier than it looks, and contradictions.
+
+Harder than it looks
+  G1  A fixed colour per person needs an identity, and Avatar has none: its props are emoji,
+      name, size, ring (Avatar.tsx:6-12). TauntBubble passes only two strings
+      (TauntBubble.tsx:8-17, 39). The invite JSON has no id (apps/server/src/routes/invites.ts:337).
+  G2  The Avatar's letter fallback is wrong for Turkish on a phone and for emoji-first names:
+      charAt(0).toLocaleUpperCase('tr-TR') (Avatar.tsx:16), while the project's own comments
+      say Hermes has no reliable locale casing (profile.tsx:444-445; utils/turkish.ts:1-8).
+      The same call is at user/[id].tsx:391. It never showed because every account has an emoji.
+  G3  A white initial cannot reach 4.5:1 on any bright fill (best 3.41:1 on the pink); the
+      letter has to be dark. The same number applies to white text on a pink laf bubble or a
+      pink button: white on #FF3D71 is 3.41:1, #0B0B0F on it is 5.76:1. Today's loud bubble
+      draws white on a gradient that runs from the pink (3.41:1, top left) to #B5164A
+      (6.61:1, bottom right), and the primary Button draws white on the flat pink; no test
+      measures either (TauntBubble.tsx:31-35, 76-77; theme.test.ts covers only the pairs
+      listed in H.1).
+  G4  A hash gives a fixed colour but not a distinct one: with 8 colours two people in a
+      two-person çelınc share a colour 13 % of the time (E.4.5 d).
+  G5  "No UPPERCASE" is two different jobs: one line in Text and two in Button (shared), and
+      about 60-70 string literals typed in capitals (D.3). After both, button copy is still
+      Title Case, not sentence case (packages/shared/src/copy.ts:20-41: "Çelınc Aç", "Rövanş
+      İstiyorum", "Dürt Şunu"). The laf titles are the easy part: the templates are sentence
+      case already and only TauntBubble's `upper` capitalises them (TauntBubble.tsx:54).
+  G6  158 test assertions hold capital strings (B 44, L 52, H 62; E.5.3), 35 of the Button
+      ones on the çelınc page alone; negative assertions among them (52) would keep passing
+      for the wrong reason.
+  G7  "No badges" cannot mean removing Chip: 17 of its 37 uses are controls (D.4).
+  G8  The documents prescribe the look that is being removed. SPEC.md:1424-1425: "Big bold
+      headings (uppercase for CTAs: "KOY BAKALIM", "GELDİM", "KOYDUM MU?"). Emoji-heavy.";
+      SPEC.md:939 "(dark neon)"; theme/tokens.ts:1-3 "dark, loud, neon"; SPEC.md:1009 the FAB;
+      SPEC.md:982 four tabs; SPEC.md:941's examples in capitals; SPEC.md:996-1008 the chips by
+      name; README.md:928-931; docs/screens. SPEC.md calls itself the contract: it has to
+      change with the code.
+  G9  The tab layout cannot import the 'expo-router' package root without breaking
+      tabsLayout.test.tsx, which renders it unmocked (VERIFIED; E.1.2). The root layout and
+      every screen do import it; their tests mock it.
+  G10 A file added under src/app for a shared piece (a new header, a day grid) becomes a route
+      and fails routes.test.ts:111-134. Shared pieces go to src/components.
+  G11 The floating button is not only "new çelınc": with no kanka it is "invite" and opens the
+      Kankalar tab (H :319-323). The tab layout has no friends data. And its copy key is also
+      the wizard's title and the empty state's button (challenge/new.tsx:447; H :300, :308).
+  G12 ChallengeCard is one pressable Card (ChallengeCard.tsx:44). Inline "Yemedim / Yedim" or
+      "+1" on it runs into the rule that a button inside a pressable is unreachable for
+      VoiceOver (E.7 rule 11); the invite card shows the accepted shape (H :641-708).
+  G13 On a scroll screen `bottomInset` is space at the end of the content, not a band above
+      the bottom edge (Screen.tsx:61-76). Home's 80 exists only for the floating button
+      (H :123; Screen.tsx:30-31 names a floating action button as the prop's purpose).
+  G14 In a browser window 768 px or wider the library moves tab labels beside the icons, and
+      the bar spans the whole window while content stops at 640 (E.1.1). A middle "+" laid out
+      for a phone shifts there unless tabBarLabelPosition is pinned or the bar is custom.
+  G15 iOS tab labels do not grow with the text size (library, BottomTabItem.js:12-17); Android
+      and web labels do, inside tab items of a fixed 54 dp (62 - 8, E.1.1).
+  G16 The inbox's laf bubble can show a çelınc as the sender (title and type emoji) when the
+      person is not among the participants it knows (inbox.tsx:214-224). A coloured circle
+      needs a rule for that case.
+
+Easier than it looks
+  G17 Glow and gradient are five places: Card.tsx:57, Screen.tsx:98-104, TauntBubble.tsx:30-35,
+      H :770, and the token (D.2). Per-screen removal is six props.
+  G18 The page and card colours of the brief are the tokens as they are (#0B0B0F, #16161D);
+      Radius.lg is already 20; the hairline is Colors.border.
+  G19 The middle "+" needs no new route and no change to the four tabs' tests when it is an
+      overlay or a custom bar (VERIFIED in jest; E.1.2).
+  G20 No test and no e2e step touches the floating button or what an Avatar draws (E.2, E.4.5 i).
+  G21 The avatar emoji is not in any notification or share text; only the server's invite
+      page draws it (E.4.3). Circles are a client-only change.
+  G22 Nothing on the three screens depends on the window size; all rows are flex.
+
+Contradictions and stale things found on the way
+  G23 SPEC.md:998 says a losing card gets a red "yiyorsun" chip; the code shows 'GERİDESİN' in
+      the accent pink (ChallengeCard.tsx:173), and history.test.tsx:262, 296 pin that word.
+  G24 docs/screens is older than the code: 02-home-loser.png shows the floating button as
+      "🍆 KOYMAYA BAŞLA" and 03-shame.png the headline "SAPLANDIN 🍆"; neither string exists in
+      the source now (copy.ts:20 "Birine Bulaş", copy.ts:28 "OTURDU MU? 🍆").
+  G25 e2e/smoke.mjs:477, 492 look for 'FINAL TABLOSU', which can never appear: the label
+      "Final tablosu" is upper-cased the Turkish way to "FİNAL TABLOSU". 'SAPLANDIN' and
+      'REZİL' are not in the source either. Steps 3 and 4 pass only through 'RÖVANŞ' and
+      'LAF HAKKI', both produced by the upper-casing that is to be removed.
+  G26 e2e/smoke.mjs:442-444 says the app reads 'koydum.serverUrl' first; with a baked
+      EXPO_PUBLIC_KOYDUM_API_URL (which the same script sets at :429) the stored value is
+      ignored (store/auth.ts:112-115).
+  G27 A plain `node e2e/smoke.mjs` writes its nine PNGs over docs/screens (that folder is
+      where SPEC.md:1437 wants them, so this is by design, but a trial run during the redesign
+      replaces the repository's pictures unless --shots is given) and deletes
+      /tmp/koydum-e2e-data (smoke.mjs:39-41, 356-357); findChromium does not know the
+      chrome-linux64 folder this machine has (smoke.mjs:76-92).
+  G28 utils/navigation.ts:6 TabHref has no profile member, but inbox.tsx:137 returns
+      '/(app)/(tabs)/profile' and navigates to it (inbox.tsx:245).
+  G29 Layout.headerHeight (theme/tokens.ts:102) is unused; the header of C (:712-723) and of R
+      (:908-919) is the same code twice, with its title in the capital "label" variant.
+  G30 apps/mobile/app.json turns typedRoutes on, but the copy has no .expo/types, so tsc does
+      not check hrefs there; routes.test.ts is the only guard (SPEC.md:1415).
+  G31 expo-font is installed and unused; the wordmark and every heading are the system font.
+  G32 Words the brief uses already mean something here: "dürt" is the poke of a rival
+      (packages/shared/src/copy.ts:32 "Dürt" / "Dürt Şunu" / "Dürt Lan Şunu"; C :2690-2707) and
+      the nudge setting "Geride kalınca dürt beni" (SPEC.md:1286), so "Yarın 06.45'te dürt
+      beni" borrows the verb for a self-reminder. The check-in type is named "Erken Kalkan
+      Koyar" (packages/shared/src/catalog.ts:150), and its suggested reward is "Kaybeden
+      kazanana bir sabah kahvaltı getirir." (:161); the reward itself is free text typed by
+      the creator (challenge.rewardText), so "Kahvaltı borcun var" cannot be assumed.
+  G33 The pink means two things on home today: "me" (my row's ring, bar and wash,
+      Standings.tsx:115, 155-160, 230-236) and "losing" (chip and card edge,
+      ChallengeCard.tsx:44, 173). Lost is red (danger), won is green.
+
+
+H. TESTS THAT PIN WHAT IS MAPPED HERE
+-------------------------------------
+Mobile tests: apps/mobile/src/__tests__ (54 files; jest-expo preset, configured in
+apps/mobile/package.json; run one file with
+  cd apps/mobile && npx jest src/__tests__/<file> --testTimeout=60000).
+SPEC.md:1411-1416 (section 3.6) names routes.test.ts and appConfig.test.ts as the two that
+guard the project itself and asks for one render test of TauntBubble.
+
+H.1 Design system
+  theme.test.ts (54 lines)  describe 'text contrast' (26)
+      pins: textMuted and textFaint >= 4.5:1 on bg, surface, surfaceHigh (33-36); faint darker
+      than muted (38-40); bronze on surface and surfaceHigh (42-45); text and textMuted on
+      dangerDim, text and success on successDim (47-53). Token VALUES are not pinned, only
+      these ratios. Nothing about accent, border, radius, spacing or shadows.
+  components.test.tsx (1127 lines)
+      'TauntBubble' (56)            title in capitals ('KOYDUM MU?', 'SONUÇ GELDİ!' :83), body,
+                                    sender name; renders without a sender (:78)
+      'Chip' (87)                   label and icon (:92, fixture label "ÖNDESİN" :95, :98);
+                                    hitSlop 4 each side, accessibilityState.selected,
+                                    accessibilityLabel with the icon (:104-127)
+      'SegmentedControl' (130)      the whole 44 dp pill answers; selected state
+      'Button' (186)                hostText('BAĞLANTIYI KOPYALA') (:203), numberOfLines 2,
+                                    centred, label flexShrink 1, icon flexShrink 0, row
+                                    maxWidth '100%'
+      'Input' (215)                 named by its label; hint from error/hint
+      'keyboard avoidance' (248)    android { behavior 'padding', offset 0 }, ios { 'padding',
+                                    offset = top inset }, web { none }  (:288-303)
+      'Screen and the navigation bar' (308)   safeBottom: non-scroll body paddingBottom =
+                                    inset, scroll content paddingBottom = 32 + inset; other
+                                    screens unchanged; the test finds the body as the first
+                                    host node with style.maxWidth === Layout.maxWidth (:322)
+      'ProgressBar' (356)           fill clamped to 0..100 %
+      'Standings: a rival whose phone went quiet' (371)   the three quiet-phone wordings
+      'Standings to a screen reader' (414)    the row's spoken label, hint 'Profilini açar',
+                                    medals read as ranks
+      'formatRemaining' (481)       biggest two units
+      'Text line height fits the font size' (491)   fitted lineHeight, explicit one kept,
+                                    every variant roomy enough for İ, Ğ, Ş
+      'a toast raised while a sheet is open' (525), 'a toast and a screen reader' (677),
+      'a sheet left open when its screen goes out of front' (819), 'the offline strip' (887),
+      'the OS asking for less motion' (1098)
+  turkish.test.ts  'dativeTr' (3): suffix rules, and 'reads capitals the Turkish way' (46)
+      for upperTr.
+  history.test.tsx  'ChallengeCard on a finished tie' (140), 'ChallengeCard title' (165: wraps
+      onto a second line), 'ChallengeCard on a finished win or loss' (181: 'KAZANDIN' /
+      'KAYBETTİN' at level 1, 'KOYDUN' / 'YEDİN' from level 2), 'ChallengeCard after the end
+      while the result waits' (245: 'GERİDESİN', 'ÖNDESİN', 'RAKİP YOK', the verdict line
+      dropped, '⏳' labels).
+
+H.2 Navigation
+  tabsLayout.test.tsx (108 lines)  describe 'the tab bar to a screen reader' (57)
+      renders the REAL (tabs)/_layout.tsx through expo-router/build/ExpoRoot with a mock
+      context of exactly '(tabs)/_layout', index, friends, inbox, profile, at /inbox; mocks
+      only @/hooks/queries and @/store/auth.
+      :66  iOS: four nodes with role 'button', labels 'Çelınclar, sekme 1/4', 'Kankalar,
+           sekme 2/4', 'Gelen, 3 okunmamış bildirim, sekme 3/4', 'Ben, sekme 4/4'; the third
+           selected
+      :83  0 unread: 'Gelen, sekme 3/4'
+      :96  it.each android, web: 'Çelınclar', 'Kankalar', 'Gelen, 3 okunmamış bildirim', 'Ben'
+      Its helper collects every host node with a boolean accessibilityState.selected: an extra
+      element in the bar that carries `selected` would be counted as a tab.
+  routes.test.ts (173 lines)  'route tree' (109): the exact 19 routes (:111-134), more than 20
+      navigation targets found (:137-140), none dead (:142-147); 'dynamic screens' (150).
+  notificationStack.test.tsx (404 lines)  a fake router whose tab routes are
+      ['/', '/inbox', '/friends', '/profile'] (:38); 'a notification about the çelınc on
+      screen' (238), 'a notification tapped over the welcome slides' (319), 'a notification
+      that opens a tab' (342), "a notification's toast and a screen reader" (375).
+  pollToast.test.tsx:194; inviteScreen.test.tsx:40-68, 296-334; onboarding.test.tsx:281, 331;
+  notFound.test.tsx:70-118 ('an address that leads to no screen'): tab hrefs through goToTab /
+  leaveForTab / router.replace.
+  appConfig.test.ts: the app.json settings SPEC.md:877-904 names as guarded (sitemap off,
+  build archs, runtimeVersion pin); not the tab bar.
+
+H.3 The screens (apps/mobile/src/__tests__/screens.test.tsx, 10939 lines, 91 describes)
+  It mocks expo-router, sets safe-area insets top 47 / bottom 34, and renders whole screens.
+  Renders per screen (require calls): çelınc page 117, result 40, home 32, settings 26,
+  entry 22, focus 17, friends 16, profile 11, inbox 10, wizard 10, user 9, taunt 8, login 7,
+  register 5, history 5, server 2.
+  Describes that pin layout, look or accessibility rather than data:
+    'empty lists' (376)                       home shows 'KOYDUM' (:381) and its empty copy
+    'API errors' (447)                        "TEKRAR DENE" (:455, :475)
+    'missing route params' (479)              the guard states of C and R
+    'a long title on a narrow phone' (3942)   title 4 lines, chip label 'AKTİF' under it;
+                                              home card chip under the title; invite 2 lines
+    'two buttons side by side on a narrow phone' (3995)   one height for a yes/no pair;
+                                              "Senkronla" over "Beyan et"; wizard footer pills
+    'motion on the winner's results' (5354)   Animated.loop { iterations: 2 }; reduce motion
+    'text on a tinted or dimmed ground' (6762)   no opacity on read rows; colours on red and
+                                              green boxes
+    'the Android back button' (8217)          the wizard steps back; closes into the friends
+                                              tab with no kanka (:8310-8334)
+    'a button VoiceOver can reach' (9604)     buttons beside, not inside, a pressable card
+                                              (friends rows, search hits, the home invite card)
+    'the whole çelınc history' (9700)         "HEPSİNİ GÖR (7)" (:9769), 'KAZANDIN' /
+                                              'KAYBETTİN' (:9820, :9823)
+    'the pull-to-refresh spinner' (10379), 'a pull-to-refresh with an entry parked' (10412)
+    'the score tiles at the reader's level' (10654), 'the profile of a "Nazik" reader' (10693),
+    'the kanka count on the Karne' (10796), 'Sıralama on the profile' (10828)
+  Describes that hold most capital-string assertions of the three screens: 'a "Hemen" çelınc
+  nobody else has joined yet' (976), 'an invite, before and after the door closes' (1174),
+  'a step çelınc past its end, still active on the server' (1498), 'a check-in' (3047),
+  'a yes/no day' (3705), 'an itiraz on the feed' (4053), 'a loser still waiting for the winner
+  to talk' (4758), 'answering back, and a tie' (4925), 'the winner's taunt picker' (5173),
+  'saying no to a çelınc' (9109), '"Kanka ekle" on a çelınc already under way' (10119).
+  The full list of capital assertions with lines is in E.5.3.
+
+H.4 Not covered by any mobile test
+  what an Avatar draws; the floating button (text, position, target); the Screen gradient;
+  Card glow or edge colours; the tab bar's height, colours, icons and badge drawing (only its
+  names and roles); the 640 max width (it is only used as a locator); token values.
+
+H.5 Outside the mobile app
+  e2e/smoke.mjs (not a jest test; needs a web export, the server and Chromium): text needles
+  at :461, :468, :477, :492, :498, :503, :511-516, :528, :546, :554, :585-586; exactly four
+  role="tab" (:348) with whole labels; screenshots into docs/screens.
+  packages/shared/src/__tests__/data.test.ts:392-393 and apps/server/test/social.test.ts:2206
+  pin the copy key home_empty. apps/server/test/audit.test.ts:1194-1197 pins the default
+  avatar rule. packages/shared has tests for the copy table and the taunt templates: a change
+  of shared strings to sentence case runs through them (not read for this map).
+
+
+I. OPEN QUESTIONS
+-----------------
+  I1  What exactly "the eggplant is everybody's picture" points at: stored avatars (accounts at
+      level 3 or older than the default-avatar rule), the Ben tab's 🍆 icon, or the eggplant as
+      the fallback face. The code shows all three (E.4.4); how many real accounts carry 🍆 is
+      in the owner's database, which was not read.
+  I2  How a middle "+" drawn over the library's bar looks and layers on a real phone and in a
+      browser (the bar has elevation 8 on Android; touch outside a parent's bounds). The
+      experiment ran in jest only, which has no layout.
+  I3  What the "+" should do for somebody with no kanka (today's floating button invites
+      instead of opening the wizard), and whether it shows on all four tabs.
+  I4  Whether sentence case and "no glow" are meant for the whole app or for the three
+      screens only. The cost differs by an order of magnitude in tests (E.5.4), and a shared
+      component changed globally changes the other sixteen screens too.
+  I5  Whether the stored emoji and its picker on the Ben tab stay once circles replace the
+      emoji on the three screens (the other ten Avatar sites, the invite page and the picker
+      would otherwise disagree with them), and what the Ben tab's own icon becomes.
+  I6  Whether a person's colour should match between the app and the server's invite page
+      (then hash and palette belong in packages/shared and need a server-side use).
+  I7  How VoiceOver and TalkBack speak all-capital button names today versus sentence case:
+      not tested on a device; no test covers it.
+  I8  Whether docs/screens is to be regenerated with the redesign (README.md:18-20 embeds three
+      of the PNGs; they are already older than the code).
+  I9  Wide browser windows (768 px and more): is the web build only a smoke-test target at
+      420 px, or must the five-slot bar look right there too?
+  I10 Not run for this map: `npx expo export --platform web`, e2e/smoke.mjs, tsc, the full
+      jest suite, any server test. The statement about CHROMIUM_PATH on this machine comes
+      from reading smoke.mjs:76-92 and listing /opt/pw-browsers.
+  I11 The brief's "thin divider" and "corners 20-22" have no token of their own (Radius.lg 20,
+      Radius.xl 28; Colors.border at 1.27:1 on a card): whether new tokens are wanted or the
+      existing ones are reused is a design decision.
+
+End of map.

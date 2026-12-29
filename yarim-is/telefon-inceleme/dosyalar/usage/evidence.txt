@@ -1,0 +1,72 @@
+Review of 52ee12e (usage access help), parent d94210f, tip 07c1863
+Work directory: /tmp/claude-0/s/553709533056/scratchpad/review4/usage
+
+Copies (plain, git archive):
+  src/              07c1863, untouched
+  parent/           d94210f, untouched
+  parent_newtests/  d94210f source + the tip's screens.test.tsx and invites.test.ts
+  probe/            07c1863 + describe('PROBE usage access help') inserted into
+                    apps/mobile/src/__tests__/screens.test.tsx (block: probe_block.tsx.txt, plus P9-P11)
+  mut/m1            07c1863 with step 1's text replaced by 'Ayarlara bak.'
+  mut/m2            07c1863 with steps rendered in the order 2, 1, 3
+
+RUN 1  tip, the commit's tests
+  cd src/apps/mobile && npx jest src/__tests__/screens.test.tsx --testTimeout=60000 -t 'usage access Android greys out'
+  -> 5 passed
+  cd src/apps/server && npx vitest run test/invites.test.ts -> 20 passed
+  cd src/apps/mobile && npx jest src/__tests__/deviceHealth.test.ts src/__tests__/screenTime.test.ts -> 21 passed
+
+RUN 2  the commit's tests against the parent source (parent_newtests)
+  mobile: 4 failed, 1 passed
+    x Ayarlar walks Android 15 through the unlock, each step opening its own page
+    x sends a Xiaomi, Redmi or POCO to the bottom of the page first   (no module @/services/deviceBrand)
+    x says where to go by hand when that page will not open
+    v stays out of the way before Android 15, and once access is given   (absence-only assertions)
+    x the screen-time celinc says it under its own permission button
+  server: test/invites.test.ts 1 failed (line 182, 'ayni sayfanin en altinda olabilir'), 19 passed
+  parent's own tests on the parent: 4 passed
+
+RUN 3  probes at the tip (probe/, -t 'PROBE usage access help'): 11 passed
+  P1  settings: sheet still open after the return from step 1 and step 2; after step 3 with access
+      given the sheet, 'Nasil acilir?' and 'Kullanim erisimi ver' are gone; visible modals 0.
+      AppState listeners above baseline: 1 after a tap, 0 after each return.
+  P2  challenge screen: same, ends with 'Senkronla'.
+  P3  Modal.onRequestClose closes the sheet; router.back / router.replace not called; help stays.
+  P4  requestScreenTimePermission -> false: 'Ayarlar acilamadi' toast is drawn inside the open Modal.
+  P5  API 34: no 'Nasil acilir?' on either screen; API 36: on both.
+  P6  Platform.OS ios / web with Version 35: never shown.
+  P7  step button background #1F1F29, borderWidth undefined; step card background #1F1F29.
+  P8  three taps without leaving: 3 listeners; after one return: 0.
+  P9  challenge refetch (good, then failing) leaves the open sheet alone.
+  P10 challenge screen shows the Xiaomi text with isXiaomi true, the other text otherwise.
+  P11 a re-read answering reason 'error' removes the whole block, sheet included.
+
+RUN 4  mutations
+  m1 (step 1 no longer says to tap the grey switch): all 5 committed tests still pass.
+  m2 (steps rendered 2, 1, 3): the first test fails, the other 4 pass.
+
+RUN 5  regex of services/deviceBrand.ts on manufacturer/brand pairs
+  Xiaomi/POCO, Xiaomi/Redmi, Xiaomi/Xiaomi, null/POCO -> true; samsung, google, OPPO, realme,
+  OnePlus, HONOR, vivo, TECNO, null/null -> false.
+
+READ (library and native sources)
+  node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/modules/intent/IntentModule.kt:169-181
+    openSettings: ACTION_APPLICATION_DETAILS_SETTINGS, data package:<self>, NEW_TASK | NO_HISTORY | EXCLUDE_FROM_RECENTS
+  node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/views/modal/ReactModalHostView.kt
+    218-229 onHostResume showOrUpdate, onHostPause does nothing, onHostDestroy drops the dialog
+    289-304 OnBackPressedCallback -> onRequestClose; 313-314 KEYCODE_BACK -> onRequestClose
+  node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/modules/appstate/AppStateModule.kt:41-49
+    'active' on host resume, 'background' on host pause
+  node_modules/expo-device/android/src/main/java/expo/modules/device/DeviceModule.kt:41-47  brand = Build.BRAND, manufacturer = Build.MANUFACTURER
+  node_modules/expo-device/src/Device.ts:24,36 constants read at import; src/ExpoDevice.ts:2 requireNativeModule('ExpoDevice')
+  apps/mobile/modules/koydum-screen-time/android/src/main/java/expo/modules/koydumscreentime/KoydumScreenTimeModule.kt:101-109
+    requestPermission: Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS) + NEW_TASK, no package data
+
+READ through a summarising web fetch (AOSP android15-release, not line-checked by hand)
+  packages/modules/Permission .../ecm/EnhancedConfirmationService.java: OPSTR_GET_USAGE_STATS is in PROTECTED_SETTINGS;
+    isClearRestrictionAllowed is true only in ECM_STATE_GUARDED_AND_ACKNOWLEDGED
+  PermissionController .../ecm/EnhancedConfirmationDialogActivity.kt: setClearRestrictionAllowed is called in onCreate (dialog shown)
+  packages/apps/Settings .../appinfo/AppInfoDashboardFragment.java: menu item app_restricted_settings_lockscreen_title,
+    shown when shouldShowAccessRestrictedSettings(); confirmation by BiometricPrompt, not an activity for result
+
+NOT checkable here: anything HyperOS / MIUI draws or does (its usage-access list, its App info page, how it confirms the unlock).

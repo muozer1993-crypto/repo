@@ -1,0 +1,214 @@
+KOYDUM - THE NEW LOOK - WHAT EVERY IMPLEMENTER NEEDS
+====================================================
+
+The app: a Turkish challenge ("çelınc") app among friends ("kanka"). Monorepo:
+packages/shared (TS types, catalog, copy), apps/server (Fastify + SQLite, vitest),
+apps/mobile (Expo SDK 57, expo-router, React 19 with the React Compiler, jest-expo
+with react-test-renderer). The owner drew a new look for three screens (home, the
+çelınc page, the result of a finished çelınc). Nobody here can see the drawing; the
+description below is all there is. Four implementers work at the same time, each on
+its own part; the coordinator merges the four patches.
+
+YOUR WORKSPACE
+- You work ONLY inside your own plain copy of the code (the path is in your task).
+  It is a full copy of the branch at its "foundation" commit, with node_modules wired
+  up. Never touch /home/user/repo, never touch any other directory under
+  /tmp/claude-0/s/553709533056/scratchpad except your own copy and your own output
+  directory. No `git worktree`, no `git stash`, no pushes, no branches anywhere.
+- Your copy already is a small git repository of its own (one commit, "base") so
+  that you can diff. When you are done:  cd <your copy> && git add -A && git diff
+  --cached --binary base > <your output dir>/<name>.patch   (node_modules is ignored).
+  Check the patch is not empty and has no file you did not mean to change.
+- NEVER run `npm install`, never add or upgrade a package, never edit package.json
+  or a lockfile, never edit app.json.
+- Notes you write for yourself or for the coordinator are .txt files in your output
+  directory, never .md, and contain no personal data.
+
+HARD RULES OF THIS REPOSITORY
+- Text a user reads is Turkish. Identifiers, comments, test names and notes are
+  English. Comments say WHY (the case that made the code the way it is), in the
+  style of the surrounding code; no comment that only repeats the code.
+- React Compiler is on: no useMemo / useCallback / React.memo of your own (leave
+  the ones that exist), and a render must not read a clock: no Date.now() or
+  new Date() without an argument in a component body. Use `useNow()` from
+  '@/hooks/today' (server-corrected time as state) or a time kept in state.
+- SPEC.md at the repository root is the contract and changes with every behaviour
+  change: rewrite the passages that describe what you change (your task names the
+  line ranges; find the others with grep). README.md and docs/ARCHITECTURE.md are
+  Turkish prose for the owner: fix the sentences your change makes untrue.
+- The repository is public. No keys, no e-mail addresses, no real people's data in
+  code, tests, comments or notes. Sample people in tests are plain first names
+  (Kaan, Serkan, Emre, Tolga, Deniz ...).
+- Do NOT touch packages/shared/src/taunts.ts (the ready-made "laf" lines): the owner
+  will pick which stay.
+- Do not weaken a test to make it pass. A test that pinned the old look (capital
+  letters, a chip, an order of sections) is rewritten for the new look and keeps
+  pinning the behaviour behind it; a test that pinned a behaviour you must keep
+  stays green.
+- No new dependency, no new native module: what is installed and already used is
+  all there is (react-native core, expo-router, expo-image, expo-linear-gradient,
+  expo-haptics, @tanstack/react-query, zustand). Do not start using
+  @expo/vector-icons or react-native-svg: draw with Views and text.
+
+THE NEW LOOK ("GENEL" in the owner's words)
+- Dark ground #0B0B0F (Colors.bg), cards #16161D (Colors.surface), corners 20-22
+  (Radius.lg = 20), a thin divider (StyleSheet.hairlineWidth, Colors.border).
+- NO red glow, NO crimson gradient at the top, NO badges, NO UPPERCASE labels.
+  In code: never pass `glow` to Screen or Card, no Shadow.glowAccent, no coloured
+  left edge on cards, no status Chip, no <Text variant="label"> and no `upper`,
+  every Button gets upper={false}. A control that happens to be drawn as a Chip
+  (a quick-add, a picker) is not a badge, but on these three screens draw controls
+  as small Buttons or plain pressable text so nothing looks like a badge.
+- Every person is a coloured circle with their initial, always the same colour for
+  the same person: <Avatar id={user.id} name={user.displayName} size={..} />. The
+  account's emoji (avatarEmoji) is drawn nowhere any more.
+- Sentence case everywhere: "Geldim", "Tekrar dene", "Kim nerede".
+- Emoji stay where they carry meaning (a çelınc type's own emoji as the row icon,
+  ✓ and ✕ marks, the 🍆 of the level-3 voice inside sentences); do not decorate
+  buttons and headings with emoji.
+- The tab bar already has the round pink "+" (foundation); the old floating button
+  on home goes away with the home rewrite.
+
+WHAT THE FOUNDATION ALREADY GIVES YOU (read these files before you write)
+  apps/mobile/src/components/Panel.tsx     Panel (flat rounded surface, hairlines between
+                                           children), PanelRow (icon | leading, title, subtitle,
+                                           below, trailing, actions; the tappable part is ONE
+                                           Pressable, `actions` are siblings so a screen reader
+                                           reaches each button), RowChevron ("›")
+  apps/mobile/src/components/Avatar.tsx    the initial circle (id, name, size, ring)
+  apps/mobile/src/components/Button.tsx    upper={false} for sentence case
+  apps/mobile/src/components/Text.tsx      variant "heading": a section name in sentence case
+  apps/mobile/src/utils/personColor.ts     personColor(id), initialOf(name)
+  apps/mobile/src/utils/todayJob.ts        the pure "what does this çelınc ask of me today"
+                                           model: jobKind, dayContextOf, checkinToday, yesNoDay,
+                                           countToday, typedToday, focusToday, todayJob,
+                                           isOwedToday, isManualToday, nextCheckinDay, quickAdds
+  apps/mobile/src/hooks/today.ts           useNow, useParkedEntries, usePhoneCounts, useCheckin,
+                                           useYesNo, useQuickAdd, CHECKIN_QUEUED(_TOAST)
+  apps/mobile/src/utils/standing.ts        standingOf ("Kaan 40.890, sen 20.580. İkincisin."),
+                                           shareOfLeader, daysLeftLabel
+  apps/mobile/src/utils/turkish.ts         timeTr("07:00") -> "07.00", timeLocativeTr ->
+                                           "06.45’te", timeAblativeTr -> "07.00’den"; upperTr,
+                                           dativeTr
+  apps/mobile/src/hooks/queries.ts         useChallengeDetails(ids) next to useChallenge(id)
+  Their tests: __tests__/todayJob.test.ts, todayHooks.test.tsx, standing.test.ts,
+  personColor.test.tsx, turkish.test.ts, tabsLayout.test.tsx.
+  If one of these is wrong or lacks something you need, fix or extend it IN PLACE,
+  with a test, and say so in your report (another implementer may use it too, so
+  never change the meaning of what is already exported; add).
+
+THE VOICE (three levels; the reader's level is useLevel() from '@/store/auth')
+- Every sentence a user reads exists at three levels. In screens use
+  byLevel(level, l1, l2, l3) from '@/utils/levelCopy', or t(key, level) for the keys
+  that already exist in packages/shared/src/copy.ts (read that file first: it is the
+  tone to match).
+    level 1 "Nazik": polite, plain, no slang, NEVER "lan", NEVER 🍆.
+    level 2 "Delikanlı" (the default): how friends talk; short, dry, a little
+            teasing; spoken spellings are fine ("yatıyosun", "bi", "geliyo").
+    level 3 "Ağır abi": the same, heavier, with "lan" and now and then a 🍆.
+- Short sentences. No exclamation marks in a row, no "Lütfen", no corporate tone,
+  no English words where a Turkish one exists. A fact first, the tease after.
+- The drawing's own sentences are provisional; where one is quoted below, use it as
+  the level-2 wording unless it is wrong Turkish (clock suffixes: use the helpers).
+- A neutral fact that cannot be teased ("Sunucuya ulaşamadım") may be the same at
+  all three levels.
+
+TESTS AND CHECKS (run them in your copy; they must pass before you hand in)
+  cd <copy>/apps/mobile
+    npx tsc --noEmit
+    npx eslint src
+    npx jest src/__tests__/<file> --maxWorkers=1 --testTimeout=60000     one file
+    npx jest --maxWorkers=1 --testTimeout=60000               everything (long; see THE
+                                                              MACHINE IS SHARED below; run
+                                                              it at the end, and once more
+                                                              after your last edit)
+  cd <copy>/apps/server      npx tsc --noEmit ; npx vitest run --maxWorkers=2   (only if you touch the server
+  cd <copy>/packages/shared  npx vitest run                            or the shared package)
+  - Importing the whole of 'expo-router' in a jest test fails (ESM); tests mock it:
+    jest.mock('expo-router', () => ({ router: { push: ..., navigate: ..., back: ... }, ... })).
+    Look at how the existing tests of your screen do it and do the same.
+  - There is no @testing-library; tests use react-test-renderer (create, act) and
+    search the tree by props and by rendered text. Follow the helpers that are
+    already in the test file of your screen.
+  - Other implementers edit the same big test file (src/__tests__/screens.test.tsx)
+    in THEIR describe blocks at the same time. Touch only the blocks that render
+    your screen, change as few lines around them as you can, do not reformat, do
+    not move blocks, and put NEW tests in a NEW file named in your task. The same
+    goes for SPEC.md, README.md and docs/ARCHITECTURE.md: edit only the passages
+    about your part.
+
+HOW TO REPORT (your final answer and <output dir>/report.txt, the same text)
+  1. What you built, screen state by screen state (short).
+  2. Decisions you took that the owner might want different, each in one line.
+  3. What you did NOT do or could not do, and why. Never hide a gap.
+  4. The checks you ran with their real results (numbers). A failing check is
+     reported as failing.
+  5. Anything in the foundation files you changed.
+  6. The path of your patch.
+
+WHO OWNS WHAT (seven implementers work at once; the coordinator merges)
+  home     apps/mobile/src/app/(app)/(tabs)/index.tsx
+  page     apps/mobile/src/app/(app)/challenge/[id]/index.tsx  (everything on the çelınc
+           screen except the two components below)
+  today    apps/mobile/src/components/challenge/TodayCard.tsx  (the çelınc screen's
+           "what do I do today" card)
+  people   apps/mobile/src/components/challenge/PeopleBoard.tsx (the çelınc screen's
+           people rows and the people × days table)
+  results  apps/mobile/src/app/(app)/challenge/[id]/results.tsx, e2e/smoke.mjs
+  server   apps/server/**, packages/shared/src/** (not taunts.ts)
+  poke     apps/mobile/src/hooks/tomorrowPoke.ts, apps/mobile/src/services/reminders.ts
+  Rules that keep seven patches mergeable:
+  - Edit the files you own. NEW code goes into NEW files of your own (a folder or a
+    file name nobody else would pick: components/home/…, components/results/…,
+    components/challenge/today/…, components/challenge/people/…, utils/<yourpart>….ts).
+  - A file somebody else owns, and the shared pieces (components/*.tsx at the top
+    level, hooks/today.ts, hooks/queries.ts, utils/todayJob.ts, utils/standing.ts,
+    utils/turkish.ts, utils/levelCopy.ts, packages/shared/src/copy.ts, theme/*), are
+    edited ONLY to fix a defect that blocks you, as small as possible, and you say so
+    in your report. Never append new helpers or new copy keys to them: two
+    implementers appending to the same file is a conflict.
+  - src/__tests__/screens.test.tsx: change only the tests that render what you own
+    and fail because of your change; new tests go into the new test file named in
+    your task.
+  - SPEC.md, README.md, docs/ARCHITECTURE.md: rewrite only the passage about your
+    part (your task says which). Do NOT add lines to SPEC.md's file table
+    ("components/….tsx   …", "utils/….ts   …"): put those lines into your report
+    under "SPEC file-table lines" and the coordinator adds them.
+
+THE MAPS (read-only; written yesterday from the code before the foundation, so line
+numbers are of the OLD files: the çelınc screen's action area has since moved out
+into components/challenge/TodayCard.tsx, unchanged; search by name, not by number)
+  /tmp/claude-0/s/553709533056/scratchpad/gorunus/maps/home.txt       the home screen
+  /tmp/claude-0/s/553709533056/scratchpad/gorunus/maps/challenge.txt  the çelınc screen
+  /tmp/claude-0/s/553709533056/scratchpad/gorunus/maps/results.txt    the result screen
+  /tmp/claude-0/s/553709533056/scratchpad/gorunus/maps/system.txt     design system, skeletons
+  /tmp/claude-0/s/553709533056/scratchpad/gorunus/maps/data.txt       data, reminders, itiraz
+  Each has a "what a rewrite must not lose" list and a list of the tests that pin the
+  screen. Your task names the sections to read. They are long: read the named
+  sections whole, grep the rest.
+
+THE MACHINE IS SHARED (4 cores, 15 GB, seven implementers at once)
+  - jest: ALWAYS `--maxWorkers=1 --testTimeout=60000`. While you work, run the
+    one file you are changing, or part of the big one:
+      npx jest src/__tests__/screens.test.tsx -t "a check-in" --maxWorkers=1 --testTimeout=60000
+    The first jest run in your copy fills a cold cache and can take five to ten
+    minutes; later runs are faster. The whole suite takes long under this load:
+    run it near the end, give the command a ten-minute timeout or run it in the
+    background and read its output file.
+  - vitest (server): `npx vitest run --maxWorkers=2`.
+  - tsc takes a minute or two. Never run the web export (`expo export`) and never
+    start the app or a server that listens on a port: the coordinator does that
+    after merging.
+  - Do not leave processes running when you finish.
+
+BEFORE YOU HAND IN
+  - Go through the map's "what a rewrite must not lose" list for your part item
+    by item and put the result in your report: kept / kept in another form
+    (where) / dropped (why). A dropped item without a reason is a defect.
+  - Read your own diff once from top to bottom as a reviewer who distrusts it:
+    dead code left behind, a capital-letter label, a chip, a glow, an emoji
+    avatar, a level-1 text with "lan" or 🍆, a Date.now() in render, a string in
+    English, a button a screen reader cannot name.
+  - The patch: cd <your copy> && git add -A && git diff --cached --binary base >
+    <your output dir>/<name>.patch . `base` is a tag in your copy. Look at
+    `git diff --cached --stat base`: only files you meant to change.

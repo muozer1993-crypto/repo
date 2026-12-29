@@ -1,0 +1,1801 @@
+MAP: THE RESULT SCREEN, THE LAF (TAUNT) AND THE REMATCH, AS THEY ARE
+====================================================================
+Base: commit 214849f (branch claude/yeni-dil), read only from the plain copy.
+All paths are relative to the root of that copy. file:line everywhere.
+Nothing in the base copy was changed. Things were RUN (single files) only in
+the base copy (jest) and in a private copy of it (vitest); see section 17.
+Turkish strings are quoted exactly as they stand in the code. Where a string
+carries a player's name the map writes {ad}, {kazanan} and so on; test
+fixtures' display names are left out on purpose.
+
+LEGEND (aliases used below)
+  RES   apps/mobile/src/app/(app)/challenge/[id]/results.tsx      (1268 lines)
+  TAU   apps/mobile/src/app/(app)/challenge/[id]/taunt.tsx        (791 lines)
+  DET   apps/mobile/src/app/(app)/challenge/[id]/index.tsx        (the çelınc/detail page)
+  HOME  apps/mobile/src/app/(app)/(tabs)/index.tsx
+  INBOX apps/mobile/src/app/(app)/(tabs)/inbox.tsx                (518 lines)
+  HIST  apps/mobile/src/app/(app)/history.tsx                     (242 lines)
+  QRY   apps/mobile/src/hooks/queries.ts                          (749 lines)
+  LVL   apps/mobile/src/utils/levelCopy.ts                        (156 lines)
+  SHR   apps/mobile/src/utils/shareText.ts                        (128 lines)
+  STD   apps/mobile/src/components/Standings.tsx                  (242 lines)
+  BUB   apps/mobile/src/components/TauntBubble.tsx                (78 lines)
+  SOC   apps/server/src/routes/social.ts                          (647 lines)
+  CHR   apps/server/src/routes/challenges.ts                      (952 lines)
+  CHS   apps/server/src/services/challenges.ts                    (2362 lines)
+  CHV   apps/server/src/services/challengeViews.ts                (788 lines)
+  TSV   apps/server/src/services/taunts.ts                        (480 lines)
+  FRS   apps/server/src/services/friends.ts                       (235 lines)
+  SCO   packages/shared/src/scoring.ts                            (323 lines)
+  SCR   apps/mobile/src/__tests__/screens.test.tsx                (about 10 900 lines)
+  CHT   apps/server/test/challenges.test.ts
+Levels: L1 "Nazik", L2 "Delikanlı", L3 "Ağır Abi" (TAU:38-42). "L1 / L2 / L3"
+below always lists the three texts in that order.
+
+
+0. THE SHORT VERSION
+--------------------
+- The result screen is ONE screen with five headlines (won, lost, co-leader of
+  a tie, behind a tie, not a player) over the same body: podium card, the
+  winner's laf (or "not yet"), "Final tablosu", a winner card OR a loser/tie
+  card, and "Çelınc özeti" with the rematch button, the share button and
+  "Çelınca dön". RES:556-903.
+- "The score" is one number per accepted player, worked out by the server and
+  stored at the finish (final_score / final_rank / final_days). The screen
+  prints it with the çelınc's unit: scoreLabel -> "12.430 adım", "3 gün".
+- The laf: the winner may send ONE to each loser; a loser may answer the
+  winner ONCE, after the winner spoke; co-leaders of a tie may send one to
+  each other; nobody else. One row per (çelınc, from, to) in table `taunts`.
+- The reward is free text (rewardText or penaltyText, 80 characters, one of
+  the two). There is NO "borcun var" wording anywhere today.
+- The rematch invites only the old players who are STILL the opener's kanka
+  (SOC:171-174). Reproduced: with A-B and A-C kanka and B-C not, B's rematch
+  holds B (accepted) and A (invited); C, the winner, is not in it, is not
+  told, and can open a second one. Deleting those four lines invites
+  everybody who played; two server tests pin today's behaviour.
+- Home opens the DETAIL page for a finished çelınc, history opens the RESULT,
+  a laf / finish notification opens the RESULT, a rematch notification opens
+  the new çelınc's DETAIL page.
+
+
+1. FILES AND WHAT THEY DO
+-------------------------
+Mobile
+  RES    the result screen (default export ResultsScreen, RES:285). Local
+         pieces: Header 908-919, WinnerHeader 921-940, ShameHeader 942-963,
+         NeutralHeader 965-978, Podium 986-1033, PodiumColumn 1035-1086,
+         Crown 1088-1130, Confetti 1136-1201, styles 1205-1268.
+  TAU    the laf picker (default export TauntPickerScreen, TAU:126), a MODAL:
+         apps/mobile/src/app/(app)/_layout.tsx:15 (presentation 'modal').
+         The result screen is an ordinary stack screen (same file, no entry).
+  STD    Standings: ranked bar list, used by the result screen ("Final
+         tablosu"), the detail page ("Sıralama") and ChallengeCard (limit 3).
+  BUB    TauntBubble: the laf card (gradient + glow + uppercase title).
+  apps/mobile/src/components/RecapCard.tsx (128 lines): the weekly recap card
+         in Gelen only (INBOX:430-435). NOT used by RES or TAU.
+  apps/mobile/src/components/Avatar.tsx (42 lines): emoji-first circle, falls
+         back to the first letter of the name (Avatar.tsx:14-17, 31); ring
+         colour prop. Used by Podium, loser rows, Standings, TauntBubble, TAU.
+  apps/mobile/src/components/ChallengeCard.tsx (191 lines): home/history card.
+  SHR    resultShareText (the "Gruba at" text) and inviteShareText.
+  HIST   every finished or cancelled çelınc, with filter chips.
+  apps/mobile/src/utils/history.ts (73 lines): pastChallenges, outcomeOf,
+         playedTogether.
+  LVL    level copy shared by screens (TAUNT_CTA, REMATCH_WINNER, ...).
+  QRY    useResults 183-190, useChallenge 99-127, useTaunt 625-632,
+         useRematch 640-667, useInvalidator 355-371,
+         invalidateForNotifications 301-339.
+  apps/mobile/src/lib/api.ts: taunt 540-542, rematch 544-546, results 548-550.
+  apps/mobile/src/services/notifications.ts: where a tapped notification
+         goes (targetForPayload 256-272).
+  apps/mobile/src/providers/NotificationBridge.tsx: openRoute 73-79.
+Server
+  SOC    POST /challenges/:id/taunt 409-443, POST /challenges/:id/rematch
+         448-563, GET /challenges/:id/results 568-603; helpers tauntModeFor
+         123-141, rematchLineUp 154-178, findRematch 200-233, rematchShortError
+         242-249, rematchStartsAt 259-267, rematchEndsAt 282-293, rematchPlan
+         310-343. (There is no separate "rematch service": it all lives here.)
+  TSV    sendTaunt 266-366, customTitle 227-241, tauntContextFor 112-,
+         tauntContextsForWinner 204-, tauntPreviewsForWinner 372-, sendPoke 415-.
+  CHS    finalizeChallenge 1381-1545, computeStandings 791-892,
+         assertRoomForAnotherChallenge 117-130, joinBlock 348-358,
+         finishedTitle 913-922, sendTauntFollowups 2229-2296.
+  CHV    tauntsForUser 269-278, canTauntList 288-324, buildSummary 397-425,
+         buildDetail 432-456, rematchCopy 779-788 (RematchRole 772).
+  CHR    requireFriend 155-161 (used at 463 and 812), accept route 598-690.
+  FRS    areFriends 69-71, isBlockedBetween 55-57, assertNotBlocked 64-66,
+         refusedBy 220-222.
+  apps/server/src/services/notifications.ts: notify 48-52 (a row in
+         `notifications`; the push sender picks it up later).
+Shared
+  SCO    LIMITS 7-, computeScore 185-229, rankParticipants 240-267, winMargin
+         283-289, tauntContextForMargin 292-296, formatNumberTr 306-316,
+         scoreLabel 319-323.
+  packages/shared/src/taunts.ts (238 lines): TAUNTS 39-148 (108 entries),
+         renderTaunt 160-167, tauntFitsMetric 170-173, tauntsFor 176-178,
+         tauntsAtLevel 181-184, pickTaunt 194-209, resolveTauntForRecipient
+         216-228, formatScore 236-238.
+  packages/shared/src/copy.ts: MICROCOPY 18-53, t() 55.
+  packages/shared/src/levels.ts: clampLevel 11-15.
+  packages/shared/src/banned.ts (364 lines): the content filter.
+  packages/shared/src/schemas.ts: TauntBodySchema 493-508, stakes 342-357.
+  packages/shared/src/types.ts: Taunt 548, CanTaunt 559, canTauntCoversTie
+         580, ChallengeResults 608-647, RematchView 649.
+
+
+2. THE RESULT SCREEN (RES), COMPLETELY
+--------------------------------------
+2.1 Data it reads
+  params.id, coerced to '' when missing                        RES:286-287
+  useLevel() (the reader's level), useAuth me, useToast        RES:288-291
+  useInviteLink().freshLink (for sharing)                      RES:292
+  query  = useResults(id)  -> GET /challenges/:id/results      RES:294, QRY:183-190
+           no refetchInterval; default staleTime 20 s (lib/query.ts:5-19).
+           It is refreshed by notifications (QRY:301-339) and by pull.
+  detail = useChallenge(id) -> GET /challenges/:id             RES:297
+           "the authority on 'one taunt per loser'" (canTaunt); polls 45 s.
+  tz     = useChallengeTimezone(detail.data)                   RES:299
+  rematch = useRematch(id) (mutation)                          RES:300
+  pull   = usePullRefresh(refetch results + detail)            RES:301
+  Response fields used (RES:413): challenge, standings, taunts,
+  rematchLeftOut, rematchZoneShort, rematchInvitable, and query.data.rematch
+  (RES:497). tauntTemplatesForWinner / tauntContexts are for the picker.
+
+2.2 Navigation helpers
+  back            router.canGoBack() ? router.back()
+                  : router.replace('/(app)/(tabs)')            RES:303
+  backToChallenge router.dismissTo({ pathname: '/challenge/[id]', params: { id } })
+                  ("Çelınca dön"; a navigate stacked a second çelınc)  RES:304-307
+  openTaunt(to?)  router.push('/challenge/[id]/taunt', { id, to } or { id })  RES:310-312
+  openProfile(id) router.push('/user/[id]')                    RES:314-316
+  openRematch(r)  finished -> push that rematch's RESULTS; else push its
+                  çelınc page                                  RES:319-325
+
+2.3 startRematch (the rematch button)                          RES:327-356
+  await rematch.mutateAsync()  (POST, then the new çelınc is read back, QRY:640-667)
+  heavy haptic, not on web                                     RES:330
+  toast { title: 'Rövanş açıldı',
+          body: invited names known ? `Davet gitti: ${names}.`
+                                    : 'Yeni çelınc kuruldu, davetler gitti.',
+          kind: 'success' }                                    RES:331-339
+  router.replace to the NEW çelınc's page ('/challenge/[id]')  RES:340
+  on ApiError code 'rematch_exists' or 'already_rematched': refetch the
+  results; if they now carry a rematch: toast { title: 'Rövanş zaten var',
+  body: the server's message, kind: 'info' } and openRematch(existing)  RES:345-353
+  anything else: toast { title: 'Olmadı',
+  body: errorText(error, 'Rövanş açılamadı.'), kind: 'danger' }  RES:354
+
+2.4 States before the body (each: Header titled "Sonuç" + one EmptyState)
+  no id        🫥 "Çelınc bulunamadı" / "Bu bağlantıda çelınc numarası yok.
+               Listeden birine dokun." / button "Listeye dön" (back)      RES:359-372
+  loading      three Skeletons, heights 64 / 210 / 160                   RES:374-383
+  error 404    🫥 "Böyle bir çelınc yok" / "Ya silindi ya da bu çelıncın
+               içinde değilsin." / "Listeye dön" (back)                  RES:385-411
+  error 409 or code 'not_finished'
+               ⏳ "Çelınc daha bitmedi" / "Çelınc bitince sonuç burada
+               olur." / "Çelınca dön"   (the server never sends this, see 16 h)
+  other error  📡 "Sonuç gelmedi" / errorText(err, 'Sunucuya ulaşamadım.')
+               / "Tekrar dene" (refetch)
+  cancelled    🚫 "Bu çelınc iptal edildi" / "Sonuç yazılmadı. İstersen yeni
+               bir tane aç." / "Çelınca dön"                             RES:417-434
+  not finished ⏳ "Çelınc daha bitmedi" / "Bitiş saatini bekle, sonuç o
+  (pending or  zaman yazılır." / "Çelınca dön"                           RES:417-434
+   active)
+
+2.5 Derived values (all RES:436-520)
+  players      standings with status 'accepted'                          436
+  ranked       players sorted by rank, then days desc                    437
+  mine         my row in standings (any status) or null                  438
+  isPlayer     mine.status === 'accepted'                                439
+  iWon         challenge.winnerId === me                                 440
+  tieAtTop     challenge.isTie || (no winnerId && somebody ranked)       441
+  behindTie    tieAtTop && isPlayer && my rank > 1  ("for that player it
+               is a loss (the Karne says so too), penalty included")     442-444
+  isTie        tieAtTop && !behindTie  (true for co-leaders AND for
+               non-players reading a tie)                                445
+  winner       ranked row with isWinner, else the row of winnerId        446
+  losers       ranked minus me minus the winner                          449
+  taunted      ids I already sent a laf to: detail.canTaunt rows with
+               done, plus results.taunts where from === me               450-452
+  tauntable    detail.canTaunt of a FINISHED detail; in a tie only when
+               the server says canTauntCoversTie (an older server lists
+               nobody for a tie)                                         453-459
+  reachable(id) !tauntable || listed there (a block either way removes
+               the row server side, CHV:321-323)                         460
+  pendingLosers losers not taunted and reachable                         461
+  noneReachable iWon, losers exist, none reachable or already taunted    463-464
+  received     the winner's laf to me                                    467-470
+  myReply      my laf to the winner                                      472-475
+  replies      (winner) Map loser id -> their laf to me                  477-478
+  sharingFirst (tie, I am rank 1) the other rank-1 players               481-482
+  coLeaders    sharingFirst that are reachable                           484
+  tiePending   coLeaders I have not sent a laf to                        485
+  tieReceived  (only if sharingFirst non-empty) every laf to me          486
+  tieAnswered  every coLeader already sent me theirs                     488-490
+  leftOut      ranked players named in rematchLeftOut                    492
+  zoneShort    ranked players named in rematchZoneShort                  493
+  nextRound    results.rematch unless its status is 'cancelled'          497
+  nobodyToInvite !nextRound && rematchInvitable === 0                    499
+  tieSub       nextRound ? TIE_SUB_REMATCH_OPEN : TIE_SUB                500
+  waitGaveUp   query.dataUpdatedAt - finalizedAt >= 24 h (WAIT_GIVES_UP_MS
+               RES:231; "the last fetch is the clock")                   504-507
+  runnerUp     losers[0]; leader = winner ?? (behindTie ? ranked[0])     511-512
+  loserGap     |leader.score - mine.score|                               513
+  winnerGap    |mine.score - runnerUp.score|                             514
+  rewardLabel  behindTie ? 'Öndekilerin ödülü' : 'Kazananın ödülü'       519
+  stakeIsReward !penaltyText && !!rewardText                             520
+  scoreText(v) scoreLabel({ unitTr: challenge.unit }, v)                 415
+
+2.6 The body, in render order (RES:556-903)
+  Wrapper  <Screen scroll glow onRefresh refreshing bottomInset>  RES:557-563
+           `glow` = pink gradient over the top 280 px
+           (apps/mobile/src/components/Screen.tsx:25-26, 98-101, 130).
+
+  [S1] Header                                                  RES:564, 908-919
+       back "‹" (accessibilityRole button, accessibilityLabel "Geri",
+       hitSlop 8) + title = challenge.title || type.nameTr || 'Sonuç',
+       drawn with Text variant "label", which the Text component prints in
+       CAPITALS (apps/mobile/src/components/Text.tsx:51-53, 71, 106-110).
+
+  [S2] Headline, exactly one of                                RES:566-586
+       iWon                 WinnerHeader(noTaunt = noneReachable)
+       isTie && isPlayer    NeutralHeader(TIE_TITLE, tieSub, 🤝)
+       behindTie            ShameHeader(waiting=false, subtitle =
+                            nextRound ? BEHIND_THE_TIE_REMATCH_OPEN
+                                      : BEHIND_THE_TIE)
+       isPlayer (I lost)    ShameHeader(waiting = !received)
+       else (not a player)  NeutralHeader(tieAtTop ? TIE_TITLE : 'ÇELINC
+                            BİTTİ', mine.status === 'left' ? LEFT_SUB :
+                            WATCHER_SUB, tieAtTop ? 🤝 : 🏁)
+       All three rise in with a spring unless reduce motion is on (useRise
+       RES:252-281).
+
+  [S3] Podium card (only when ranked.length > 0)               RES:589-594
+       Confetti (iWon only; `polite` at L1) over Podium.
+       Podium RES:986-1033: columns in the order second | first | third
+       (ranked[1], ranked[0], ranked[2]); a missing second or third is an
+       empty spacer; under them, for 4 or more players,
+       "ve arkadan gelen {n} kişi daha" (RES:1026-1030).
+       PodiumColumn RES:1035-1086, top to bottom:
+         Crown 👑 if participant.isWinner, else the medal of the REAL rank
+         (🥇🥈🥉 from SHR MEDALS, '🎖️' from rank 4)          RES:1056, 1060
+         Avatar, sizes 72 / 52 / 48, ring in the place colour  RES:1061-1066
+         name + ' (sen)' for me, one line                      RES:1067-1070
+         the score (scoreText), in the place colour, variant micro  RES:1071-1073
+         a pedestal (heights 104 / 78 / 60) with the REAL rank number
+         in it                                                 RES:1074-1083
+       Place colours: yellow, textMuted, bronze (RES:982). "the pedestal is
+       a visual position, the medal and the number are the real rank (a tie
+       hands out two rank 1s)" (RES:1054-1055).
+       Crown bobs twice (3.6 s) and rests; not at all under reduce motion
+       (RES:1088-1130). Confetti: 8 emoji, one burst of 1.5 s, pointerEvents
+       none, nothing under reduce motion; L1 swaps 🍆 for ⭐ (RES:1132-1201).
+
+  [S4] The winner's laf to me (only !iWon && !tieAtTop && isPlayer)  RES:598-637
+       with a laf:
+         TauntBubble loud (title, body, sender's name and avatar emoji,
+         relativeTime)                                         RES:601-608
+         then EITHER my answer as a second, quiet TauntBubble  RES:609-617
+         OR Button REPLY_CTA[level] (icon 💬, secondary, lg, fullWidth)
+            -> openTaunt(received.fromUserId)                  RES:619-626
+       without one:
+         Card (left edge accentDim): title "Daha sesi çıkmadı" and
+         WAIT_SUB(level, winner name or 'Kazanan', waitGaveUp, nextRound
+         exists)                                               RES:630-635
+
+  [S5] A tie's lafs to me: one quiet TauntBubble per laf       RES:640-649
+
+  [S6] Card "Final tablosu" (label)                            RES:652-667
+       <Standings participants={standings} type meId finished
+                  onPressUser={openProfile} />                 RES:656
+       then, for a player who did not win and is not a co-leader, in accent:
+         "{kazanan} ile aranda {fark} fark var."   or, behind a tie,
+         "Öndekilerle aranda {fark} fark var."                 RES:657-661
+       or, for the winner with a runner-up, in green:
+         "En yakın takipçin {ad}, arada {fark} var."           RES:662-666
+
+  [S7] Winner card (iWon only): Card with accent left edge and glow  RES:670-752
+       label "Laf hakkı senin"                                 RES:672-674
+       noneReachable ? BLOCKED_TAUNT[level] : TAUNT_PROMPT[level]  RES:675-677
+       "🎁 {rewardText}" or "🎁 {NO_REWARD[level]}"            RES:679-683
+       no losers: "Kaybeden yok, mesaj gidecek kimse kalmamış."  RES:685-688
+       else one row per loser                                  RES:691-731
+         Avatar 38 (ring green when done, else accentDim), name,
+         "{rank}. · {score}", the loser's answer "💬 {body}" (3 lines max),
+         then Chip TAUNT_DONE_CHIP[level] ✅  OR
+              Button TAUNT_CTA[level] (sm) -> openTaunt(loser id)  OR
+              nothing (a block)
+       pendingLosers > 1: Button TAUNT_ALL[level] (yellow, lg, icon
+         TAUNT_ALL_ICON) -> openTaunt('all')                   RES:735-745
+       some loser reachable and none pending: TAUNT_ALL_DONE[level]  RES:746-750
+
+  [S8] Loser / tie card (!iWon && isPlayer): Card, left edge info (tie) or
+       danger                                                  RES:755-813
+       label: isTie ? 'Ortada kalan hesap'
+                    : stakeIsReward ? rewardLabel : 'Ceza'     RES:757-759
+       tie: tieSub (the same sentence as the headline's subtitle), then
+            Button TIE_CTA[level] (icon 💬, lg) -> openTaunt(the one pending
+            co-leader, or no `to` when several)                RES:765-774
+            or, once sent: tieAnswered ? TIE_EVEN : TIE_DONE   RES:775-779
+            The stake (reward / penalty) is NOT shown in a tie.
+       not a tie:
+            penaltyText: "💀 {penaltyText}" in danger, and when a reward
+              also exists a tiny "{rewardLabel}: {rewardText}"  RES:783-793
+            else rewardText: "🎁 {rewardText}"                 RES:794-798
+            else "💀 {NO_PENALTY[level]}"                      RES:799-803
+            then, unless behindTie, t('challenge_finished_lost', level)
+              (its lines promise a winner's laf)               RES:804-809
+
+  [S9] Card "Çelınc özeti" (label)                             RES:816-901
+       type emoji (or 🎯), title (2 lines), "{type name} · {unit}",
+       "{dateRange} · {n} kişi", "Kapanış: {relativeTime(finalizedAt)}"  RES:820-838
+       player and a rematch exists:
+         Button rematchLinkTitle (icon 🔁, xl) -> openRematch  RES:839-848
+         tiny note rematchLinkNote                             RES:849-851
+       player and none exists:
+         Button (icon 🔁, xl, disabled = nobodyToInvite, loading while the
+         POST runs) titled REMATCH_WINNER[level] for the winner and for a
+         co-leader, t('rematch_button', level) for a loser
+         -> startRematch                                       RES:853-863
+       yellow notes about a rematch I would open: LEFT_OUT_NOTE,
+         ZONE_SHORT_NOTE                                       RES:866-875
+       muted "Rövanşa çağrılacak kimse kalmadı." when nobody can be invited
+         and neither note names anybody                        RES:877-881
+       player: Button 'Sonucu paylaş' / 'Gruba at' / 'Gruba at, herkes
+         görsün' (icon 📨, secondary, lg) -> shareResult       RES:882-892
+       always: Button "Çelınca dön" (ghost, md) -> backToChallenge  RES:893-900
+
+2.7 Every level text of the result screen
+  WIN_TITLE            'KAZANDIN' / 'KOYDUN LAN' / 'SAPLADIN 🍆'          RES:70-74
+  win subtitle         t('challenge_finished_won'):                       copy.ts:26
+                       "Kazandın, tebrikler. Arkadaşına iki satır yaz, içinde kalmasın."
+                       "Kazandın lan. Şimdi işin güzel yeri, lafını seç."
+                       "Çatır çutur kazandın lan 🍆 Lafı seç, gitsin."
+  WIN_SUB_NO_TAUNT     'Tebrikler, bu çelınc senin.' / 'Bu çelınc senin. Bi
+                       hafta anlatma hakkın var.' / 'Bu çelınc senin.
+                       Bıktırana kadar anlat 🍆'                          RES:64-68
+  shame title          t('shame_screen_title'): "Bu tur senin değil" /
+                       "YEDİN" / "OTURDU MU? 🍆"                          copy.ts:28
+  shame subtitle       t('shame_screen_subtitle'): "Kazanan sana bir not
+                       bıraktı." / "Kazanan iki çift laf etmiş, aşağıda." /
+                       "Kazanan içini dökmüş, aşağıda. Oku oku."          copy.ts:29
+  SHAME_WAITING_SUB    'Kazanan bir not bırakırsa aşağıda görürsün.' / 'Laf
+                       gelirse aşağıda görürsün, şimdilik ses yok.' / 'Laf
+                       gelirse aşağıda görürsün. Ses yok, bi şey hazırlıyo 🍆'  RES:135-139
+  TIE_TITLE            'BERABERE' / 'BERABERE LAN' / 'KİMSE KOYAMADI'     RES:76-80
+  TIE_SUB              'Kimse öne geçemedi. Rövanş açabilirsin.' / 'Kimse öne
+                       geçemedi. Rövanş aç, böyle yarım kalmasın.' / 'Ortada
+                       sahipsiz bir 🍆 kaldı. Rövanş aç.'                 RES:82-86
+  TIE_SUB_REMATCH_OPEN 'Kimse öne geçemedi. Rövanşı aşağıda.' / 'Kimse öne
+                       geçemedi. Rövanşı aşağıda, oraya bak.' / 'Ortada
+                       sahipsiz bir 🍆 kaldı. Rövanşı aşağıda, oraya bak.'  RES:89-93
+  BEHIND_THE_TIE       'Mesaj hakkı berabere kalanlarda. İstersen rövanş aç.'
+                       / 'Laf hakkı berabere kalanlarda, sen arkada kaldın.
+                       Rövanş aç.' / 'Laf hakkı öndekilerde, sen arkada
+                       kaldın 🍆 Rövanş aç.'                              LVL:82-86
+  BEHIND_THE_TIE_REMATCH_OPEN
+                       'Mesaj hakkı berabere kalanlarda. Rövanşı aşağıda.' /
+                       'Laf hakkı berabere kalanlarda, sen arkada kaldın.
+                       Rövanşı aşağıda, oraya bak.' / 'Laf hakkı öndekilerde,
+                       sen arkada kaldın 🍆 Rövanşı aşağıda, oraya bak.'  LVL:89-93
+  not a player title   'ÇELINC BİTTİ' (all levels)                        RES:582
+  WATCHER_SUB          'Bu çelıncta yarışmadın, sonuç aşağıda.' / 'Sen bu
+                       çelınca girmedin, sadece izledin.' / 'Sen çekirdek
+                       çitleyip izledin, iş bitti 🍆'                     RES:95-99
+  LEFT_SUB             'Bu çelınctan ayrılmıştın, sonuç aşağıda.' / 'Sen
+                       ayrılmıştın zaten, sonuç bu.' / 'Sen kaçmıştın 🐔
+                       Merak edip gelmişsin, sonuç bu.'                   RES:107-111
+  waiting card title   "Daha sesi çıkmadı"                                RES:631
+  WAIT_SUB             RES:233-247. {w} = the winner's name.
+    not yet 24 h       '{w} henüz bir şey yazmadı. Belki nazik davranıyor.' /
+                       '{w} daha ağzını açmadı. Hayra yorma.' /
+                       '{w} daha yazmadı. Ya unuttu ya süslüyo 🍆'
+    after 24 h         '{w} bir şey yazmadı, unuttu galiba. İstersen rövanş
+                       aç, bu sefer sen kazan.' / '{w} unuttu galiba. Rövanş
+                       aç, bu sefer sen konuş.' / '{w} unuttu galiba, lafını
+                       bile atamadı 🍆 Rövanş aç, bu sefer sen konuş.'
+    after 24 h, a      '{w} bir şey yazmadı, unuttu galiba. Rövanşı aşağıda.'
+    rematch is open    / '{w} unuttu galiba. Rövanşı aşağıda, oraya bak.' /
+                       '{w} unuttu galiba, lafını bile atamadı 🍆 Rövanşı
+                       aşağıda, oraya bak.'
+  REPLY_CTA            'Cevap yaz' / 'Cevap ver' / 'Lafı geri sok 🍆'     RES:201-205
+  TIE_CTA              'Mesaj bırak' / 'Laf at' / 'Laf at 🍆'             RES:208-212
+  TIE_DONE             'Mesajını bıraktın.' / 'Lafını attın, sıra onda.' /
+                       'Lafını soktun, sıra onda 🍆'                      RES:214-218
+  TIE_EVEN             'Mesajını bıraktın, ödeştiniz.' / 'Lafını attın,
+                       ödeştiniz.' / 'Lafını soktun, ödeştiniz 🍆'        RES:221-225
+  TAUNT_PROMPT         'Kime mesaj göndereceğini seç.' / 'Kimden başlayalım?
+                       Seç, lafı biz yazarız.' / 'Kimden başlayalım? Lafı biz
+                       yazdık, suç senin 🍆'                              RES:46-50
+  BLOCKED_TAUNT        'Aranızda engel olduğu için mesaj gönderilemiyor.' /
+                       'Aranızda engel var, laf gitmez.' / 'Aranızda engel
+                       var, bu sefer laf yok 🍆'                          RES:57-61
+  NO_REWARD            'Ödül yazılmamış ama laf hakkı senin.' / 'Ödül yok lan
+                       ama laf hakkı senin, kullan.' / 'Ödül yazmamışlar.
+                       Olsun, elinde 🍆 var.'                             RES:113-117
+  NO_PENALTY           'Ceza yazılmamış. Sadece gurur meselesi.' / 'Ceza
+                       yazılmamış, ucuz kurtuldun.' / 'Ceza yazmamışlar.
+                       Yediğin yeter zaten 🍆'                            RES:124-128
+  lost line            t('challenge_finished_lost'): "Bu sefer olmadı. Rövanş
+                       hakkın duruyor." / "Kaybettin kanka. Telefon öterse
+                       bil ki o." / "Kaybettin lan. Telefon öterse açma.
+                       Açacan, biliyoz."                                  copy.ts:27
+  TAUNT_CTA            'Mesaj Gönder' / 'KOYDUM MU?' / 'KOYDUM MU? 🍆'    LVL:27-31
+  TAUNT_ALL            'Hepsine gönder' / 'HEPSİNE KOY' / 'HEPSİNE KOY 🍆'  LVL:41-45
+  TAUNT_DONE_CHIP      'GÖNDERİLDİ' / 'KOYDUN' / 'KOYDUN 🍆'              LVL:54-58
+  TAUNT_ALL_DONE       'Hepsine mesajını gönderdin ✅' / 'Hepsine lafını
+                       attın ✅' / 'Hepsine tek tek soktun ✅🍆'           LVL:61-65
+  rematch, loser       t('rematch_button'): "Rövanş İste" / "Rövanş
+                       İstiyorum" / "Rövanş Lan Rövanş"                   copy.ts:33
+  REMATCH_WINNER       'Bir tur daha' / 'Bir daha yenelim' / 'Doymadım, bir
+                       daha 🍆' (winner and co-leaders)                   LVL:71-75
+  rematchLinkTitle     finished 'Rövanşın sonucu'; I am invited 'Rövanş
+                       daveti sende'; else 'Rövanşa git'                  RES:187-190
+  rematchLinkNote      finished 'Rövanş da oynandı, sonucu orada.'; invited
+                       '{açan} rövanş açtı, davet sende.'; I opened it
+                       'Rövanşı sen açtın, davetler gitti.'; else '{açan}
+                       rövanş açtı, sen de içindesin.'                    RES:193-198
+  LEFT_OUT_NOTE        RES:145-161. {kim} = the names, joined.
+    one person         '{kim} arkadaş listende değil, rövanşa davet edilmez.
+                       Eklemek için tablodan adına dokun.' / '{kim} kankan
+                       değil, rövanşa çağrılmaz. Tablodan adına dokun, ekle.'
+                       / '{kim} kankan değil, rövanşa çağrılmaz. Tablodan
+                       adına dokun, ekle de o da yesin 🍆'
+    several            '{kim} arkadaş listende değil, rövanşa davet
+                       edilmezler. Eklemek için tablodan adlarına dokun.' /
+                       '{kim} kankan değil, rövanşa çağrılmazlar. Tablodan
+                       adlarına dokun, ekle.' / '{kim} kankan değil, rövanşa
+                       çağrılmazlar. Tablodan adlarına dokun, ekle de onlar
+                       da yesin 🍆'
+  ZONE_SHORT_NOTE      RES:168-184.
+    one person         'Saat farkı yüzünden {kim} şimdi açacağın rövanşta
+                       eksik check-in günüyle kalır, davet edilmez. Rövanşı o
+                       açabilir.' / 'Saat farkından {kim} bu rövanşta eksik
+                       günle kalır, çağrılmaz. Rövanşı o açsın.' / '...
+                       çağrılmaz. Rövanşı o açsın, orada yesin 🍆'
+    several            '... davet edilmezler. Rövanşı onlardan biri
+                       açabilir.' / '... çağrılmazlar. Rövanşı onlardan biri
+                       açsın.' / '... Rövanşı onlardan biri açsın, orada
+                       yesinler 🍆'
+  share button         'Sonucu paylaş' / 'Gruba at' / 'Gruba at, herkes
+                       görsün'                                            RES:884
+  fixed texts          "Final tablosu" 654, "Laf hakkı senin" 673, "Kaybeden
+                       yok, mesaj gidecek kimse kalmamış." 687, "Ortada kalan
+                       hesap" / "Ceza" 758, "Çelınc özeti" 818, "Kapanış:"
+                       834, "Rövanşa çağrılacak kimse kalmadı." 879, "Çelınca
+                       dön" 894, "ve arkadan gelen {n} kişi daha" 1028.
+
+2.8 What the redesign's bans meet in today's result screen
+  red/pink glow        Screen `glow` RES:559; winner Card `glow` RES:671
+                       (Card.tsx:57 -> Shadow.glowAccent); loud TauntBubble
+                       BUB:30.
+  crimson gradient     BUB:31-35 (loud: Colors.accent -> '#B5164A'; quiet:
+                       '#2A1520' -> '#1B1119').
+  badges/chips         Chip TAUNT_DONE_CHIP RES:716-721; in the picker the
+                       context Chip TAU:561-565; ChallengeCard status chips
+                       (ChallengeCard.tsx:134-174).
+  UPPERCASE            every Text variant "label" (Text.tsx:71): the header
+                       title RES:914 and all five card labels; TauntBubble
+                       title `upper` BUB:54; the literal capitals in
+                       WIN_TITLE, TIE_TITLE, 'ÇELINC BİTTİ', shame title L2
+                       "YEDİN", TAUNT_CTA 'KOYDUM MU?', 'HEPSİNE KOY',
+                       'KOYDUN', 'GÖNDERİLDİ'.
+  eggplant avatar      Avatar draws user.avatarEmoji first (Avatar.tsx:31);
+                       the 🍆 is also IN the copy at L3 and in icons
+                       (LVL:34-38, 47-51; Confetti RES:1132).
+  left colour edges    Card edgeColor RES:630, 671, 756 (Card.tsx:56).
+
+
+3. QUESTION 1: EVERY OUTCOME, IN RENDER ORDER
+---------------------------------------------
+Common to every finished outcome: [S1] header with the title in capitals,
+pull-to-refresh, and at the bottom of [S9] "Çelınca dön".
+
+3.1 I WON (challenge.winnerId is me)
+  S2  WIN_TITLE, giant, yellow, one line, shrinks to fit (RES:931-933);
+      under it t('challenge_finished_won') or, when every loser is behind a
+      block, WIN_SUB_NO_TAUNT (RES:934-937). Success haptic once, not on web
+      (RES:924-927).
+  S3  podium with confetti and the bobbing crown on me.
+  S4  nothing.   S5  nothing.
+  S6  "Final tablosu" + green "En yakın takipçin {ad}, arada {fark} var."
+  S7  "Laf hakkı senin": TAUNT_PROMPT (or BLOCKED_TAUNT), "🎁 {ödül}" or
+      NO_REWARD, one row per loser with "KOYDUM MU?" (TAUNT_CTA) or the
+      "KOYDUN ✅" chip, each loser's answer under their name, "HEPSİNE KOY"
+      when two or more are still waiting, TAUNT_ALL_DONE when all are done.
+  S8  nothing.
+  S9  summary; rematch button REMATCH_WINNER ('Bir daha yenelim' at L2) or
+      the link to an existing rematch; the yellow notes; share button;
+      "Çelınca dön".
+  Buttons: back, each profile row of the table, KOYDUM MU? per loser,
+  HEPSİNE KOY, rematch (or link), share, Çelınca dön.
+
+3.2 I LOST (somebody else won, I played)
+  S2  shame title in accent colour ("YEDİN" at L2), two lines max
+      (RES:955-957); under it SHAME_WAITING_SUB while the winner is silent,
+      t('shame_screen_subtitle') once the laf is there (RES:959).
+  S3  podium, no confetti; the crown sits on the winner without bobbing.
+  S4  the winner's laf: loud bubble, then "Cevap ver" (REPLY_CTA) or, once
+      answered, my own answer as a quiet bubble.
+      No laf yet: card "Daha sesi çıkmadı" + WAIT_SUB.
+  S5  nothing.
+  S6  "Final tablosu" + accent "{kazanan} ile aranda {fark} fark var."
+  S7  nothing.
+  S8  card labelled 'Kazananın ödülü' (reward only) or 'Ceza' (penalty, or
+      nothing written): "🎁 {ödül}" / "💀 {ceza}" (+ tiny "Kazananın ödülü:
+      {ödül}") / "💀 {NO_PENALTY}"; then t('challenge_finished_lost').
+  S9  summary; rematch button t('rematch_button') ("Rövanş İstiyorum" at L2)
+      or the link; notes; share; "Çelınca dön".
+  Buttons: back, profile rows, Cevap ver (only while unanswered and only
+  after the winner's laf), rematch (or link), share, Çelınca dön.
+
+3.3 A TIE, I share first place
+  S2  🤝, TIE_TITLE (variant big, not giant), tieSub.
+  S3  podium: nobody has the crown; every co-leader carries 🥇 and the
+      number 1, but the second co-leader stands on the lower, grey "second"
+      pedestal (position by list order, RES:997-999, 1052).
+  S4  nothing (no winner's laf exists in a tie).
+  S5  the co-leaders' lafs to me, quiet bubbles.
+  S6  "Final tablosu", no gap line.
+  S7  nothing.
+  S8  card 'Ortada kalan hesap' (info edge): tieSub again, then "Laf at"
+      (TIE_CTA) while a co-leader has not had mine; after that TIE_DONE, or
+      TIE_EVEN once they all answered. No reward, no penalty shown.
+  S9  summary; rematch button REMATCH_WINNER; notes; share; "Çelınca dön".
+
+3.4 A TIE, I finished behind it (rank 3 behind two rank 1s)
+  S2  shame title; subtitle BEHIND_THE_TIE (or ..._REMATCH_OPEN).
+  S3  podium.   S4  nothing ("nobody may send one to whoever finished behind
+      a tie", RES:597).   S5  nothing.
+  S6  "Final tablosu" + "Öndekilerle aranda {fark} fark var."
+  S8  card 'Öndekilerin ödülü' (reward only) or 'Ceza'; stake lines as in
+      3.2 with "Öndekilerin ödülü:" as the small label; NO lost line
+      (RES:805).
+  S9  rematch button with the LOSER's wording t('rematch_button').
+
+3.5 MORE THAN TWO PLAYERS
+  The same sections. What changes:
+  - podium: three columns; from the fourth player on only the line "ve
+    arkadan gelen {n} kişi daha" (RES:1026-1030). With two players the third
+    column is an empty spacer.
+  - "Final tablosu" lists every ACCEPTED player (an unanswered invite is not
+    on a finished table, STD:84-85), each row but mine a button to that
+    profile (STD:191-203).
+  - winner: one row and one button per loser, plus "HEPSİNE KOY".
+  - loser: sees only the winner's laf to THEM; the server sends each reader
+    only the lafs they are part of (CHV:269-278). What the winner said to
+    the others is not shown.
+  - gap line: a loser against the WINNER, the winner against the RUNNER-UP
+    (RES:511-514).
+  - rematch notes name the players a rematch I open would leave out.
+  - share text: one line per player (section 8).
+
+3.6 NOBODY DID ANYTHING
+  Two or more accepted players, all at zero: the ranking makes it a TIE
+  (top score shared by two or more, SCO:255-256), everybody rank 1, no
+  winner. Every player gets screen 3.3: 'BERABERE LAN', a podium of zeros
+  ("0 gün", "0 adım"), "Ortada kalan hesap" and "Laf at". The finish
+  notification says "{başlık} berabere bitti. Senin skorun {skor}. İsteyen
+  rövanş açsın." (CHS:1467-1476). Bars in the table are empty (STD:101).
+  (A screen-time çelınc nobody reported: every missing day counts as the
+  worst case, SCO:208-219, so the averages are equal: also a tie, with full
+  bars, STD:103.)
+  Fewer than two accepted players at the end (nobody said yes, or the others
+  left): not a result at all, the çelınc is CANCELLED (CHS:1387-1413).
+
+3.7 THE ÇELINC WAS CANCELLED
+  Header "Sonuç", 🚫 "Bu çelınc iptal edildi", "Sonuç yazılmadı. İstersen
+  yeni bir tane aç.", one button "Çelınca dön" (RES:417-434). No podium, no
+  rematch, no share. The subtitle offers a new one but no button opens the
+  wizard. No ordinary path leads here: history opens the çelınc page for a
+  cancelled one (HIST:117) and so do notifications; only a typed or stale
+  link does.
+
+3.8 NOT A PLAYER (invited and never answered, said no, left, or watching)
+  S2  🏁 'ÇELINC BİTTİ' (or 🤝 TIE_TITLE for a tie at the top) with LEFT_SUB
+      for status 'left', WATCHER_SUB otherwise (RES:578-585).
+  S3  podium.   S6  "Final tablosu", no gap line.
+  S9  summary and "Çelınca dön" only: no rematch, no share (both are behind
+      isPlayer, RES:839, 853, 882).
+
+
+4. THE LAF PICKER (TAU), COMPLETELY
+-----------------------------------
+A modal over the result screen. Params: id, optional `to` (a user id, or
+'all') TAU:127-129. It reads the same two queries (useResults, useChallenge)
+and sends with useTaunt (TAU:134-137).
+
+4.1 Who is talking: Mode = 'win' | 'reply' | 'tie'             TAU:109, 249-261
+  win    challenge.winnerId is me
+  tie    I played, challenge.isTie, my rank is 1
+  reply  I played and there is an accepted winner
+  null   otherwise -> a dead-end state (4.3)
+
+4.2 Local state                                                TAU:139-149
+  pickedTarget (from `to`), allMode (`to` === 'all'), tauntLevel (starts at
+  my level), templateId, custom, useCustom, failed, sent, sentNames.
+  close(): router.back(), or router.replace to the results when there is
+  nothing to go back to                                        TAU:151-154
+
+4.3 States, in the order they are checked
+  sent        (wins over everything) emoji 📨 at L1, 🍆 at L2/L3;
+              t('taunt_sent_confirmation'): "Mesajın gönderildi." / "Laf
+              gitti. Geri alması yok." / "Gitti. Şu an okuyo, yüzü düştü 🍆"
+              (copy.ts:31); then "{n} kişiye gitti: {adlar}" or "{ad}
+              bildirimi aldı." ('Kanka' when no name); the note "Hazır laf
+              seçtiysen, alıcının seviyesi daha düşükse metin ona göre
+              yumuşatılmış olabilir."; button "Kapat". After 1700 ms the
+              screen goes back by itself.                      TAU:156-186
+  no id       header "Laf seç"; 🫥 "Çelınc bulunamadı" / "Bu bağlantıda
+              çelınc numarası yok. Sonuç ekranından laf seç." / "Kapat"  TAU:189-202
+  loading     three Skeletons 70 / 120 / 120                   TAU:204-213
+  error       📡 "Sonuç gelmedi" / errorText(.., 'Sunucuya ulaşamadım.') /
+              "Tekrar dene"                                    TAU:215-228
+  not finished ⏳ "Çelınc daha bitmedi" / "Çelınc bitince laf hakkı açılır."
+              / "Kapat"                                        TAU:234-247
+  no right    tie: 🤝 "Berabere bitti" + BEHIND_THE_TIE[level]; else 🤐 "Bu
+              hak sende değil" + NOT_WINNER[level] ('Mesaj gönderme hakkı
+              kazananın.' / 'Laf sokmak kazananın hakkı. Sen bu çelıncı
+              kazanmadın.' / 'Laf kazananın hakkı 🍆 Önce kazan, sonra
+              konuş.' TAU:98-102)                              TAU:263-276
+  reply before the winner spoke
+              🤐 'Önce o yazsın' / 'Önce o konuşsun' / 'Önce o koysun 🍆';
+              '{kazanan} bir şey yazınca cevap verebilirsin.' / '{kazanan}
+              lafını soksun, sonra cevabını verirsin.' / '{kazanan} önce
+              koysun, sonra sen geri sokarsın 🍆'               TAU:278-297
+  reply already used
+              ✅ 'Cevabını yazdın' / 'Cevabını verdin' / 'Cevabını soktun 🍆';
+              'Bir cevap hakkın vardı, kullandın. Gerisi rövanşta.' / 'Bir
+              tane yeter. Gerisini rövanşta konuşursunuz.' / 'Bir tane yeter.
+              Gerisini rövanşta sahada konuşun 🍆'              TAU:326-344
+  nobody to send to
+              🫥 'Berabere kalan yok' (tie) or 'Kaybeden yok'; 'Bu çelıncta
+              mesaj gönderecek kimse kalmamış.' / 'Bu çelıncta laf sokacak
+              kimse kalmamış.' / 'Bu çelıncta saplayacak kimse kalmamış 🍆'  TAU:346-389
+  everybody done
+              ✅ tie: 'Hepsine yazdın' / 'Hepsine laf attın' / 'Hepsine
+              soktun 🍆' + 'Berabere kaldığın herkese bir kere yazdın.
+              İkincisi yok.' / '... laf attın. İkincisi yok.' / '... soktun.
+              İkincisi yok 🍆'; win: 'Hepsine gönderdin' / 'Hepsine koydun' /
+              'Hepsine sapladın 🍆' + 'Herkese bir kere gönderdin. İkincisi
+              yok.' / 'Herkese bir kere koydun. İkincisi yok.' / 'Herkese bir
+              kere sapladın. İkincisi yok.'                    TAU:346-389
+
+4.4 Who can be picked                                          TAU:299-324
+  reply: the winner only. win: every accepted player who is not me and not
+  the winner. tie: every other rank-1 player. In win and tie the finished
+  detail's canTaunt narrows it (a block removes a row); for a tie only when
+  canTauntCoversTie. `available` = targets I have not sent one to.
+
+4.5 The form, in render order                                  TAU:501-727
+  Header: title = t('taunt_picker_title') ("Bir mesaj seç" / "Ne diyelim
+    şuna?" / "Hangisi daha çok acıtır?", copy.ts:30), or for an answer
+    'Cevabını seç' / 'Ne cevap verelim?' / 'Nasıl geri sokalım? 🍆'; close
+    "✕" with accessibilityLabel "Kapat"                        TAU:503-510, 732-743
+  Card "Kime" (label)                                          TAU:513-580
+    more than one available: a Chip per person (name + avatar emoji) and
+      "HEPSİ ({n})" (icon 👥 at L1, 🍆 otherwise)              TAU:517-540
+    the chosen one: Avatar 40, name(s), "Sen {skor} · o {skor}" (or the
+      first person's name in HEPSİ mode), and a Chip with the context:
+      'NORMAL FARK', 'EZİCİ FARK', 'KIL PAYI', 'BERABERE', 'RÖVANŞ', 'SERİ',
+      'CEVAP' (TAU:44-52), 'FARK' as a fallback                TAU:542-566
+    nobody chosen: "Önce kime göndereceğini seç."              TAU:567-571
+    HEPSİ mode note: "Herkese ayrı ayrı gider, laf da herkesin kendi
+      durumuna göre seçilir. Aşağıdaki önizleme {ad} için." or "Aynı laf
+      hepsine ayrı ayrı gider, skorlar herkesin kendi skoruyla yazılır.
+      Önizleme {ad} için."                                     TAU:573-579
+  nobody chosen: Card "Yukarıdan birini seç, laflar onun skoruyla burada
+    çıksın."                                                   TAU:582-588
+  Card "Hazır laflar" (label) + "{n} seçenek"                  TAU:593-648
+    SegmentedControl of the levels up to MY level ('Nazik', 'Delikanlı',
+      'Ağır Abi'); hidden at L1                                TAU:601-613
+    one Pressable per template (accessibilityRole button,
+      accessibilityState selected): rendered title, '✓ SEÇİLİ' or 'SEVİYE
+      {n}', rendered body                                      TAU:615-643
+    CEILING_NOTE[level] ('Not: Arkadaşın daha nazik bir seviyedeyse hazır
+      laf yumuşar, birebir bu gitmeyebilir.' / 'Not: Kankan nazik
+      takılıyorsa hazır laf yumuşar, birebir bu gitmeyebilir.' / 'Not:
+      Kankan nazik takılıyosa hazır laf yumuşayıp gider, haberin olsun 🍆')
+                                                               TAU:68-72, 645-647
+  Card with the custom field                                   TAU:651-681
+    Input label 'Kendi lafını yaz' (+ ' 🍆' at L3), placeholder 'Kendi
+      cümlenle yaz...' / 'Ne diyeceksen yaz lan...' / 'Dök içini lan...',
+      multiline, maxLength 140 (LIMITS.CUSTOM_TAUNT_MAX, SCO:24), hint
+      "{n}/140 · yazarsan hazır laf yerine bu gider", error =
+      BANNED_WARNING[level] when the text trips the filter     TAU:74-90, 652-665
+    "⚠️ Hazır laflar karşıdakinin seviyesini aşmaz. Kendi yazdığın cümle
+      sadece yasaklı kelime filtresinden geçer, yazdığın gibi gider."
+      (CUSTOM_TAUNT_CEILING_NOTE, LVL:155-156)                 TAU:666-668
+    "Vazgeç, hazır laf kullan" (ghost, sm) while a clean custom text is in
+      use                                                      TAU:669-680
+  Preview: label "Önizleme" (or "Önizleme · {ad}" in HEPSİ mode), a loud
+    TauntBubble with timeLabel "şimdi"; or a Card: "Bir laf seç ya da kendi
+    cümleni yaz, önizlemesi burada çıkar. Hazır laflar alıcının seviyesine
+    göre yumuşatılabilir, kendi yazdığın cümle aynen gider."   TAU:684-705
+  failure text in danger colour (4.6)                          TAU:707-711
+  Button SEND_LABEL[level] ('GÖNDER' / 'GÖNDER' / 'GÖNDER 🍆'), icon 🚀, xl,
+    disabled until it can send, loading while sending          TAU:92-96, 713-721
+  Button "Vazgeç" (ghost) -> close                             TAU:725
+  The Screen has `keyboard` avoidance                          TAU:502
+
+4.6 Context, templates, sending
+  contextFor(p): reply -> 'reply'; tie -> 'tie'; win -> the server's
+    tauntContexts[p.id] (only the server knows revenge / streak), else
+    tauntContextForMargin(winMargin(direction, my score, their score))  TAU:397-410
+  templates = tauntsAtLevel(context, tauntLevel, challenge.metricType)  TAU:415
+  HEPSİ: each recipient gets the template at the same POSITION in the pool
+    of their OWN context                                       TAU:419-433
+  preview title of a typed laf (customTitleFor, TAU:116-120):
+    reply '{ben} cevap verdi' / '{ben} boş durmadı' / '{ben} lafı geri
+    soktu 🍆'; tie '{ben} bir mesaj bıraktı' / '{ben} laf attı' / '{ben} laf
+    soktu 🍆'; win '{ben} bir mesaj bıraktı' / '{ben} laf soktu' / '{ben}
+    SANA SAPLADI 🍆'. The server writes the same titles (TSV:227-241).
+  banned = containsBanned(custom text); canSend needs a recipient, and a
+    clean custom text or a template                            TAU:452-461
+  submit: one POST per recipient, in sequence, body { toUserId, customBody }
+    or { toUserId, templateId }                                TAU:463-480
+    all delivered: success haptic (not web), names kept, `sent`  TAU:482-489
+    otherwise stay: "{n} kişiye gitti, gerisi olmadı:" or "Gönderilemedi:"
+    followed by "{ad}: {hata}" lines                           TAU:490-498
+  useTaunt onSuccess invalidates the çelınc, its results and the lists
+    (QRY:625-632, 359-363).
+
+
+5. COMPONENTS
+-------------
+5.1 Standings (STD)
+  Props: participants, type, meId, limit, finished, closed, onPressUser,
+  freshness, zone, style (STD:13-48).
+  - finished or closed: only accepted players; otherwise invited ones too,
+    shown as "bekliyor" (STD:82-85, 125-126).
+  - sorted by rank, rank 0 last (STD:87-91). limit keeps me in (STD:220-225).
+  - a row: rank cell ("—" unranked; on a finished table 🥇🥈🥉 for ranks
+    1-3, else "{n}."), Avatar 30 (ring yellow for rank 1, accent for me),
+    name + ' (sen)', the score (yellow for rank 1), a 6 px ProgressBar, and
+    optional lines "🕐 {şehir} saati" and the silent-phone line (STD:146-189).
+  - the bar: score / highest score; for a lower-is-better çelınc it is
+    mirrored so rank 1 has the fullest bar (STD:94-106).
+  - the score text: scoreLabel(type, score) when the type is known, else the
+    bare number (STD:125-129). NOTE: the result screen's own texts use
+    challenge.unit (RES:415), Standings uses the catalog type's unit.
+  - with onPressUser every row but mine is ONE button: accessibilityRole
+    button, accessibilityLabel "{rank}., {ad}, {skor}[, {şehir} saati][,
+    ...]", accessibilityHint "Profilini açar" (STD:132-144, 191-203). My own
+    row is a plain view with a faint pink ground (STD:204-208, 230-236).
+  - empty: "Henüz kimse giriş yapmadı." (STD:210-214).
+5.2 TauntBubble (BUB)
+  Props title, body, fromName, fromEmoji, timeLabel, loud, style (BUB:8-17).
+  A LinearGradient card: loud = accent -> '#B5164A' with Shadow.glowAccent,
+  quiet = '#2A1520' -> '#1B1119' with Shadow.card; border accentDim, radius
+  xl (BUB:30-35, 66-71). Header row: Avatar 28 + name, time on the right
+  (BUB:36-52). Title: variant 'huge' (loud) or 'title', always `upper`
+  (BUB:54-56). Body: 'lead' (loud) or 'body' (BUB:57-59).
+  Used: RES:601 (loud), RES:610 and RES:641 (quiet), TAU:689 (loud preview),
+  INBOX:405-427 (a laf row in Gelen, loud while unread, with a 'YENİ' flag).
+5.3 RecapCard: Gelen only; nothing on the result or laf screens uses it.
+5.4 Avatar: emoji || first letter, in a circle on surfaceHigh; ring 2 px
+  when a colour is given (Avatar.tsx:14-41).
+5.5 ChallengeCard (home "Bitenler", history): title, "{n} kişi · 🎁 {ödül}"
+  (ChallengeCard.tsx:55-56), a status Chip, Standings limit 3, and for a
+  closed one the footer '🤝 Berabere' / '🏁 Bitti' / '🚫 İptal' (101-107).
+  Status chips (134-174): 'İPTAL', 'KAÇIRDIN', 'BERABERE', 'KAZANDIN' (L1) /
+  'KOYDUN', 'KAYBETTİN' (L1) / 'YEDİN', and for running ones 'DAVET',
+  'BAŞLAMADI', 'RAKİP YOK', 'HENÜZ 0-0', 'BAŞA BAŞ', 'ÖNDESİN', 'GERİDESİN'.
+
+
+6. THE SERVER SIDE OF FINISHING
+-------------------------------
+finalizeChallenge (CHS:1381-1545), run by the scheduler once the end, the
+phones' settling hour and any open itiraz are past (CHS:1585-1740), or by
+the dev route POST /dev/finalize/:id (apps/server/src/routes/dev.ts:54).
+  - fewer than 2 accepted players: status 'cancelled', finalized_at set,
+    winner_id NULL, is_tie 0; a `challenge_cancelled` notification to who
+    is left (CHS:1387-1413).
+  - otherwise rank the accepted players (rankAccepted -> rankParticipants),
+    store final_score, final_rank, final_days per player, set status
+    'finished', finalized_at, winner_id, is_tie (CHS:1447-1457).
+  - one `challenge_finished` notification per accepted player, at the
+    READER's level (CHS:1459-1535):
+      co-leader of a tie   title 'Berabere' / 'Berabere kaldınız' /
+                           'BERABERE 🍆'; body "{başlık} berabere bitti.
+                           Senin skorun {skor}. İsteyen rövanş açsın.";
+                           data { challengeId, role: 'tie' }
+      behind a tie         title finishedTitle(level, 'loser'); body
+                           behindTieBody(...) with the leaders' names
+                           (none across a block), their score, my rank, my
+                           score and the penalty; data { challengeId,
+                           role: 'loser', winnerId: null }
+      winner               title finishedTitle(level, 'winner') ('Kazandın
+                           🏆' / 'KOYDUN! 👑' / 'KOYDUN! 👑🍆', CHS:913-922);
+                           body "{challenge_finished_won} {başlık} bitti,
+                           skorun {skor}."; data { challengeId, role:
+                           'winner' }
+      loser                title 'Bu tur bitti' / 'Yedin lan' / 'OTURDU MU?
+                           🍆'; body "{challenge_finished_lost} {başlık}
+                           bitti. Kazanan {ad} ({skor}), senin skorun
+                           {skor}."; across a block the name and the opening
+                           line are dropped; data { challengeId, role:
+                           'loser', winnerId }
+  - badges are re-evaluated for every accepted player (CHS:1539-1541).
+computeStandings (CHS:791-892) serves a finished çelınc from the stored
+final_score / final_rank (CHS:853-859), so the table cannot move afterwards.
+GET /challenges/:id/results (SOC:568-603): any member (requireMembership,
+not only accepted players); buildSummary -> { challenge, standings, taunts:
+tauntsForUser }. The winner of a finished one also gets
+tauntTemplatesForWinner and tauntContexts (SOC:581-591). An ACCEPTED player
+of a finished one also gets rematchLeftOut, rematchZoneShort,
+rematchInvitable and rematch (SOC:592-600). The route does not refuse a
+çelınc that is still running or cancelled; the client shows those states
+from challenge.status (RES:417-434).
+The winner's reminder (CHS:2208-2296, sendTauntFollowups): once per çelınc,
+between 2 and 48 hours after the finish and not at night in the winner's
+own zone (pinned: a midnight finish is reminded at noon,
+apps/server/test/scheduler.test.ts:2683), only to a real winner (not a tie)
+who still owes a reachable loser a laf; type 'reminder', data { challengeId,
+kind: 'taunt_followup' } (CHS:2287); a tap opens the RESULTS
+(apps/mobile/src/services/notifications.ts:270).
+
+
+7. QUESTION 2: THE SCORE
+------------------------
+7.1 What the number is, per challenge type (computeScore, SCO:185-229)
+  metricType              what is counted                         types (catalog.ts)
+  auto_steps              the SUM of the steps the phone reported  adim_yarisi (adım)
+  manual_count            the SUM of what was typed in             kosu_km (km), sinav_sayisi (tekrar),
+                                                                   merdiven_kati (kat), su_bardak (bardak),
+                                                                   sebze_meyve_porsiyon (porsiyon),
+                                                                   kitap_sayfa (sayfa), dil_pratigi (dk)
+  focus_minutes           the SUM of focus minutes                 odak_seansi (dk)
+  daily_boolean           the NUMBER OF DAYS with a positive entry sosyal_medya_orucu, sekersiz_gun,
+                                                                   fast_food_yok, gunluk_yazma, sigara_yok,
+                                                                   alkol_yok, tirnak_yeme_yok, soguk_dus (gün)
+  checkin_deadline        the NUMBER OF DAYS checked in before     erken_kus "Erken Kalkan Koyar",
+                          the deadline                             erken_yat, yatak_toplama (gün)
+  manual_lower_is_better  the DAILY AVERAGE over the window:       ekran_suresi_beyani (dk), the only
+                          (sum + missing days × penalty) / days;   type where LOWER wins
+                          a day not reported counts as the worst
+                          case (missingDayPenalty or maxPerDay)
+  Entries with status 'rejected' never count; 'ok' and 'disputed' do
+  (SCO:158-162). Scores are rounded to 3 decimals (SCO:151-156).
+  So the mockup's "3 0" on "Erken Kalkan" is 3 mornings against 0 mornings:
+  whole numbers, unit "gün". Other types give "12.430" against "9.000"
+  (adım), or "95,5" against "120" (dk, where the SMALLER number is the
+  winner's), or seven-digit sums over a long step race.
+7.2 Ranking (rankParticipants, SCO:240-267)
+  Sorted by score (direction-aware), then more days first, then user id.
+  Competition ranking: equal scores share a rank, the next rank skips
+  (1, 1, 3). Top score shared by two or more = a tie: winnerId null, nobody
+  isWinner. `days` breaks only the ORDER of equals, never the tie itself.
+7.3 Where the screen gets it
+  server: final_score / final_rank stored at the finish (CHS:1447-1454),
+  served as ParticipantView.score / .rank / .days / .isWinner in
+  results.standings (SOC:574-577). client: scoreText = scoreLabel({ unitTr:
+  challenge.unit }, value) (RES:415) -> number in Turkish format ("12.430",
+  "66,67", SCO:306-316) + a space + the unit. challenge.unit is the type's
+  unit copied onto the çelınc when it was made (and cloned into a rematch,
+  SOC:516).
+7.4 The equivalent of "3 0" with three or more players, and with a tie
+  Facts the code already has for it (no new data is needed):
+  - Two players: ranked[0] and ranked[1]; the two circles are the winner and
+    the loser, the numbers their scores.
+  - Three or more: the screen already pairs the reader with ONE other
+    player for its gap line: a loser with the WINNER ("{kazanan} ile aranda
+    {fark} fark var."), the winner with the RUNNER-UP ("En yakın takipçin
+    {ad}, arada {fark} var."), somebody behind a tie with the shared top
+    score ("Öndekilerle aranda ...") (RES:511-514, 657-666). The same pair
+    fits the two circles; "one line under it for the others" is what the
+    podium's "ve arkadan gelen {n} kişi daha" (RES:1028) and the final table
+    do today. A reader who did not play has no "me": winner against
+    runner-up (ranked[0], ranked[1]) is all there is.
+  - A tie: the two numbers are EQUAL ("3 3"); nobody has a crown; the
+    co-leaders are ranked.filter(rank === 1) and there can be more than two
+    of them. A co-leader's pair is another co-leader; somebody behind the
+    tie is paired with the shared top score.
+  - "Nobody did anything" is the tie "0 0".
+  - The winner is not always the bigger number (screen time), and not always
+    on the left today: the podium puts first place in the MIDDLE.
+  - The numbers can be long or fractional; the giant headline already uses
+    adjustsFontSizeToFit (RES:931), the podium score is variant 'micro'.
+
+
+8. QUESTION 6a: "GRUBA AT" (SHARING)
+------------------------------------
+The button: RES:882-892, players only; its label is 'Gruba at' at L2
+('Sonucu paylaş' at L1, 'Gruba at, herkes görsün' at L3).
+shareResult (RES:524-554):
+  1. link = await freshLink() (apps/mobile/src/hooks/useInviteLink.ts): MY
+     invite link, built from the public address the server reports now.
+  2. message = resultShareText({ level, title, typeEmoji, range, ranked,
+     isTie: tieAtTop, winnerName, iWon, myRank, link }) (SHR:36-128).
+  3. web: Clipboard.setStringAsync + toast 'Kopyalandı' / 'WhatsApp grubuna
+     yapıştır gitsin.'; on failure 'Kopyalanamadı' / 'Ekran görüntüsü alıp
+     at, o da olur.' (RES:539-548)
+     native: Share.share({ message }) (the system share sheet); on failure
+     toast 'Paylaşılamadı' / 'Ekran görüntüsü alıp at, o da olur.'
+     (RES:549-553)
+What is shared: TEXT ONLY (no image, no screenshot):
+  line 1   "{emoji} {başlık} bitti ({tarih aralığı})", without the brackets
+           when the dates do not parse                         SHR:38-41
+  lines    one per accepted player, in finishing order:
+           "{🥇|🥈|🥉|n.} {ad} · {skor}" (medal by REAL rank, so a tie gives
+           two 🥇)                                             SHR:42, 86-92
+  blank line, then the verdict in the SENDER's level:
+    behind a tie  '{liderler} berabere kaldı, ben {n}. oldum.' / '..., ben
+                  {n}. oldum, yedik.' / '..., ben {n}. oldum, 🍆 bana kaldı.'
+    a tie         'Berabere bitti.' / 'Berabere bitti, kimse koyamadı.' /
+                  'Berabere bitti, ortada sahipsiz bir 🍆 kaldı.'
+    I won         'Bu sefer kazanan benim.' / 'Koydum, geçmiş olsun.' /
+                  'Sapladım, geçmiş olsun 🍆'
+    I lost        'Kazanan {ad}, tebrikler.' / 'Bu sefer {ad} koydu, yedik.'
+                  / 'Bu sefer {ad} sapladı, yedik 🍆'
+  last     the invite line, left out for a null, localhost or home-network
+           link: 'Sen de katılmak istersen: {link}' / 'Sıradakine sen de
+           gel: {link}' / 'Sıradakine sen de gel, uzaktan gülmek yok 🍆
+           {link}'                                             SHR:47-59
+The reward, the laf and the rematch are NOT in the shared text. The mockup's
+"Erken Kalkan bitti" is the same wording as line 1 here.
+
+
+9. QUESTION 6b: WHAT A TAP ON A FINISHED ÇELINC OPENS ("AYRINTILAR")
+-------------------------------------------------------------------
+There is no button called "Ayrıntılar" today. The two screens:
+  RESULT  /challenge/[id]/results   (RES)
+  DETAIL  /challenge/[id]           (DET, "the old detail page")
+From HOME (section "Bitenler", newest five, HOME:238-282)
+  a tap on a finished card  -> DETAIL (openChallenge, HOME:105-107, 252)
+  only when I WON (not a tie): an extra button under the card, TAUNT_CTA
+    ('KOYDUM MU?' at L2) -> RESULT (HOME:254-266)
+  "Hepsini gör ({n})" -> /history (HOME:271-280)
+From HISTORY
+  finished -> RESULT; cancelled -> DETAIL (HIST:111-119)
+From a NOTIFICATION (push tap, in-app toast, a row in Gelen)
+  type 'taunt' or 'challenge_finished' -> RESULT
+  type 'reminder' with kind 'taunt_followup' -> RESULT
+  everything else with a challengeId, including 'rematch' (its challengeId
+    is the NEW çelınc), 'challenge_cancelled', 'poke', invites -> DETAIL
+  apps/mobile/src/services/notifications.ts:256-272;
+  apps/mobile/src/providers/NotificationBridge.tsx:73-79 (results by
+  router.navigate, so a second tap does not stack it); INBOX:124-150.
+From a user's profile: the head-to-head card -> /history?with={id}
+  (apps/mobile/src/app/(app)/user/[id].tsx:371).
+How the two link to each other
+  DETAIL -> RESULT   when finished, the footer button "Sonuçları gör" (icon
+                     🏆, xl) pushes the results (DET:2823-2833). Nothing
+                     redirects by itself.
+  RESULT -> DETAIL   "Çelınca dön" = router.dismissTo('/challenge/[id]'):
+                     back down to the çelınc page under it, or that page in
+                     place of the results when a push or history opened the
+                     results alone (RES:304-307, 893-900). The error and
+                     cancelled states use the same call.
+  RESULT -> LAF      push of the modal (RES:310-312); the modal goes back,
+                     or replaces itself with the results (TAU:151-164).
+  RESULT -> REMATCH  a new one: router.replace to its DETAIL (RES:340); an
+                     existing one: push of its DETAIL, or of its RESULT once
+                     it is over (RES:319-325).
+  RESULT -> PROFILE  any row of the final table but mine (RES:314-316, 656).
+So "tapping a finished çelınc opens the result directly" changes HOME:252
+only (history and notifications already do it), and "Ayrıntılar" is today's
+"Çelınca dön". If "Ayrıntılar" pushes the detail while the detail keeps a
+button that pushes the results, the two can stack without end; dismissTo is
+what prevents that in one direction today.
+
+
+10. QUESTION 3: THE WINNER'S LAF
+--------------------------------
+10.1 Who may send, when, how many (server: SOC:409-443, tauntModeFor
+     SOC:111-141, sendTaunt TSV:266-366)
+  - only on a FINISHED çelınc: 400 challenge_not_finished 'Çelınc bitmeden
+    laf sokamazsın.' (SOC:418-420). No closing time: a laf can be sent
+    days later.
+  - the WINNER to every other accepted player (mode 'win').
+  - a LOSER only to the winner, only AFTER the winner's laf to them, once
+    (mode 'reply'); before it: 403 not_winner 'Önce o konuşsun, sonra cevap
+    verirsin.' (or 403 blocked when a block is why the winner is silent,
+    SOC:135-139).
+  - in a TIE the players sharing first place to each other (mode 'tie');
+    at somebody behind them: 403 not_winner 'Berabere bitti, laf sadece
+    berabere kalanlar arasında.' (SOC:425-428). Whoever finished behind a
+    tie may send nothing: 403 not_winner 'Laf sokma hakkı kazananın.'
+  - never to yourself: 400 self_taunt 'Kendine koyamazsın.' (SOC:422).
+  - the target must be an accepted player: 404 participant_not_found 'Bu
+    kişi çelıncta değil.' (SOC:101-109).
+  - never across a block, either way: 403 blocked 'Bu kişiyle aranızda
+    engel var.' (SOC:429, FRS:64-66).
+  - HOW MANY: one row per (çelınc, from, to), in every mode: a second one is
+    409 already_taunted 'Bu kankaya zaten koydun.' (tie: 'Bu kankaya zaten
+    laf attın.') or 409 already_replied 'Cevabını verdin, bir tane yeter.'
+    (TSV:270-276). So the winner has one per loser, a loser one answer, a
+    co-leader one per other co-leader. A laf cannot be edited or deleted.
+  - body: exactly one of templateId / customBody (schemas.ts:493-508:
+    'Bir şablon seç ya da kendi lafını yaz — ikisi birden olmaz').
+10.2 Where it is stored
+  table `taunts` (apps/server/src/db/migrations.ts:115-126): id,
+  challenge_id, from_user_id, to_user_id, template_id (null for a typed
+  one), level, title, body, created_at; UNIQUE(challenge_id, from_user_id,
+  to_user_id). In the same transaction a `notifications` row of type
+  'taunt' with the same title and body and data { challengeId, tauntId,
+  fromUserId } (TSV:343-357); the push goes out later. Both users' badges
+  are re-evaluated (TSV:360-363). Answer: 201 { ok: true, taunt }.
+10.3 How the loser sees it
+  - a push / an in-app toast of kind 'taunt' / a row in Gelen drawn as a
+    TauntBubble (INBOX:405-427); a tap opens the RESULTS.
+  - on the results: headline subtitle switches to "Kazanan iki çift laf
+    etmiş, aşağıda." (L2), the loud bubble [S4], and "Cevap ver".
+  - an open results screen has no polling; the notification is what
+    refreshes it (QRY:334-338, comment: "without this the loser keeps
+    reading 'henüz konuşmadı, bekle'").
+  - each reader only ever receives the lafs they sent or got (CHV:269-278).
+10.4 "Cevap ver"
+  RES:619-626 -> the picker with to = the winner, mode 'reply': title 'Ne
+  cevap verelim?' (L2), context chip 'CEVAP', the `reply` pool (2 ready-made
+  lines per level), the level switch, the custom field, the preview, GÖNDER.
+  After it: my answer sits under the winner's laf as a quiet bubble and the
+  button is gone (RES:609-617); the winner gets a 'taunt' notification and
+  reads the answer in the loser's row of "Laf hakkı senin" ("💬 {metin}",
+  RES:709-713). The answer does NOT silence the winner's reminder for other
+  losers (SOC:119-121).
+10.5 The level rules (1-3)
+  - every account has a level; "The recipient's max level always wins"
+    (packages/shared/src/levels.ts:11-15 clampLevel; taunts.ts:4-7).
+  - the picker offers ready-made lines at the levels up to the SENDER's own
+    (TAU:601-613) for the context and the çelınc's metric (tauntsAtLevel,
+    taunts.ts:181-184: exactly that level, lower ones only when it is empty;
+    tauntFitsMetric 170-173).
+  - the server resolves the choice for the RECIPIENT: a line above their
+    level, or written for another kind of çelınc, is swapped for one of the
+    same context at the level they allow, picked by a fixed seed
+    (resolveTauntForRecipient, taunts.ts:216-228; TSV:320-324). The stored
+    level is the clamped one.
+  - an answer or a tie's laf only speaks from its own pool; a line from
+    another pool is swapped, keeping the level it was picked at as far as
+    the recipient allows (TSV:289-293, 317-323).
+  - a TYPED laf is delivered word for word: only the banned filter reads
+    it. Its level is clampLevel(sender's level, recipient's) and only its
+    TITLE follows that level (TSV:300-315, 227-241). The app says so three
+    times (TAU:645-647, 666-668, 180-182).
+  - contexts: win, win_big, win_close (by winMargin, SCO:283-296), revenge
+    (won back from somebody who beat me in the çelınc this is a rematch of),
+    streak (third win in a row over the same friend, STREAK_TAUNT_MIN = 3,
+    TSV:104-120), tie, reply, poke.
+  - the pool: 108 entries in packages/shared/src/taunts.ts:40-147 (win 28,
+    win_big 12, win_close 13, revenge 6, streak 6, tie 6, reply 6, poke 31).
+    (No change to them is proposed here.)
+10.6 Banned words (packages/shared/src/banned.ts)
+  Policy, banned.ts:1-34: swearing AT the loser is allowed; BLOCKED are
+  insults at family members, threats of violence or sexual violence, and
+  slurs against protected groups (ethnicity, religion, sexual orientation,
+  disability). normalizeForBanned 104-128 (invisible characters, styled /
+  full-width letters, look-alike alphabets, Turkish casing, leet digits, a
+  symbol squeezed between letters); BANNED_PATTERNS 186-266; findBanned
+  271-286; containsBanned 288-292.
+  Client: TAU:453 -> the field shows BANNED_WARNING and GÖNDER is disabled.
+  Server: TSV:301 (the raw text) and TSV:311 (the text with the names and
+  the title filled in, and the title with the sender's name) -> 400
+  banned_content 'Bu laf fazla ağır. Aile, tehdit ve nefret içeren sözler
+  yasak.' Ready-made lines are not filtered at send time.
+
+
+11. QUESTION 4: THE REWARD
+--------------------------
+Where the text comes from
+  - two free-text columns on the çelınc: reward_text and penalty_text, each
+    at most 80 characters (SCO:18-19), and only ONE of them from the wizard:
+    'Ya ödül ya ceza: ikisi birden olmaz' (schemas.ts:342-357). The server
+    also runs the title filter over them
+    (apps/server/src/services/moderation.ts:32-35).
+  - the wizard (apps/mobile/src/app/(app)/challenge/new.tsx): field "Ne
+    üzerine oynuyoruz?" with a switch 'Ödül' 🎁 / 'Ceza' 💀 (48-51,
+    624-630); the text starts as the type's catalog suggestion
+    (suggestedRewardTr, clipped to 80; 111); input label 'Kazanan ne
+    alacak?' / 'Kaybeden ne yapacak?'; hint "Boş bırakabilirsin. {n}/80"
+    (631-651); sent as rewardText OR penaltyText (431-432).
+  - the suggestions are whole SENTENCES about the loser, for instance
+    "Kaybeden kazanana bir sabah kahvaltı getirir." (erken_kus) and
+    "Kaybeden herkese döner ısmarlar." (adim_yarisi).
+  - a rematch clones both texts (SOC:520-521).
+Where it shows today
+  - home / history card: "{n} kişi · 🎁 {ödül}" (ChallengeCard.tsx:55-56);
+    invite card: "🎁 {ödül} · 💀 {ceza}" (HOME:599-604); rules card:
+    "🎁 {ödül}" and "💀 {ceza}"
+    (apps/mobile/src/components/ChallengeRules.tsx:99-108).
+  - result, winner: "🎁 {ödül}" or NO_REWARD, inside "Laf hakkı senin"
+    (RES:679-683). A penalty-only çelınc shows the winner NO_REWARD: the
+    penalty text is not shown to the winner at all.
+  - result, loser: a card labelled 'Kazananın ödülü' ('Öndekilerin ödülü'
+    behind a tie) with "🎁 {ödül}", or labelled 'Ceza' with "💀 {ceza}" (and
+    a small "Kazananın ödülü: {ödül}" when an older çelınc has both), or
+    'Ceza' with NO_PENALTY (RES:755-803).
+  - result, a tie: nothing; the stake is not mentioned (RES:760-780).
+  - the finish notification of somebody behind a tie carries the penalty
+    (CHS:1490-1497).
+How "you owe X" is worded today: IT IS NOT. There is no "borç", "borcun" or
+"borçlusun" anywhere in apps/mobile/src, apps/server/src, packages/shared/src
+or the tests. The loser reads the label "Kazananın ödülü" (or "Ceza") over
+the free text. "Kahvaltı borcun var" would be a new sentence, and the stored
+text is a sentence, not a noun: "Kaybeden kazanana bir sabah kahvaltı
+getirir." cannot be dropped into "{X} borcun var" as it stands. The winner's
+side, a tie, a çelınc with only a penalty, and one with nothing written
+each need their own wording (today: "🎁 {ödül}" / nothing / "Ceza" /
+NO_REWARD and NO_PENALTY).
+
+
+12. QUESTION 5: THE REMATCH, END TO END
+---------------------------------------
+12.1 The client call
+  The button: RES:853-863 (section 2.6 [S9]); startRematch RES:327-356.
+  useRematch, QRY:640-667:
+      mutationFn: async () => {
+        const challenge = await api.rematch(id);
+        // The answer is the bare Challenge, and the server leaves out anybody who
+        // is not a friend, so the line-up is read back before the toast names it.
+        // The screen opens that çelınc next, so this is the read it would make anyway.
+        try {
+          const detail = await qc.fetchQuery({
+            queryKey: qk.challenge(challenge.id),
+            queryFn: () => api.challenge(challenge.id),
+          });
+          return { challenge, invited: detail.participants.filter((p) => p.status === 'invited').map((p) => p.user) };
+        } catch {
+          // the rematch itself went through; only the names are missing
+          return { challenge, invited: null };
+        }
+      },
+      onSuccess: () => {
+        void invalidate.challenges();
+        // back on the original's results, "Rövanş" is now a link to this one
+        void qc.invalidateQueries({ queryKey: qk.results(id) });
+      },
+  api.rematch = POST /challenges/{id}/rematch with NO body, answer: the new
+  Challenge (apps/mobile/src/lib/api.ts:544-546). Mutations never retry
+  (apps/mobile/src/lib/query.ts:17); the query keys are qk.results(id) =
+  ['results', id] and qk.challenge(id) = ['challenge', id] (query.ts:25, 28).
+
+12.2 The server route, POST /challenges/:id/rematch (SOC:448-563)
+  1. requireAcceptedMembership: only somebody who PLAYED the original; else
+     403 not_participant 'Bu çelınca katılmadın.'              SOC:454
+  2. the original must be finished: 400 challenge_not_finished 'Rövanş
+     sadece biten çelınc için istenir.'                        SOC:455-457
+  3. one rematch per group: findRematch (SOC:200-233) looks for a rematch
+     of this çelınc that I am accepted in, or invited to and still able to
+     accept. If somebody ELSE opened it: 409 rematch_exists with
+       'Bu çelıncın rövanşı zaten oynandı. Yenisini onun sonucundan aç.'
+       '{açan} rövanşı zaten açtı, davet sende.'
+       '{açan} rövanşı zaten açtı, sen de içindesin.'          SOC:462-472
+  4. my own live rematch of it: 409 already_rematched 'Bu çelınc için zaten
+     rövanş açtın.' (one turned down and so cancelled, or one I walked out
+     of, does not count)                                       SOC:474-485
+  5. plan = rematchPlan(db, challenge, me.row, now): start, end, invitees
+                                                               SOC:489-494
+  6. nobody to invite: 400 checkin_days_short (rematchShortError, when a
+     clock difference is the reason) or 400 no_participants 'Rövanş için
+     davet edilecek kimse kalmadı.'                            SOC:495-499
+  7. one transaction                                           SOC:501-557
+       assertRoomForAnotherChallenge(db, me.id)   (the cap, 12.5)
+       INSERT the new challenge: same type_key, metric_type, direction,
+         unit, title, reward_text, penalty_text, daily_target,
+         proof_required, deadline (effectiveDeadline for a check-in type);
+         status 'pending'; rematch_of_id = the original
+       the creator's participant row: 'accepted'               SOC:537
+       for each invitee:                                       SOC:539-555
+         insertParticipant.run(rematchId, user.id, 'invited', createdAt, null, null);
+         const rank = getParticipant(db, challenge.id, user.id)?.final_rank ?? 1;
+         const role = challenge.winner_id === user.id ? 'won' : challenge.is_tie && rank === 1 ? 'tie' : 'lost';
+         const copy = rematchCopy(levelOf(user), me.row.display_name, challenge.title, role);
+         notify(db, {
+           userId: user.id,
+           type: 'rematch',
+           title: copy.title,
+           body: copy.body,
+           data: { challengeId: rematchId, rematchOfId: challenge.id, fromUserId: me.id },
+           createdAt,
+         });
+       (no invited_by is written: a rematch's invitees count as the
+        creator's)
+  8. 201 with the bare new Challenge                           SOC:559-562
+
+12.3 Who gets invited: rematchLineUp, quoted (SOC:154-178)
+      function rematchLineUp(
+        db: Database,
+        challenge: ChallengeRow,
+        meId: string,
+      ): { invitees: UserRow[]; notFriends: string[] } {
+        const previous = db
+          .prepare("SELECT user_id FROM challenge_participants WHERE challenge_id = ? AND status = 'accepted' ORDER BY user_id ASC")
+          .all(challenge.id) as { user_id: string }[];
+
+        const invitees: UserRow[] = [];
+        const notFriends: string[] = [];
+        for (const row of previous) {
+          if (row.user_id === meId) continue;
+          const user = db.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').get(row.user_id) as
+            | UserRow
+            | undefined;
+          if (!user || isBlockedBetween(db, meId, user.id)) continue;
+          if (!areFriends(db, meId, user.id)) {
+            notFriends.push(user.id);
+            continue;
+          }
+          invitees.push(user);
+        }
+        return { invitees, notFriends };
+      }
+  Its own comment (SOC:143-153): "The old line-up is not a licence to
+  invite: a rematch goes through the same gate as POST /challenges, so
+  somebody who blocked me (or is no longer a friend) cannot be dragged into
+  a brand-new challenge — and pushed at — from here."
+  So, of the players who were ACCEPTED in the original:
+    - me: the creator, status 'accepted'
+    - a deleted account: skipped, silently
+    - a block between us, either way: skipped, silently
+    - not my kanka (never was, or no longer): skipped, and named in
+      `notFriends` -> results.rematchLeftOut -> LEFT_OUT_NOTE
+    - my kanka: invited, status 'invited'
+  rematchPlan (SOC:310-343) then also drops a kanka whose time zone would
+  give them fewer check-in days than me (`short` -> results.rematchZoneShort
+  -> ZONE_SHORT_NOTE), after first trying a start at my next local midnight.
+  Players who were only invited, who said no or who left the original are
+  never asked: the list starts from status 'accepted'.
+
+12.4 When it runs and what the invitee hears
+  starts: now + 5 minutes (LIMITS.REMATCH_START_DELAY_MS, SCO:93), or the
+    next day when a check-in deadline is already past (SOC:259-267).
+  ends: the same number of local days as the original, on the last
+    millisecond of a day in the creator's zone (SOC:282-293).
+  notification type 'rematch', copy by the INVITEE's level and by what they
+  did in the original (rematchCopy, CHV:779-788). {açan} = the opener,
+  {başlık} = the title:
+    L1  title '🔁 Rövanş daveti'; body '{açan}, "{başlık}" için rövanş
+        istiyor. Kabul edersen baştan başlıyorsunuz.'
+    L2  title '🔁 Rövanş var'; body '{açan}, "{başlık}" için rövanş istiyor.
+        Kabul et de bir daha koy.' to the one who WON, '... Kabul et de
+        görelim.' to the others
+    L3  title '🔁 RÖVANŞ 🍆'; won: '... Geçen sefer yedi, doymamış 🍆 Bir
+        daha koy.'; tie: '... Bu sefer biri yiyecek 🍆'; lost: '... Yine mi
+        yiyeceksin bakalım.'
+  A tap opens the NEW çelınc's page (section 9), where the invitee says
+  "Varım" or "Yokum". Once answered, the `rematch` row in Gelen is marked
+  read by the server (markAnsweredRead,
+  apps/server/src/services/notifications.ts:98-115; pinned CHT:660).
+  The original's results screen of every invitee turns its rematch button
+  into the link "Rövanş daveti sende" (QRY:322-325, RES:839-852).
+  The comment over RematchRole says "The rematch goes to the whole old
+  line-up, winner included." (CHV:770), which the friend rule contradicts.
+
+12.5 Limits
+  - open çelınclar per account: LIMITS.OPEN_CHALLENGES_MAX = 30 (SCO:69).
+    assertRoomForAnotherChallenge (CHS:117-130): 409 too_many_open 'Aynı
+    anda en çok 30 çelıncta olabilirsin. Biri bitince yenisine gir.' The
+    CREATOR is checked inside the rematch transaction (SOC:502), an INVITEE
+    when they accept (CHR:598-690); an invite waiting for an answer does not
+    count (pinned, CHT:4635; a rematch at the cap: CHT:4668).
+  - players per çelınc: LIMITS.PARTICIPANTS_MAX = 15 (SCO:26), checked at
+    accept. A rematch can never exceed the original's line-up.
+  - blocks: the opener and an invitee with a block between them: never
+    invited, never named. Two INVITEES with a block between them are both
+    invited; whoever accepts second is refused 400 blocked_in_challenge 'Bu
+    çelınca katılamazsın.' (joinBlock, CHS:348-358; pinned CHT:2859-2906),
+    and for that player the rematch stops counting, so they may open their
+    own (SOC:190-198).
+  - friendship: invite only (12.3). The ACCEPT route does not look at
+    friendship at all (CHR:598-690 checks: already accepted, already left,
+    closed, blocks, accept window, seats, check-in days, the cap).
+  - accept window: until acceptClosesAt (SCO:113-117).
+  - elsewhere the same friend rule: POST /challenges (CHR:463) and POST
+    /challenges/:id/invite (CHR:812) both go through requireFriend
+    (CHR:155-161): 400 not_friends '{ad} kankan değil. Önce arkadaş olun.'
+
+12.6 REPRODUCTION: A is kanka with B and C; B and C are NOT kanka
+  A private copy of the base copy, one new test file (path in section 17),
+  run with: npx vitest run test/zz-map-rematch-abc.test.ts
+  --disableConsoleIntercept. Three accounts named A, B, C; A opens a one-day
+  su_bardak çelınc with B and C; C drinks 5, A 3, B 1; the clock moves past
+  the end. Output on UNMODIFIED source (3 tests passed):
+    original standings: 1. C 5, 2. A 3, 3. B 1; winner C
+    results BEFORE any rematch
+      A: rematchLeftOut [],    rematchInvitable 2, rematch null
+      B: rematchLeftOut [C],   rematchInvitable 1, rematch null
+      C: rematchLeftOut [B],   rematchInvitable 1, rematch null
+    B: POST /rematch -> 201
+    B's rematch line-up: B = accepted, A = invited.   C IS NOT IN IT.
+    notifications of type rematch: A one ('🔁 Rövanş var', 'B, "Su savasi"
+      için rövanş istiyor. Kabul et de görelim.'); C none.
+    results AFTER
+      A: rematch = B's (myStatus invited)
+      B: rematch = B's (myStatus accepted)
+      C: rematch null, rematchLeftOut [B], rematchInvitable 1: C's screen
+         still shows its own rematch button and the note that B will not be
+         invited. C cannot see B's rematch: GET -> 404 challenge_not_found,
+         accept -> 404.
+    C: POST /rematch -> 201: a SECOND rematch, line-up C = accepted,
+       A = invited. A now holds two rematch notifications and two pending
+       invites; the database has 2 rematches of the one çelınc; A's results
+       link points at B's.
+    A opening it instead: A = accepted, C = invited, B = invited
+       (everybody).
+    Side check: a non-kanka given an 'invited' row by hand CAN accept (200)
+       and is then refused a second rematch (409 rematch_exists '... sen de
+       içindesin.').
+  ANSWER: B's new çelınc holds B and A only. C, the winner, is left out and
+  is not told. This is the trial's "the winner was left out", and it is
+  what the docs describe as intended (section 15).
+
+12.7 The smallest server change that invites EVERYBODY who played
+  Delete the friend check, SOC:171-174:
+      -    if (!areFriends(db, meId, user.id)) {
+      -      notFriends.push(user.id);
+      -      continue;
+      -    }
+  (and drop `areFriends` from the import at SOC:67, its only other mention
+  in the file). The deleted-account and block checks on the line above stay. `notFriends`
+  stays as an always-empty list, so the response keeps its shape
+  (rematchLeftOut: []) and an app that is not updated simply shows no note.
+  Tried in the private copy (then restored; the copy is byte-identical to
+  the base again):
+    results before: A, B and C all rematchLeftOut [], rematchInvitable 2
+    B: POST /rematch -> 201; line-up B = accepted, A = invited, C = invited
+    C's notification: 'B, "Su savasi" için rövanş istiyor. Kabul et de bir
+      daha koy.' (the winner's line)
+    C: GET the rematch 200, accept 200; C: POST /rematch -> 409
+      rematch_exists; rematches of the original in the database: 1
+    apps/server typecheck (tsc --noEmit): clean
+  Nothing else on the server has to move for the invite to work: accept has
+  no friend rule, findRematch already counts any rematch I am invited to,
+  and the notification copy already has the winner's role.
+
+12.8 What else it touches
+  Server tests that pin today's rule (both fail with the change, pass
+  without; every other server file that mentions rematch stayed green: 14
+  files run one at a time):
+    apps/server/test/audit.test.ts:680-724, describe 'rematch line-up', the
+      test 'names the rivals a rematch would leave out for not being
+      friends, and leaves them out': fails at :709 (rematchLeftOut expected
+      to name the non-kanka); it also expects the rematch to invite only the
+      kanka (:717).
+    CHT:2930-2943, 'says nobody is left to invite once the rival is no
+      longer a friend': fails at :2938 (rematchInvitable expected 0 after
+      DELETE /friends/:id); it also expects rematchLeftOut to name the rival
+      (:2939) and POST to be 400 no_participants.
+  Comments that describe the rule: SOC:143-153, SOC:180-199 ("one I was
+    never invited to because I am not its creator's friend"), and on the
+    client QRY:647-649, RES:141-144, RES:333.
+  Client code that only exists for the rule (still correct, never shown
+    once the list is always empty): LEFT_OUT_NOTE RES:141-161, leftOut
+    RES:492, the note RES:866-870. The comment on Standings' onPressUser
+    (STD:26-29) calls the final table "the only place a group-çelınc rival
+    who is not a friend yet can be added from"; the rows stay useful, the
+    reason changes.
+  Mobile tests that feed the screen a rematchLeftOut (they test the client
+    against a mocked server, so they keep passing, but describe a case that
+    no longer happens): SCR:5495-5592 'a group rival who is not a friend'
+    (5520-5528 the note; 5563-5591 'names only the players the rematch
+    really invited'), SCR:5599-5616 and 5629-5643, SCR:5726-5741 (greyed
+    button with the note).
+  Docs that state the rule: SPEC.md:519, 520, 1178-1180; README.md:602-604,
+    615-617; docs/ARCHITECTURE.md:328, 552-557.
+  The friend-only rule elsewhere stays: a NEW çelınc (CHR:463) and "Kanka
+    ekle" on a running one (CHR:812) still refuse a non-kanka. After the
+    change a rematch is the one place a non-kanka gets an invite; "Kanka
+    ekle" inside that rematch would still refuse B adding C.
+  Blocked users: unchanged. Opener-invitee blocks keep the person out;
+    invitee-invitee blocks are settled at accept (12.5). The invite route
+    cross-checks a newcomer against the line-up (CHR:825-838); the rematch
+    route has no such cross-check, today or after.
+  Limits: unchanged (the cap is per account; seats cannot exceed the
+    original).
+
+12.9 What could go wrong
+  - Somebody who REMOVED the opener from their kankas (or was removed), with
+    no block, now gets a rematch invite and a push from them. Today that is
+    exactly what the rule prevents ("cannot be dragged into a brand-new
+    challenge — and pushed at"). Only a block stops it after the change.
+    A narrower variant was also tried: instead of the friend check,
+    `if (refusedBy(db, user.id, meId)) continue;` (FRS:220-222: true when
+    that person said no to me, by declining my request, removing me or
+    blocking me, and has not accepted me since). It keeps "never were
+    kanka" players invited and keeps out somebody who unfriended the
+    opener; it fails the same two tests. Which of the two is wanted is a
+    product decision.
+  - The count and the copy change meaning: rematchInvitable now counts
+    non-kankas; "Rövanşa çağrılacak kimse kalmadı." then only means deleted
+    accounts and blocks.
+  - An invitee who is not the opener's kanka sees an invite from a
+    non-kanka on home and in Gelen; nothing in the client checks friendship
+    there, and the page of the new çelınc shows the usual "Varım" / "Yokum".
+  - A blocked pair inside the group still splits it: the one left out can
+    open their own rematch, and the common kanka gets two invites.
+  - The mockup's "circles of those who will be invited" needs the list
+    BEFORE the tap. Today the server sends only a count (rematchInvitable)
+    and the ids left out (rematchLeftOut, rematchZoneShort); the client can
+    work the invitees out as the accepted players minus me minus those two
+    lists, but a player skipped for a block or a deleted account is in
+    neither list, so that sum can show somebody who will not be invited.
+    An exact list would be a new response field. Such a list shows, by who
+    is missing from it, that a block exists; the server keeps a block placed
+    on the reader out of rematchLeftOut for that reason (SOC:150-152),
+    though the bare count already gives it away in a small group.
+  - README, SPEC and ARCHITECTURE would describe a rule the server no
+    longer has until they are rewritten.
+
+
+13. QUESTION 7: THE TESTS
+-------------------------
+Run for this map (all in the copy): SCR with the result / laf / rematch /
+history describes selected: 68 passed. The two pinned server tests: pass on
+base, fail with the change (12.8).
+
+13.1 Mobile, the result screen (all in SCR unless said)
+  479-495   'missing route params': no id -> "Çelınc bulunamadı", api.results
+            not called.
+  1445-1467 an unanswered invite is not on the final table (no "bekliyor").
+  4758-4923 'a loser still waiting for the winner to talk'
+            4775 waiting lines at L2 ('{kazanan} daha ağzını açmadı. Hayra
+                 yorma.', 'Laf gelirse aşağıda görürsün, şimdilik ses yok.'),
+                 no "Cevap ver" button
+            4792 with the laf: 'Kazanan iki çift laf etmiş, aşağıda.'
+            4820 "Çelınca dön" calls router.dismissTo({ pathname:
+                 '/challenge/[id]', params: { id } }) and NOT navigate
+            4835 after 30 hours: '{kazanan} unuttu galiba. Rövanş aç, bu
+                 sefer sen konuş.'
+            4859 reward only, L1-L3: regex /KAZANANIN ÖDÜLÜ\s+🎁\s+{ödül}/
+                 (the label in CAPITALS), no 'CEZA', plus the level's lost
+                 line
+            4882 no stake: /CEZA\s+💀\s+{NO_PENALTY}/
+            4902 penalty: /CEZA\s+💀\s+{ceza}/; both: the same followed by
+                 'Kazananın ödülü: {ödül}', and no 'KAZANANIN ÖDÜLÜ' label
+  4925-5171 'answering back, and a tie'
+            4974 "Cevap ver" pushes { pathname: '/challenge/[id]/taunt',
+                 params: { id, to: winner } }
+            4987 the answer shows and no second "Cevap ver"
+            5000 the winner sees each loser's answer
+            5022 tie: "Laf at" pushes the picker with to = the co-leader;
+                 behind the tie: BEHIND_THE_TIE text and no "Laf at"
+            5040 behind a tie: 'YEDİN', not 'BERABERE LAN', label
+                 /ÖNDEKİLERİN ÖDÜLÜ\s+🎁/, 'Öndekilerle aranda {fark} fark
+                 var.', the button 'Rövanş İstiyorum'; a co-leader:
+                 'BERABERE LAN', 'ORTADA KALAN HESAP'
+            5073 third place on the podium is drawn in Colors.bronze
+            5085 'Lafını attın, sıra onda.' then 'Lafını attın, ödeştiniz.'
+            5142 a laf row in Gelen names its sender
+  5261-5352 'a loser the winner has a block with': exactly one 'KOYDUM MU?'
+            button, no 'HEPSİNE KOY'; 1v1: 'Aranızda engel var, laf gitmez.'
+            and 'Bu çelınc senin. Bi hafta anlatma hakkın var.'; otherwise
+            'Kimden başlayalım?' and 'lafını seç'
+  5354-5428 "motion on the winner's results": 'KOYDUN LAN', the crown loops
+            exactly 2 iterations; under reduce motion no confetti emoji, no
+            Animated.loop, no Animated.spring
+  5430-5493 'a tie shared with somebody across a block': no "Laf at" when
+            the server leaves the co-leader out; "Laf at" for every
+            co-leader from an older server (no canTauntCoversTie)
+  5495-5592 'a group rival who is not a friend'
+            5520 '{ad} kankan değil, rövanşa çağrılmaz. Tablodan adına
+                 dokun, ekle.'
+            5530 no note when the server sends no list
+            5540 final-table rows: accessibilityHint 'Profilini açar',
+                 labels '1., {ad}, 15.000 adım' and '3., {ad}, 3.000 adım',
+                 none for my own row; a press pushes '/user/[id]'
+            5563 'Rövanş İstiyorum' -> toast 'Davet gitti: {ad}.' and
+                 router.replace({ pathname: '/challenge/[id]', params: { id:
+                 the new one } })
+  5594-5753 'a rematch somebody already opened'
+            5629 link 'Rövanş daveti sende' + '{açan} rövanş açtı, davet
+                 sende.', no 'Rövanş İstiyorum', no left-out note; press
+                 pushes the rematch's page; api.rematch not called
+            5645 '{açan} rövanş açtı, sen de içindesin.' + 'Rövanşa git';
+                 finished: 'Rövanş da oynandı, sonucu orada.' + 'Rövanşın
+                 sonucu' pushes ITS results
+            5661 a 409 rematch_exists: results fetched again, the rematch's
+                 page pushed, the server's message shown, no 'Olmadı'
+            5684 every "rövanş aç" line turns into "Rövanşı aşağıda, oraya
+                 bak." (tie, behind a tie, the 24 h line)
+            5726 rematchInvitable 0: the button stays, disabled; 'Rövanşa
+                 çağrılacak kimse kalmadı.' only when nobody is named
+            5743 the time-zone note and a disabled button
+  5755-5845 'a result sent to the WhatsApp group': 'Gruba at' calls
+            Share.share once with '🥇 {ad} · 15.000 adım', '🥈 {ad} · 12.430
+            adım', 'Bu sefer {ad} koydu, yedik.' and the invite link; the
+            link uses the address the server reports at the tap; no 'Gruba
+            at' for somebody who only watched ('ÇELINC BİTTİ')
+  5847-5920 'the results of a çelınc the reader walked out of': 'ÇELINC
+            BİTTİ' with the three LEFT_SUB / WATCHER_SUB texts by status
+  5922-5957 'a tie at the top, read by somebody who was not in it':
+            'BERABERE', no 'Rövanş aç'
+  apps/mobile/src/__tests__/shareText.test.ts:27-112: the exact shared text
+            (the full eight-line message at :29-40), two 🥇 in a tie, the
+            verdict at each level, the "behind a tie" verdicts, the link
+            rules, no empty brackets.
+  apps/mobile/src/__tests__/components.test.tsx:56-85 TauntBubble (title is
+            printed in CAPITALS: 'Sonuç geldi!' -> 'SONUÇ GELDİ!' at :83);
+            :371-412 Standings' silent-phone line (none on results);
+            :414-479 Standings to a screen reader (final table labels
+            '1., {ad}, 12.430 adım'; my row is no button).
+  apps/mobile/src/__tests__/theme.test.ts:42-45: Colors.bronze must read
+            4.5:1 on the podium card and its pedestal.
+  apps/mobile/src/__tests__/routes.test.ts:110-135 the route list (results,
+            taunt, history are in it); :150-172 both screens must coerce
+            params.id and guard `if (!id) {` (a regex over the SOURCE).
+13.2 Mobile, the laf picker (SCR)
+  5107 reply mode before the winner spoke: 'Önce o konuşsun'; after: 'Ne
+       cevap verelim?', 'CEVAP', the answer pool's first line and title
+  5127 tie mode: 'BERABERE', '{ben} laf attı', the tie pool's line
+  5173-5258 "the winner's taunt picker": context chips 'RÖVANŞ', 'SERİ',
+       fallback 'EZİCİ FARK'; a typed laf previews as '{ben} SANA SAPLADI
+       🍆' at L3 and 'GÖNDER 🍆' calls api.taunt(id, { toUserId, customBody })
+  5303 a blocked loser is not in the picker and there is no 'HEPSİ ('
+  5467 a tie across a block: 'Berabere kalan yok'
+13.3 Mobile, history and where taps go
+  SCR:9700-9944 'the whole çelınc history': home keeps five + 'HEPSİNİ GÖR
+       (7)' -> '/history' (9760); history chips 'Koyduklarım (3)',
+       'Yediklerim (2)', 'Berabere (1)', 'İptal (1)', 'Hepsi (7)'; a
+       cancelled card pushes '/challenge/[id]', a finished one
+       '/challenge/[id]/results' (9802-9808); L1 chips 'Kazandıklarım',
+       'Kaybettiklerim' and cards 'KAZANDIN' / 'KAYBETTİN' (9811); `show`
+       and `with` params (9827, 9925); the profile's head-to-head pushes
+       '/history' with { with } (9846).
+  apps/mobile/src/__tests__/history.test.tsx:62-90 outcomeOf; :140-243
+       ChallengeCard's 'BERABERE' / 'YEDİN' / 'KAZANDIN' / 'KOYDUN' chips.
+  apps/mobile/src/__tests__/notificationsFallback.test.ts:129-143: the
+       'taunt_followup' reminder opens the results, other reminders the
+       çelınc.
+  apps/mobile/src/__tests__/notificationRefresh.test.ts:43-54: a taunt
+       refreshes the çelınc AND its results; a rematch refreshes the results
+       of the çelınc it is a rematch of.
+  apps/mobile/src/__tests__/notificationStack.test.tsx:264-284: a laf's
+       toast read ON the results does not stack them again.
+  apps/mobile/src/__tests__/pollToast.test.tsx:171-183: a single new laf
+       row navigates to '/challenge/{id}/results' and is marked read.
+  SCR:9946-9969: a tap on a Gelen row uses navigate, not push.
+13.4 Server
+  CHT:1839-2318 'POST /challenges/:id/taunt' (18 tests): only the winner,
+       once per loser (1840); the level clamped to the target's (1885);
+       banned custom text (1907-2032); refused before the finish and for
+       outsiders (2075); the target must be an accepted loser (2096); both
+       template and custom refused (2118); the loser's one answer after the
+       winner (2154); levels kept when a line is swapped (2197); a typed
+       answer's title (2216); nobody to answer but the winner, nothing
+       across a block (2229, 2246); a tie's co-leaders (2260, 2299).
+  CHT:2488-3003 'POST /challenges/:id/rematch' (21 tests): clones the
+       settings, invites the old line-up, one notification, second tap 409
+       already_rematched (2489); day counts and starts (2520-2654); asking
+       again after a refusal (2656); rematch_exists and the RematchView
+       shape (2675); invites that can no longer be taken (2720-2928);
+       friend rule (2930); still running (2945); notification copy by role
+       (2969-3002).
+  CHT:4087-4128 'GET /challenges/:id/results': standings for everybody,
+       previews for the winner only; the loser's received laf.
+  CHT:4622- the cap of 30 (4635), including a rematch at the cap (4668).
+  apps/server/test/audit.test.ts:403-678 'rematch taunts' (revenge, streak,
+       the badge); :680-724 'rematch line-up' (the friend rule, and blocks
+       not being listed).
+  apps/server/test/hardening.test.ts:384-482 'poke / taunt / rematch across
+       a block' (403 blocked, 400 no_participants, nothing created; 'still
+       rematches the friends who are left'); :654- 'finalization' (655 a
+       lone survivor is cancelled; 677 the finish notification); :1467-
+       results previews with real names.
+  apps/server/test/scheduler.test.ts:164- 'scheduler: finalization';
+       :2544-2711 'a winner who never says "KOYDUM MU?"' (11 tests on the
+       reminder); :2713- 'the finish news across a block placed
+       mid-race' (2779: no rematch promised to a 1v1 loser across a block).
+  apps/server/test/e2e.test.ts:39-: sign-up to laf to rematch, the invitee
+       'invited', the inbox row { challengeId: new, rematchOfId: old }.
+  apps/server/test/contract.test.ts:257-273: the rematch answer is a
+       Challenge; results carry rematch, rematchInvitable (number),
+       rematchLeftOut (array); a parallel tap gets rematch_exists.
+13.5 Shared
+  packages/shared/src/__tests__/scoring.test.ts:40 computeScore, :134
+       rankParticipants, :219 winMargin.
+  packages/shared/src/__tests__/data.test.ts:194 'taunts', :300 'taunts fit
+       the çelınc they land on', :383 'copy and badges'.
+  packages/shared/src/__tests__/banned.test.ts:17-337 the filter.
+  packages/shared/src/__tests__/schemas.test.ts:452 'small bodies' (the
+       taunt body among them), :235 'CreateChallengeBody' (the stakes).
+13.6 What a redesign will trip over in these tests
+  - label CAPITALS asserted by regex: 'KAZANANIN ÖDÜLÜ', 'CEZA', 'ÖNDEKİLERİN
+    ÖDÜLÜ', 'ORTADA KALAN HESAP' (SCR:4859-4922, 5040-5071), 'HEPSİNİ GÖR
+    (7)' (SCR:9769), 'SONUÇ GELDİ!' (components.test.tsx:83).
+  - button titles looked up by exact text: 'Cevap ver', 'Laf at', 'KOYDUM
+    MU?', 'Rövanş İstiyorum', 'Rövanş daveti sende', 'Rövanşa git',
+    'Rövanşın sonucu', 'Gruba at', 'Çelınca dön'.
+  - the order "label, emoji, text" inside the stake card (the regexes read
+    the rendered text in order).
+  - router calls with exact arguments (dismissTo, push, replace).
+  - Standings rows found by accessibilityHint 'Profilini açar'.
+  - the source regexes of routes.test.ts.
+
+
+14. QUESTION 8: WHERE THE DOCS DESCRIBE ALL THIS
+------------------------------------------------
+SPEC.md
+  67-71, 78      notification types (taunt, rematch, challenge_finished),
+                 TauntContext
+  110-115        the rematch's start and effectiveDeadline
+  117-144        1.3 Scoring (ranking 128-129, winMargin 135-139)
+  146-165        1.4 Taunts
+  167-191        1.5 Copy (revengeWins 171-175)
+  205-216, 222   CreateChallengeBody (stakes 211-212), TauntBody
+  233-276, 298   Challenge, ParticipantView (invitedBy 244-246: "the
+                 wizard's and a rematch's invitees"), canTaunt 270-276, Taunt
+  518            POST /challenges/:id/taunt
+  519            POST /challenges/:id/rematch: "invites the previous accepted
+                 participants who are still friends (no block either way,
+                 not deleted; nobody left → 400 `no_participants`)"
+  520            GET /challenges/:id/results: rematchLeftOut, rematchZoneShort,
+                 rematchInvitable, rematch
+  602-604        2.3 the taunt context
+  696-713        2.4 finalize; 735-742 the winner's reminder
+  921            useInviteLink / "Gruba at"
+  940, 946       components (the local Confetti), relativeTime / dateRange
+  1032           Gelen draws a laf as a TauntBubble
+  1163           the çelınc page: "finished → button to results"
+  1169-1210      results.tsx (1178-1180 the left-out note)
+  1211-1221      taunt.tsx
+  1275-1276      history: "tap → results (finished) or the çelınc (cancelled)"
+  1286           settings: the "KOYDUM MU?", invite and result
+                 notifications cannot be switched off
+  1345, 1347     where a tapped notification goes
+  1400           invalidation by rematchOfId
+  1414, 1437     tests named by the SPEC
+README.md
+  7-12, 19-23    the pitch and the screenshots (docs/screens/04-winner.png)
+  52             "104 laf sokma metni" (the file holds 108 entries)
+  537-542        notifications
+  575-581        "Laf sokmayı unutan kazanan"
+  583-593        "Cevap hakkı ve beraberlik"
+  595-617        "Rövanş ve seri lafları" (602-604: only those still kanka
+                 are called; 615-617: a rematch you were not called into
+                 does not count, you open your own and the common kanka gets
+                 two invites)
+  619-626        "Sonucu WhatsApp grubuna atmak"
+  935-936        examples of the levels
+  1057-1058      KAÇIRDIN
+  1092-1097      blocks: no "KOYDUM MU?", no "Laf at"
+  1432           history's filters
+docs/ARCHITECTURE.md
+  210-           "Çelıncın ömrü" (blocks 296-307; the rematch 309-337: length,
+                 start, rematchPlan, one rematch per çelınc, the two 409s,
+                 rematchInvitable 0 greys the button)
+  442-           "Puanlama"
+  514-557        "Laf sokma zinciri" (steps 516-521, contexts 523-532, the
+                 answer and the tie 534-550, and 552-557: a rematch does not
+                 call the old line-up as it is, it goes through the same
+                 gate as POST /challenges; rematchLeftOut tells the screen)
+  559-570        the push fallback and invalidateForNotifications
+
+
+15. WHAT A REWRITE MUST NOT LOSE
+--------------------------------
+ 1. The guard states and their buttons: no id, loading, 404, other error
+    with "Tekrar dene", cancelled, not finished (RES:359-434). The no-id
+    guard and the param coercion are also checked in the source
+    (routes.test.ts:150-172).
+ 2. Pull-to-refresh of BOTH queries (RES:301, 560-561).
+ 3. Five readers, not two: winner, loser, co-leader of a tie, behind a tie
+    (a loss, no laf, no lost line), and a non-player, where "left" and
+    "watched" read differently (RES:566-586, 805).
+ 4. One laf per pair, known from two sources (detail.canTaunt and
+    results.taunts, RES:450-452), and block-awareness with the fallback for
+    an older server (RES:453-464, 481-490).
+ 5. The waiting card and its change after 24 hours, measured at the last
+    fetch (RES:504-507, 630-635).
+ 6. "Cevap ver" only after the winner's laf and only until answered; the
+    answer stays visible to both (RES:609-627, 709-713).
+ 7. A tie's "Laf at", its two "done" lines and the co-leaders' lafs
+    (RES:640-649, 765-779).
+ 8. Final-table rows as buttons to profiles with their spoken label and
+    hint; my own row is not a button (STD:132-144, 191-208). Until the
+    server changes, this is the only place a non-kanka rival is added from.
+ 9. The rematch button's four states: open (with the right wording for
+    winner / co-leader / loser), loading, disabled when nobody can be
+    invited, and a LINK once a rematch exists (three titles, four notes)
+    (RES:839-881, 187-198).
+10. startRematch's side effects: haptic, toast naming who was really
+    invited, router.replace to the new çelınc, and the 409 path that
+    follows the other side's rematch (RES:327-356).
+11. The two yellow notes and "Rövanşa çağrılacak kimse kalmadı."
+    (RES:866-881); the time-zone note stays true after the server change.
+12. Sharing: players only, a fresh link at the tap, clipboard on the web,
+    the failure toasts (RES:524-554, 882-892).
+13. "Çelınca dön" by dismissTo, also from the error states (RES:307,
+    402-406, 430, 899).
+14. Reduce motion: no confetti, no spring, no bobbing; the crown stops
+    after two bobs anyway (RES:252-281, 1088-1130, 1136-1167).
+15. Haptics never on the web (RES:330, 925; TAU:483).
+16. Level 1 has no 🍆 anywhere: confetti, the sent screen, the HEPSİ icon,
+    the button icons (RES:591, 1134; TAU:171, 534; LVL:34-38).
+17. Accessibility: back "Geri" and close "Kapat" labels with hitSlop
+    (RES:911; TAU:738); template rows with role and selected state
+    (TAU:620-623); the Input's label, hint and error.
+18. The picker's rules: three modes and every dead-end state, HEPSİ sending
+    each person the line of their own context, staying on a partial
+    failure, the 1.7 s confirmation, 140 characters, the banned check
+    before sending, the three notes that a typed laf is not softened, the
+    level switch never above my own level (section 4).
+19. The stake logic: reward-only names whose reward it is, penalty shows
+    "Ceza", both shows both, neither shows NO_PENALTY, a tie shows none,
+    the winner sees the reward or NO_REWARD (RES:516-520, 679-683,
+    755-803).
+20. The server contracts the navigation hangs on: notification types and
+    data ('taunt' { challengeId, tauntId, fromUserId }; 'rematch' {
+    challengeId: new, rematchOfId, fromUserId }; 'challenge_finished' with
+    role; 'reminder' kind 'taunt_followup'), and the refresh of
+    qk.results(rematchOfId) (QRY:322-338).
+21. The result is refreshed by notifications, not by polling (QRY:183-190,
+    334-338).
+
+
+16. SURPRISES, CONTRADICTIONS, OPEN QUESTIONS
+---------------------------------------------
+Surprises
+  a. Home opens the DETAIL for a finished çelınc; only history and
+     notifications open the result (HOME:252, HIST:115).
+  b. C, the winner, is not only left out of B's rematch: C's screen keeps
+     offering its own, and a second one splits the group (12.6).
+  c. The code comment CHV:770 says the rematch goes to the whole old
+     line-up; SOC:171-174 and the docs say friends only.
+  d. The accept route has no friend rule, so the invite list is the only
+     gate (CHR:598-690).
+  e. "Nobody did anything" is a tie with everybody at rank 1, not a
+     cancellation (SCO:255-256).
+  f. In a tie the stake is not shown at all (RES:760-780), and the same
+     sentence (tieSub) is printed twice, in the headline and in the card
+     (RES:569, 762-764).
+  g. A penalty-only çelınc tells the winner "Ödül yazılmamış ..."
+     (RES:681): the penalty is never shown on the winner's side.
+  h. The client handles a 409 / 'not_finished' from GET results
+     (RES:388) that the server never sends (SOC:568-603).
+  i. The cancelled state says "İstersen yeni bir tane aç." and offers only
+     "Çelınca dön" (RES:426-429).
+  j. No "borç" wording exists; the stored reward is a sentence, not a noun
+     (section 11).
+  k. The uppercase the redesign bans is partly typography (variant label,
+     TauntBubble `upper`) and partly IN the strings and the tests (13.6).
+  l. Standings prints the catalog type's unit, the rest of the screen the
+     çelınc's own unit (STD:125-129, RES:415).
+  m. README.md:52 counts 104 ready-made lines; the file has 108.
+  n. In a tie the podium still draws a "first", a lower "second" and a
+     "third" step for players who all hold rank 1 (RES:997-999, 1052-1056).
+  o. A loser never sees what the winner told the others (CHV:269-278), so a
+     "winner's laf" bubble is per reader; with three losers there can be
+     three different lafs.
+Open questions
+  1. Should somebody who removed the opener from their kankas (no block)
+     be invited to a rematch? (12.9: the plain change says yes, the
+     refusedBy variant says no.)
+  2. Keep rematchLeftOut in the response as an always-empty list, or
+     remove it together with the client's note and its tests?
+  3. "Circles of those who will be invited": is an estimate from the
+     standings good enough, or does the server send the exact list?
+  4. What does "Ayrıntılar" do to the stack: dismissTo as "Çelınca dön"
+     does now, or a push (and then what does the detail's "Sonuçları gör"
+     do)?
+  5. With three or more players, whose two circles: reader and winner (or
+     runner-up) as the gap lines pair them today, or first and second
+     whoever reads?
+  6. "Kahvaltı borcun var": built from the free text (how?), or a fixed
+     sentence around it? And what do the winner, a tie, a penalty-only
+     çelınc and "nothing written" say?
+  7. Not checked here: the detail page beyond its links to the result
+     (another map covers it), the push sender, and the full mobile and
+     server suites (only single files were run).
+
+
+17. HOW THIS WAS CHECKED, AND WHERE THE SCRATCH FILES ARE
+--------------------------------------------------------
+Read: every file in section 1 (the two screens, the components, shareText,
+history, the hooks; SOC and TSV whole; the parts of CHS, CHV, CHR, FRS named
+above; scoring, taunts, copy, levels, banned, the two schemas), and the
+tests named in section 13.
+Run, in the base copy: apps/mobile jest, src/__tests__/screens.test.tsx with
+the result / laf / rematch / history describes selected: 68 passed.
+Run, in a private copy (never in the base copy):
+  /tmp/claude-0/s/553709533056/scratchpad/gorunus/work-results-map/copy/apps/server/test/zz-map-rematch-abc.test.ts
+      the A / B / C reproduction (12.6); 3 tests pass on unmodified source.
+  /tmp/claude-0/s/553709533056/scratchpad/gorunus/work-results-map/candidate-minimal.diff
+      the four-line deletion of 12.7.
+  /tmp/claude-0/s/553709533056/scratchpad/gorunus/work-results-map/candidate-refusal-aware.diff
+      the refusedBy variant of 12.9.
+With the four-line deletion applied there: the reproduction shows everybody
+invited; audit.test.ts and challenges.test.ts each have exactly one failing
+test (12.8); hardening, e2e, contract, invites, social, routes, limits,
+lifecycle, scheduler, recap, nudges and moderation pass; tsc is clean. The
+private copy's apps/server/src was then restored and compared: identical to
+the base.

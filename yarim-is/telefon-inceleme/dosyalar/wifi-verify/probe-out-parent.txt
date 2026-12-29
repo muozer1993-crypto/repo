@@ -1,0 +1,130 @@
+CASE A home, packets dropped (mobile data)  [http://192.168.1.20:4000]
+  t=0s  (no strip)
+  t=20s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=132s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 11
+CASE B home, refused at once (other Wi-Fi, airplane mode, or server off on the right Wi-Fi)  [http://192.168.1.20:4000]
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 19
+CASE C home, something answers 404  [http://192.168.1.20:4000]
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 19
+CASE D home, something answers 511  [http://192.168.1.20:4000]
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 19
+CASE E home, something answers 200 html  [http://192.168.1.20:4000]
+  t=0s  (no strip)
+  probes sent: 3
+CASE F bare host name, refused  [http://macbook:4000]
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 19
+CASE G tunnel, 530 (PC asleep)  [https://abc.trycloudflare.com]
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 19
+CASE H tunnel, phone has no connection  [https://abc.trycloudflare.com]
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 19
+CASE I home, baked-in address build, dropped  [http://192.168.1.20:4000]
+  t=0s  (no strip)
+  t=20s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. || label: Sunucuya ulaşılamıyor, girdiklerin kaydedildi
+  probes sent: 11
+CASE J loopback, refused  [http://localhost:4000]
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 19
+CASE K IPv6 ULA literal, refused  [http://[fd12:3456::20]:4000]
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=120s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 19
+CASE L .local name, dropped  [http://macbook.local:4000]
+  t=0s  (no strip)
+  t=20s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=132s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 11
+CASE M 10.x home, dropped  [http://10.0.0.7:4000]
+  t=0s  (no strip)
+  t=20s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=132s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 11
+CASE N 172.20.x home, dropped  [http://172.20.10.2:4000]
+  t=0s  (no strip)
+  t=20s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=132s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  probes sent: 11
+CASE recovery
+  t=0s  (no strip)
+  t=20s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=132s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  -- Wi-Fi back --
+  t=141s  Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste → || label: Sunucunun adresi değişmiş olabilir, yeni adresi yaz
+  t=154s  (no strip)
+  -- Wi-Fi gone again --
+  t=172s  (no strip)
+  t=222s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+CASE answered-then-dropped
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  -- now nothing answers --
+  t=21s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+CASE address-moved
+  t=0s  (no strip)
+  t=8s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  -- serverUrl set to the home address --
+  t=21s  Sunucuya bağlanamıyorum. Girdiklerin kaydedildi, bağlanınca gönderilir. Adresi düzelt → || label: Sunucuya ulaşılamıyor, adresi düzenle
+  t=24s  (no strip)
+ADDRESS TABLE (typed → normalizeServerUrl → isLocalNetworkUrl / isLoopbackUrl / needsSameNetwork)
+  192.168.1.20                       → http://192.168.1.20:4000             local=true loopback=false needsSameNetwork=n/a
+  192.168.1.20:4000                  → http://192.168.1.20:4000             local=true loopback=false needsSameNetwork=n/a
+  10.0.0.7                           → http://10.0.0.7:4000                 local=true loopback=false needsSameNetwork=n/a
+  172.20.10.2                        → http://172.20.10.2:4000              local=true loopback=false needsSameNetwork=n/a
+  172.32.0.1                         → http://172.32.0.1:4000               local=false loopback=false needsSameNetwork=n/a
+  169.254.10.20                      → http://169.254.10.20:4000            local=false loopback=false needsSameNetwork=n/a
+  100.101.102.103                    → http://100.101.102.103:4000          local=false loopback=false needsSameNetwork=n/a
+  macbook                            → http://macbook:4000                  local=false loopback=false needsSameNetwork=n/a
+  DESKTOP-AB12CD                     → http://desktop-ab12cd:4000           local=false loopback=false needsSameNetwork=n/a
+  macbook.local                      → http://macbook.local:4000            local=true loopback=false needsSameNetwork=n/a
+  macbook.lan                        → https://macbook.lan                  local=false loopback=false needsSameNetwork=n/a
+  fritz.box                          → https://fritz.box                    local=false loopback=false needsSameNetwork=n/a
+  localhost                          → http://localhost:4000                local=true loopback=true needsSameNetwork=n/a
+  127.0.0.1                          → http://127.0.0.1:4000                local=true loopback=true needsSameNetwork=n/a
+  0.0.0.0                            → http://0.0.0.0:4000                  local=false loopback=true needsSameNetwork=n/a
+  [::1]                              → http://[::1]:4000                    local=false loopback=true needsSameNetwork=n/a
+  [fe80::1]                          → http://[fe80::1]:4000                local=false loopback=false needsSameNetwork=n/a
+  [fd12:3456::20]                    → http://[fd12:3456::20]:4000          local=false loopback=false needsSameNetwork=n/a
+  abc.trycloudflare.com              → https://abc.trycloudflare.com        local=false loopback=false needsSameNetwork=n/a
+  http://192.168.1.20.nip.io:4000    → http://192.168.1.20.nip.io:4000      local=true loopback=false needsSameNetwork=n/a
+  HTTP://192.168.1.20:4000           → http://192.168.1.20:4000             local=true loopback=false needsSameNetwork=n/a
+  http://Macbook.Local:4000          → http://macbook.local:4000            local=true loopback=false needsSameNetwork=n/a
+REQUEST ERRORS
+  http://192.168.1.20:4000       TypeError (RN fetch / browser: failed)                     → code=network "Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?"
+  http://192.168.1.20:4000       AbortError (RN fetch / browser: aborted)                   → code=timeout "Sunucu cevap vermedi. Bağlantını kontrol et."
+  http://192.168.1.20:4000       Error "fetch failed: ..." (Expo fetch: failed or aborted)  → code=network "Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?"
+  http://macbook.local:4000      TypeError (RN fetch / browser: failed)                     → code=network "Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?"
+  http://macbook.local:4000      AbortError (RN fetch / browser: aborted)                   → code=timeout "Sunucu cevap vermedi. Bağlantını kontrol et."
+  http://macbook.local:4000      Error "fetch failed: ..." (Expo fetch: failed or aborted)  → code=network "Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?"
+  http://macbook:4000            TypeError (RN fetch / browser: failed)                     → code=network "Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste."
+  http://macbook:4000            AbortError (RN fetch / browser: aborted)                   → code=timeout "Sunucu cevap vermedi. Bağlantını kontrol et."
+  http://macbook:4000            Error "fetch failed: ..." (Expo fetch: failed or aborted)  → code=network "Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste."
+  http://localhost:4000          TypeError (RN fetch / browser: failed)                     → code=network "Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?"
+  http://localhost:4000          AbortError (RN fetch / browser: aborted)                   → code=timeout "Sunucu cevap vermedi. Bağlantını kontrol et."
+  http://localhost:4000          Error "fetch failed: ..." (Expo fetch: failed or aborted)  → code=network "Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?"
+  http://127.0.0.1:4000          TypeError (RN fetch / browser: failed)                     → code=network "Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?"
+  http://127.0.0.1:4000          AbortError (RN fetch / browser: aborted)                   → code=timeout "Sunucu cevap vermedi. Bağlantını kontrol et."
+  http://127.0.0.1:4000          Error "fetch failed: ..." (Expo fetch: failed or aborted)  → code=network "Sunucuya ulaşamadım. Aynı ağda mısın, adres doğru mu?"
+  https://abc.trycloudflare.com  TypeError (RN fetch / browser: failed)                     → code=network "Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste."
+  https://abc.trycloudflare.com  AbortError (RN fetch / browser: aborted)                   → code=timeout "Sunucu cevap vermedi. Bağlantını kontrol et."
+  https://abc.trycloudflare.com  Error "fetch failed: ..." (Expo fetch: failed or aborted)  → code=network "Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste."

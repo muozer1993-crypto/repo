@@ -1,0 +1,613 @@
+diff --git a/apps/server/src/routes/social.ts b/apps/server/src/routes/social.ts
+index cd1b5e0..329644c 100644
+--- a/apps/server/src/routes/social.ts
++++ b/apps/server/src/routes/social.ts
+@@ -64,7 +64,7 @@ import {
+   requireMembership,
+   tauntsForUser,
+ } from '../services/challengeViews.js';
+-import { areFriends, assertNotBlocked, isBlockedBetween } from '../services/friends.js';
++import { assertNotBlocked, isBlockedBetween, refusedBy } from '../services/friends.js';
+ import {
+   sendPoke,
+   sendTaunt,
+@@ -142,39 +142,51 @@ function tauntModeFor(db: Database, challenge: ChallengeRow, me: ParticipantRow,
+ 
+ /**
+  * Who a rematch of `challenge` opened by `meId` invites, and who of the old
+- * line-up it leaves out for not being friends.
++ * line-up it leaves out because they said no to `meId`.
+  *
+- * The old line-up is not a licence to invite: a rematch goes through the same
+- * gate as POST /challenges, so somebody who blocked me (or is no longer a friend)
+- * cannot be dragged into a brand-new challenge — and pushed at — from here.
+- * `notFriends` feeds the results screen's "rövanşa çağrılmaz" note; a deleted
+- * account or a block (either way) is left out of it, since neither can be fixed
+- * by adding the person, and a block placed on me must not show.
++ * Everybody who played is asked, the opener's friend or not. It used to be the
++ * opener's friends only, the gate of POST /challenges: Ali was kanka with Veli
++ * and with Can, who had only met in Ali's çelınc, so Veli's rematch asked Ali
++ * alone. Can, who had won it, was left out without a word and could open a
++ * second rematch next to Veli's. Having played it together is the reason to be
++ * asked again. POST /challenges and "Kanka çağır" still take friends only:
++ * there nothing links the two.
++ *
++ * Three kinds of player are not asked. A deleted account, and anybody with a
++ * block between them and the opener, either way: neither is named anywhere,
++ * since a block placed on me must not show. And a player who said no to the
++ * opener and has not taken it back (`refusedBy`: they ended the friendship,
++ * turned the opener's request down, or blocked them, which a lifted block
++ * leaves standing). An explicit no is still a no, or ending a friendship would
++ * not keep the other one's çelınclar, and their pushes, away. Only these are
++ * `refused`, the results screen's "rövanşa çağrılmaz" note; the no is over once
++ * that player asks the opener to be kanka or accepts them (`forgetRefusal`).
++ * The opener's own no to somebody does not count here: asking is theirs to do.
+  */
+ function rematchLineUp(
+   db: Database,
+   challenge: ChallengeRow,
+   meId: string,
+-): { invitees: UserRow[]; notFriends: string[] } {
++): { invitees: UserRow[]; refused: string[] } {
+   const previous = db
+     .prepare("SELECT user_id FROM challenge_participants WHERE challenge_id = ? AND status = 'accepted' ORDER BY user_id ASC")
+     .all(challenge.id) as { user_id: string }[];
+ 
+   const invitees: UserRow[] = [];
+-  const notFriends: string[] = [];
++  const refused: string[] = [];
+   for (const row of previous) {
+     if (row.user_id === meId) continue;
+     const user = db.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').get(row.user_id) as
+       | UserRow
+       | undefined;
+     if (!user || isBlockedBetween(db, meId, user.id)) continue;
+-    if (!areFriends(db, meId, user.id)) {
+-      notFriends.push(user.id);
++    if (refusedBy(db, user.id, meId)) {
++      refused.push(user.id);
+       continue;
+     }
+     invitees.push(user);
+   }
+-  return { invitees, notFriends };
++  return { invitees, refused };
+ }
+ 
+ /**
+@@ -182,11 +194,12 @@ function rematchLineUp(
+  * own first, else the newest somebody else opened.
+  *
+  * Both players get a big "Rövanş" button, and when both tapped it the same
+- * friends were invited twice and the group split across two identical
++ * players were invited twice and the group split across two identical
+  * çelınclar. With this the second tap leads to the first one instead. A
+  * rematch nobody can join does not count: one turned down (and so cancelled),
+- * one I declined or walked out of, or one I was never invited to because I am
+- * not its creator's friend. Then I may still open my own. Neither does an
++ * one I declined or walked out of, or one I was never invited to (I said no
++ * to its creator, a block, a zone short of its deadlines: `rematchLineUp`,
++ * `rematchPlan`). Then I may still open my own. Neither does an
+  * invite I can no longer take, the accept route's own refusals: past its
+  * `acceptClosesAt` or over (I never played it, so I could not rematch from its
+  * result either), or one a block came between since, with its creator, with
+@@ -233,10 +246,10 @@ function findRematch(db: Database, challengeId: string, meId: string, now: Date)
+ }
+ 
+ /**
+- * 400 `checkin_days_short` for a rematch whose every friend `rematchPlan` left
++ * 400 `checkin_days_short` for a rematch whose every player `rematchPlan` left
+  * out. The wizard's "Eksik günle eklenemez" read as if the finished çelınc,
+  * where they had all their days, was short, and as if nothing could be done:
+- * the friend can open it, with their own days the bar. No suffix after the
++ * that player can open it, with their own days the bar. No suffix after the
+  * name (`invitedShortError`).
+  */
+ function rematchShortError(first: ShortInvitee): HttpError {
+@@ -294,25 +307,26 @@ function rematchEndsAt(challenge: ChallengeRow, originalTz: string, zone: string
+ 
+ /**
+  * The rematch `me` would open from `challenge` at `now`: when it runs and who
+- * it invites. The results screen's count (`rematchInvitable`) and the POST
+- * read the same plan, so the button never promises an invite the tap leaves
+- * out.
++ * it invites. The results screen's list and count (`rematchInvitees`,
++ * `rematchInvitable`) and the POST read the same plan, so the button never
++ * promises an invite the tap leaves out, nor leaves out one it promised.
+  *
+- * Its start is `rematchStartsAt`'s, unless that window would give a friend in
++ * Its start is `rematchStartsAt`'s, unless that window would give a player in
+  * another zone fewer check-in deadlines than the creator (`checkinDaysShort`,
+  * as accept checks it): an Istanbul erken_yat asked for at 14:00 ends at 15:59
+  * on its last day in New York, six evenings there to seven. Then it starts at
+  * the creator's next local midnight, whose whole days give every zone as many
+  * deadlines, and Mert is asked into Ali's rematch instead of opening a second
+- * one that splits the group. Only a friend still short there (a clock change
+- * inside the window) is left out (`short`); they can open their own.
++ * one that splits the group. Only a player still short there (a clock change
++ * inside the window) is left out (`short`); they can open their own. Somebody
++ * `rematchLineUp` already left out is in neither list and moves no start.
+  */
+ function rematchPlan(
+   db: Database,
+   challenge: ChallengeRow,
+   me: UserRow,
+   now: Date,
+-): { startsAt: Date; endsAt: string; invitees: UserRow[]; notFriends: string[]; short: ShortInvitee[] } {
++): { startsAt: Date; endsAt: string; invitees: UserRow[]; refused: string[]; short: ShortInvitee[] } {
+   const lineUp = rematchLineUp(db, challenge, me.id);
+   const type = typeForChallenge(challenge);
+   const originalTz = creatorTimezone(db, challenge);
+@@ -338,11 +352,11 @@ function rematchPlan(
+   return {
+     ...chosen,
+     invitees: lineUp.invitees.filter((user) => !left.has(user.id)),
+-    notFriends: lineUp.notFriends,
++    refused: lineUp.refused,
+   };
+ }
+ 
+-/** A friend a check-in rematch leaves out: their deadlines in its window next to the creator's. */
++/** A player a check-in rematch leaves out: their deadlines in its window next to the creator's. */
+ interface ShortInvitee {
+   user: UserRow;
+   days: number;
+@@ -457,7 +471,7 @@ export default async function socialRoutes(app: FastifyInstance): Promise<void>
+     }
+ 
+     // One rematch per group: when a rival already opened one I am in or invited
+-    // to, a second would invite the same friends twice. The results screen
++    // to, a second would invite the same players twice. The results screen
+     // links to it; this is for a tap that raced the other side's.
+     const existing = findRematch(db, challenge.id, me.id, now);
+     if (existing && existing.creatorId !== me.id) {
+@@ -485,7 +499,7 @@ export default async function socialRoutes(app: FastifyInstance): Promise<void>
+     if (duplicate) throw conflict('already_rematched', 'Bu çelınc için zaten rövanş açtın.');
+ 
+     // Same settings, same number of days; only the calendar moves, to a start
+-    // that gives every friend as many check-in deadlines as me (`rematchPlan`).
++    // that gives every player as many check-in deadlines as me (`rematchPlan`).
+     const plan = rematchPlan(db, challenge, me.row, now);
+     const startsAt = plan.startsAt.toISOString();
+     const endsAt = plan.endsAt;
+@@ -590,12 +604,19 @@ export default async function socialRoutes(app: FastifyInstance): Promise<void>
+       results.tauntContexts = tauntContextsForWinner(db, challenge, me.id, summary.participants);
+     }
+     if (challenge.status === 'finished' && summary.me?.status === 'accepted') {
++      // The plan the POST would act on at this moment, so what the screen draws
++      // (who is asked, who is not and why) is what a tap does. Each list in
++      // the order of the standings: the plan's own is by user id, random UUIDs.
+       const plan = rematchPlan(db, challenge, me.row, app.now());
+-      results.rematchLeftOut = plan.notFriends;
+-      results.rematchZoneShort = plan.short.map((entry) => entry.user.id);
++      const place = new Map(summary.participants.map((p, index) => [p.user.id, index]));
++      const inStandingsOrder = (ids: string[]): string[] =>
++        [...ids].sort((a, b) => (place.get(a) ?? place.size) - (place.get(b) ?? place.size));
++      results.rematchLeftOut = inStandingsOrder(plan.refused);
++      results.rematchZoneShort = inStandingsOrder(plan.short.map((entry) => entry.user.id));
++      results.rematchInvitees = inStandingsOrder(plan.invitees.map((user) => user.id));
+       // nobody to invite: the button would only earn a 400 `no_participants`
+       // or `checkin_days_short`
+-      results.rematchInvitable = plan.invitees.length;
++      results.rematchInvitable = results.rematchInvitees.length;
+       results.rematch = findRematch(db, challenge.id, me.id, app.now());
+     }
+ 
+diff --git a/apps/server/src/services/challenges.ts b/apps/server/src/services/challenges.ts
+index fb26786..a60946d 100644
+--- a/apps/server/src/services/challenges.ts
++++ b/apps/server/src/services/challenges.ts
+@@ -567,11 +567,13 @@ export function dayOverByEnd(challenge: Pick<ChallengeRow, 'ends_at'>, tz: strin
+  * start still counts (the row keeps no time of leaving), which at worst leaves
+  * the whole window, as before. Fewer than two ever joined: it never started,
+  * and the start stands.
++ *
++ * `rows` is the line-up (`participantRows`) when the caller already read it.
+  */
+-function playableFrom(db: Database, challenge: ChallengeRow): number {
++function playableFrom(db: Database, challenge: ChallengeRow, rows?: ParticipantRow[]): number {
+   const startsAt = Date.parse(challenge.starts_at);
+   if (!(Date.parse(challenge.created_at) < startsAt)) return startsAt;
+-  const joined = participantRows(db, challenge.id)
++  const joined = (rows ?? participantRows(db, challenge.id))
+     .filter((p) => p.joined_at !== null || p.status === 'accepted')
+     .map((p) => Date.parse(p.joined_at ?? challenge.created_at))
+     .filter((at) => Number.isFinite(at))
+@@ -614,6 +616,12 @@ function lateJoinFloor(participant: ParticipantRow, challenge: ChallengeRow, tz:
+   return addDays(joinDay, -LIMITS.MANUAL_PICKER_DAYS);
+ }
+ 
++/** What one player of a çelınc scored per day is scored on (`scoredDays`). */
++interface ScoredDays {
++  window: string[];
++  entries: ScoreInput['entries'];
++}
++
+ /**
+  * One player's `scoringWindow`, and their entries without the days it left out.
+  * Entries outside the full window are none of its business and stay as they were.
+@@ -624,7 +632,7 @@ function scoredDays(
+   tz: string,
+   entries: ScoreInput['entries'],
+   bar: ScoringBar | null,
+-): { window: string[]; entries: ScoreInput['entries'] } {
++): ScoredDays {
+   const full = challengeWindow(challenge, tz);
+   const window = scoringWindow(db, challenge, tz, bar);
+   if (window.length === full.length) return { window, entries };
+@@ -678,6 +686,10 @@ export function unscoredEntry(
+  * point. A finished çelınc's results are the stored ones (`computeStandings`),
+  * and `days` is read from the days they were scored on: `scoringWindow`, which
+  * keeps every day of one an older server finished.
++ *
++ * `scored` hands each player's `scoredDays` back, on the metrics that have
++ * them: the day grid marks the very days and entries that were just scored
++ * (`dayGridOf`), so it has nothing of its own to disagree with.
+  */
+ function rankAccepted(
+   db: Database,
+@@ -688,10 +700,11 @@ function rankAccepted(
+   entriesByUser: Map<string, ScoreInput['entries']>,
+   now: Date,
+   knownBar?: ScoringBar | null,
+-): { ranking: RankingResult; days: Map<string, number> } {
++): { ranking: RankingResult; days: Map<string, number>; scored: Map<string, ScoredDays> } {
+   const perUserWindow = type.metricType === 'manual_lower_is_better';
+   const trims = SCORED_PER_DAY.includes(type.metricType);
+   const days = new Map<string, number>();
++  const scored = new Map<string, ScoredDays>();
+   const playable = perUserWindow ? playableFrom(db, challenge) : 0;
+   const bar = trims ? (knownBar !== undefined ? knownBar : scoringBar(db, challenge)) : null;
+ 
+@@ -699,7 +712,11 @@ function rankAccepted(
+     const tz = participantTimezone(participant, users.get(participant.user_id));
+     let entries = entriesByUser.get(participant.user_id) ?? [];
+     let window: string[] = [];
+-    if (trims) ({ window, entries } = scoredDays(db, challenge, tz, entries, bar));
++    if (trims) {
++      const own = scoredDays(db, challenge, tz, entries, bar);
++      scored.set(participant.user_id, own);
++      ({ window, entries } = own);
++    }
+     if (perUserWindow) {
+       const floor = lateJoinFloor(participant, challenge, tz, playable);
+       if (floor) {
+@@ -735,16 +752,16 @@ function rankAccepted(
+         }
+       }
+     }
+-    const scored = computeScore(type, window, entries);
+-    days.set(participant.user_id, scored.days);
++    const result = computeScore(type, window, entries);
++    days.set(participant.user_id, result.days);
+     if (!perUserWindow) return { userId: participant.user_id, entries };
+     // Lower-is-better is scored here (per-participant window), so one entry
+     // carrying the finished score reproduces it exactly while keeping the window
+     // out of `rankParticipants`. `dayKeys` is empty there, so no second averaging.
+-    return { userId: participant.user_id, entries: [{ dayKey: 'total', value: scored.score, status: 'ok' }] };
++    return { userId: participant.user_id, entries: [{ dayKey: 'total', value: result.score, status: 'ok' }] };
+   });
+ 
+-  return { ranking: rankParticipants(type, [], inputs), days };
++  return { ranking: rankParticipants(type, [], inputs), days, scored };
+ }
+ 
+ /**
+@@ -794,6 +811,31 @@ export function computeStandings(
+   now: Date = new Date(),
+   bar?: ScoringBar | null,
+ ): ParticipantView[] {
++  return standingsPass(db, challenge, now, bar, false).standings;
++}
++
++/**
++ * `computeStandings`, and with it the day grid of a çelınc that has one
++ * (`dayGridOf`), read off the same pass: the line-up, the zones and, while it
++ * runs, the entries are the ones the standings were just worked out from. Only
++ * the detail asks for it; the list's cards never do.
++ */
++export function computeStandingsWithDayGrid(
++  db: Database,
++  challenge: ChallengeRow,
++  now: Date = new Date(),
++  bar?: ScoringBar | null,
++): { standings: ParticipantView[]; dayGrid: DayGrid | null } {
++  return standingsPass(db, challenge, now, bar, true);
++}
++
++function standingsPass(
++  db: Database,
++  challenge: ChallengeRow,
++  now: Date,
++  bar: ScoringBar | null | undefined,
++  withDayGrid: boolean,
++): { standings: ParticipantView[]; dayGrid: DayGrid | null } {
+   const type = typeForChallenge(challenge);
+   const participants = participantRows(db, challenge.id);
+   const users = userMap(db, participants.map((p) => p.user_id));
+@@ -870,6 +912,14 @@ export function computeStandings(
+ 
+   views.sort((a, b) => a.rank - b.rank);
+ 
++  let dayGrid: DayGrid | null = null;
++  if (withDayGrid && hasDayGrid(challenge, type)) {
++    // its rows in the order just ranked, each from that player's own row
++    const rowOf = new Map(accepted.map((p) => [p.user_id, p]));
++    const ranked = views.map((view) => rowOf.get(view.user.id)).filter((p): p is ParticipantRow => p !== undefined);
++    dayGrid = dayGridOf(db, challenge, type, participants, ranked, users, scored?.scored ?? storedScoredDays(db, challenge, accepted, users, bar), now);
++  }
++
+   for (const participant of participants) {
+     if (participant.status === 'accepted') continue;
+     const user = users.get(participant.user_id);
+@@ -888,7 +938,155 @@ export function computeStandings(
+     });
+   }
+ 
+-  return views;
++  return { standings: views, dayGrid };
++}
++
++// ---------------------------------------------------------------------------
++// The day grid (people × days, on the detail of a çelınc scored by days)
++// ---------------------------------------------------------------------------
++
++/**
++ * Whether this çelınc's detail carries a day grid: a check-in or yes/no one,
++ * running or finished. One that has not started has no day to show, a called
++ * off one no result to explain, and a sum or an average is not a row of days.
++ */
++function hasDayGrid(challenge: ChallengeRow, type: ChallengeType): boolean {
++  if (type.metricType !== 'checkin_deadline' && type.metricType !== 'daily_boolean') return false;
++  return challenge.status === 'active' || challenge.status === 'finished';
++}
++
++/**
++ * Each accepted player's `scoredDays` on a finished çelınc whose standings were
++ * read from what was stored (`computeStandings`), where no entry was read. The
++ * grid needs which days, so this is the one read of the entries it costs: the
++ * day, the number and the status, nothing a feed row carries. The days are
++ * worked out as `rankAccepted` worked them out when it finished.
++ */
++function storedScoredDays(
++  db: Database,
++  challenge: ChallengeRow,
++  accepted: ParticipantRow[],
++  users: Map<string, UserRow>,
++  knownBar: ScoringBar | null | undefined,
++): Map<string, ScoredDays> {
++  const rows = db
++    .prepare('SELECT user_id, day_key, value, status FROM entries WHERE challenge_id = ?')
++    .all(challenge.id) as Pick<EntryRow, 'user_id' | 'day_key' | 'value' | 'status'>[];
++  const byUser = new Map<string, ScoreInput['entries']>();
++  for (const row of rows) {
++    const list = byUser.get(row.user_id) ?? [];
++    list.push({ dayKey: row.day_key, value: Number(row.value), status: row.status as ScoreInput['entries'][number]['status'] });
++    byUser.set(row.user_id, list);
++  }
++  const bar = knownBar !== undefined ? knownBar : scoringBar(db, challenge);
++  const scored = new Map<string, ScoredDays>();
++  for (const participant of accepted) {
++    const tz = participantTimezone(participant, users.get(participant.user_id));
++    scored.set(participant.user_id, scoredDays(db, challenge, tz, byUser.get(participant.user_id) ?? [], bar));
++  }
++  return scored;
++}
++
++/**
++ * The people × days table of a check-in or yes/no çelınc: which of their days
++ * each accepted player has, lost, can still take, or never had (`DayGrid`).
++ *
++ * The app could not draw it. Day keys are each player's own zone's, the days
++ * that count are `scoringWindow`'s, which it is told for its reader only, and
++ * a day nobody wrote on has no row: "missed" and "not their day" look the same
++ * from a feed. Here all three are known.
++ *
++ * `scored` is each player's `scoredDays` (`players` are the accepted ones, in
++ * the standings' order): the window and the entries the score was counted
++ * from. A day is `y` by `computeScore`'s own test, a counted entry above 0, so
++ * the `y`s of a row are that player's score; a day with such an entry outside
++ * everybody's window (a zone repinned by hand) gets a column rather than go
++ * missing from the count.
++ *
++ * A day with nothing written is open (`o`) until it can no longer be won:
++ * a check-in day until its deadline's minute is over in the player's zone, by
++ * the entry route's own verdict (`validateAndUpsertEntry`: a tap after it is
++ * a late 0); a yes/no day while it is today or yesterday there, the days the
++ * çelınc screen offers ("Bugün", "Dün"). The route takes a typed day one day
++ * longer (`MANUAL_BACKFILL_DAYS`, for an answer parked on a phone without a
++ * connection), and such an answer turns the day's `n` into what it says; the
++ * bound is never more than the route's, so an open day is always one it takes.
++ * Once the çelınc stops taking entries (its end, or finished before it) every
++ * such day is lost (`n`).
++ *
++ * A day that had already closed, by the same two rules, when the player could
++ * first write is not theirs (`-`) unless they wrote on it anyway: the later of
++ * their yes and the moment the çelınc became playable (`playableFrom`). A
++ * friend who said yes on day three did not miss days one and two, and nobody
++ * missed the mornings of a çelınc that waited two days for its second yes.
++ */
++function dayGridOf(
++  db: Database,
++  challenge: ChallengeRow,
++  type: ChallengeType,
++  lineUp: ParticipantRow[],
++  players: ParticipantRow[],
++  users: Map<string, UserRow>,
++  scored: Map<string, ScoredDays>,
++  now: Date,
++): DayGrid {
++  const deadline = type.metricType === 'checkin_deadline' ? effectiveDeadline(type, challenge.deadline_time) : null;
++  const openDaysBack = Math.min(LIMITS.MANUAL_PICKER_DAYS, backfillDaysFor(type.metricType, 'manual'));
++  const takesEntries = challenge.status === 'active' && now.getTime() < Date.parse(challenge.ends_at);
++  const playable = playableFrom(db, challenge, lineUp);
++
++  // most of a group shares a zone and the moment it could first write
++  const clocks = new Map<string, { day: string; time: string }>();
++  const clockAt = (ms: number, zone: string): { day: string; time: string } => {
++    const key = `${zone} ${ms}`;
++    let clock = clocks.get(key);
++    if (!clock) {
++      const at = new Date(ms);
++      clock = { day: dayKeyInTz(at, zone), time: localTimeHHmm(at, zone) };
++      clocks.set(key, clock);
++    }
++    return clock;
++  };
++  /** Whether a day with nothing written on it could no longer be won at that clock. */
++  const closedBy = (day: string, clock: { day: string; time: string }): boolean => {
++    if (deadline === null) return compareDayKeys(day, addDays(clock.day, -openDaysBack)) < 0;
++    const order = compareDayKeys(day, clock.day);
++    return order < 0 || (order === 0 && !isBeforeOrEqualHHmm(clock.time, deadline));
++  };
++
++  const days = new Set<string>();
++  const rows = players.map((participant) => {
++    const zone = readableZone(participantTimezone(participant, users.get(participant.user_id)));
++    const own = scored.get(participant.user_id) ?? { window: [], entries: [] };
++    const written = new Map<string, 'y' | 'n'>();
++    for (const entry of own.entries) {
++      if (isCountedEntry(entry) && entry.value > 0) written.set(entry.dayKey, 'y');
++      else if (!written.has(entry.dayKey)) written.set(entry.dayKey, 'n');
++    }
++    for (const day of own.window) days.add(day);
++    for (const [day, mark] of written) if (mark === 'y') days.add(day);
++
++    // a row from before `joined_at` was always set counts as in from the start
++    const joined = Date.parse(participant.joined_at ?? challenge.created_at);
++    const from = clockAt(Number.isFinite(joined) ? Math.max(joined, playable) : playable, zone);
++    const today = clockAt(now.getTime(), zone);
++    const window = new Set(own.window);
++    const mark = (day: string): string => {
++      const has = written.get(day);
++      if (has === 'y') return 'y';
++      if (!window.has(day)) return '-';
++      if (has === 'n') return 'n';
++      if (closedBy(day, from)) return '-';
++      return !takesEntries || closedBy(day, today) ? 'n' : 'o';
++    };
++    return { userId: participant.user_id, mark };
++  });
++
++  const ordered = [...days].sort(compareDayKeys);
++  return {
++    days: ordered,
++    rows: rows.map((row) => ({ userId: row.userId, marks: ordered.map(row.mark).join('') })),
++  };
+ }
+ 
+ // ---------------------------------------------------------------------------
+diff --git a/packages/shared/src/types.ts b/packages/shared/src/types.ts
+index b82e3cd..aa9b97d 100644
+--- a/packages/shared/src/types.ts
++++ b/packages/shared/src/types.ts
+@@ -603,20 +603,28 @@ export interface ChallengeDetail extends ChallengeSummary {
+    */
+   feedCursor?: FeedCursor | null;
+   /**
+-   * Only on a çelınc scored by days (check-in, yes/no): every accepted
+-   * player's days, for the people × days table of the çelınc screen. `null` on
+-   * any other type; an older server leaves it out, and the app then works the
+-   * table out from `feed` while that still reaches the first entry.
++   * Only on a çelınc scored by days (check-in, yes/no) that is running or
++   * finished: every accepted player's days, for the people × days table of the
++   * çelınc screen. `null` on any other type, and on one that has not started
++   * or was called off; an older server leaves it out, and the app then works
++   * the table out from `feed` while that still reaches the first entry. The
++   * list (`GET /challenges`) never carries it.
+    */
+   dayGrid?: DayGrid | null;
+ }
+ 
+ /**
+  * The days of a çelınc scored by days, player by player. The totals in
+- * `participants` say how many days somebody has; this says which.
++ * `participants` say how many days somebody has; this says which. The server
++ * builds it from the very days and entries it scores, each player's in the
++ * zone they play in (`ParticipantView.timezone`), which the app cannot do for
++ * anybody but its reader.
+  */
+ export interface DayGrid {
+-  /** every day key an accepted player is scored on, oldest first */
++  /**
++   * Every day key an accepted player is scored on, oldest first: the days of
++   * all their zones together, so a friend abroad can add one at either end.
++   */
+   days: string[];
+   /** the accepted players, in the order of `participants` */
+   rows: DayGridRow[];
+@@ -626,12 +634,18 @@ export interface DayGridRow {
+   userId: string;
+   /**
+    * One character per entry of `DayGrid.days`:
+-   * `y` the day counts for them (a check-in in time, the answer that scores);
+-   * `n` it does not and no longer can (a late check-in, the other answer, a
+-   *     day thrown out by itiraz, a day that closed with nothing written);
+-   * `o` still open (the day has not come, or can still be written);
+-   * `-` not one of their days (their zone's window leaves it out, or they
+-   *     joined after it).
++   * `y` the day counts for them (a check-in in time, the answer that scores;
++   *     a row friends are disputing still counts);
++   * `n` it does not: a late check-in, the other answer (which can still be
++   *     changed while the day is open), a day thrown out by itiraz, or a day
++   *     that closed with nothing written. A check-in day closes at its
++   *     deadline in the player's zone, a yes/no day once it is older than
++   *     yesterday there, and every day when the çelınc stops taking entries;
++   * `o` still open: nothing written, and the day has not come or can still
++   *     be written. A finished çelınc has none;
++   * `-` not one of their days: their zone's days leave it out, or it had
++   *     closed before they could first write (a late yes, a çelınc that
++   *     started late) and they wrote nothing on it.
+    * The number of `y` is the player's `score`.
+    */
+   marks: string;
+@@ -652,15 +666,21 @@ export interface ChallengeResults {
+   tauntContexts?: Record<string, TauntContext>;
+   /**
+    * Only for an accepted player: the others a rematch opened by the reader would
+-   * not invite because they are not friends. Deleted accounts and blocks are
+-   * left out of it too, but not listed.
++   * not invite because they said no to the reader and have not taken it back
++   * (they ended the friendship, turned the reader's kanka request down, or
++   * blocked them and lifted the block since). It is over when they ask the
++   * reader to be kanka or accept them. A rematch asks everybody else who
++   * played, friend or not; deleted accounts and anybody across a block are
++   * left out of it too, but not listed. In the order of `standings`. An older
++   * server asked the reader's friends only and lists everybody who is not one.
+    */
+   rematchLeftOut?: string[];
+   /**
+-   * Only for an accepted player of a check-in çelınc: the friends a rematch the
++   * Only for an accepted player of a check-in çelınc: the players a rematch the
+    * reader opened now would still leave out because their zone gets fewer
+    * check-in deadlines in it than the reader's (a clock change inside its
+-   * window). They can open their own. An older server leaves it out.
++   * window). They can open their own. Nobody is in both this and
++   * `rematchLeftOut`. An older server leaves it out.
+    */
+   rematchZoneShort?: string[];
+   /**
+@@ -672,15 +692,18 @@ export interface ChallengeResults {
+   rematch?: RematchView | null;
+   /**
+    * Only for an accepted player: how many a rematch opened by the reader now
+-   * would invite. 0 means nobody (the server would answer 400 `no_participants`,
+-   * or `checkin_days_short` when everybody is in `rematchZoneShort`).
++   * would invite, the length of `rematchInvitees`. 0 means nobody (the server
++   * would answer 400 `no_participants`, or `checkin_days_short` when everybody
++   * who could be asked is in `rematchZoneShort`).
+    */
+   rematchInvitable?: number;
+   /**
+    * Only for an accepted player: exactly whom a rematch opened by the reader
+-   * now would invite, in the order of `standings`. An older server leaves it
+-   * out, and the app then takes the accepted players that are neither in
+-   * `rematchLeftOut` nor in `rematchZoneShort`.
++   * now would invite, in the order of `standings`. The server reads it off
++   * the plan its POST acts on, so it also leaves out what the app cannot see
++   * (a deleted account, a block). An older server leaves it out, and the app
++   * then takes the accepted players that are neither in `rematchLeftOut` nor
++   * in `rematchZoneShort`.
+    */
+   rematchInvitees?: string[];
+ }
