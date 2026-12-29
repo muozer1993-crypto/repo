@@ -603,20 +603,28 @@ export interface ChallengeDetail extends ChallengeSummary {
    */
   feedCursor?: FeedCursor | null;
   /**
-   * Only on a çelınc scored by days (check-in, yes/no): every accepted
-   * player's days, for the people × days table of the çelınc screen. `null` on
-   * any other type; an older server leaves it out, and the app then works the
-   * table out from `feed` while that still reaches the first entry.
+   * Only on a çelınc scored by days (check-in, yes/no) that is running or
+   * finished: every accepted player's days, for the people × days table of the
+   * çelınc screen. `null` on any other type, and on one that has not started
+   * or was called off; an older server leaves it out, and the app then works
+   * the table out from `feed` while that still reaches the first entry. The
+   * list (`GET /challenges`) never carries it.
    */
   dayGrid?: DayGrid | null;
 }
 
 /**
  * The days of a çelınc scored by days, player by player. The totals in
- * `participants` say how many days somebody has; this says which.
+ * `participants` say how many days somebody has; this says which. The server
+ * builds it from the very days and entries it scores, each player's in the
+ * zone they play in (`ParticipantView.timezone`), which the app cannot do for
+ * anybody but its reader.
  */
 export interface DayGrid {
-  /** every day key an accepted player is scored on, oldest first */
+  /**
+   * Every day key an accepted player is scored on, oldest first: the days of
+   * all their zones together, so a friend abroad can add one at either end.
+   */
   days: string[];
   /** the accepted players, in the order of `participants` */
   rows: DayGridRow[];
@@ -626,12 +634,18 @@ export interface DayGridRow {
   userId: string;
   /**
    * One character per entry of `DayGrid.days`:
-   * `y` the day counts for them (a check-in in time, the answer that scores);
-   * `n` it does not and no longer can (a late check-in, the other answer, a
-   *     day thrown out by itiraz, a day that closed with nothing written);
-   * `o` still open (the day has not come, or can still be written);
-   * `-` not one of their days (their zone's window leaves it out, or they
-   *     joined after it).
+   * `y` the day counts for them (a check-in in time, the answer that scores;
+   *     a row friends are disputing still counts);
+   * `n` it does not: a late check-in, the other answer (which can still be
+   *     changed while the day is open), a day thrown out by itiraz, or a day
+   *     that closed with nothing written. A check-in day closes at its
+   *     deadline in the player's zone, a yes/no day once it is older than
+   *     yesterday there, and every day when the çelınc stops taking entries;
+   * `o` still open: nothing written, and the day has not come or can still
+   *     be written. A finished çelınc has none;
+   * `-` not one of their days: their zone's days leave it out, or it had
+   *     closed before they could first write (a late yes, a çelınc that
+   *     started late) and they wrote nothing on it.
    * The number of `y` is the player's `score`.
    */
   marks: string;
@@ -652,15 +666,21 @@ export interface ChallengeResults {
   tauntContexts?: Record<string, TauntContext>;
   /**
    * Only for an accepted player: the others a rematch opened by the reader would
-   * not invite because they are not friends. Deleted accounts and blocks are
-   * left out of it too, but not listed.
+   * not invite because they said no to the reader and have not taken it back
+   * (they ended the friendship, turned the reader's kanka request down, or
+   * blocked them and lifted the block since). It is over when they ask the
+   * reader to be kanka or accept them. A rematch asks everybody else who
+   * played, friend or not; deleted accounts and anybody across a block are
+   * left out of it too, but not listed. In the order of `standings`. An older
+   * server asked the reader's friends only and lists everybody who is not one.
    */
   rematchLeftOut?: string[];
   /**
-   * Only for an accepted player of a check-in çelınc: the friends a rematch the
+   * Only for an accepted player of a check-in çelınc: the players a rematch the
    * reader opened now would still leave out because their zone gets fewer
    * check-in deadlines in it than the reader's (a clock change inside its
-   * window). They can open their own. An older server leaves it out.
+   * window). They can open their own. Nobody is in both this and
+   * `rematchLeftOut`. An older server leaves it out.
    */
   rematchZoneShort?: string[];
   /**
@@ -672,15 +692,18 @@ export interface ChallengeResults {
   rematch?: RematchView | null;
   /**
    * Only for an accepted player: how many a rematch opened by the reader now
-   * would invite. 0 means nobody (the server would answer 400 `no_participants`,
-   * or `checkin_days_short` when everybody is in `rematchZoneShort`).
+   * would invite, the length of `rematchInvitees`. 0 means nobody (the server
+   * would answer 400 `no_participants`, or `checkin_days_short` when everybody
+   * who could be asked is in `rematchZoneShort`).
    */
   rematchInvitable?: number;
   /**
    * Only for an accepted player: exactly whom a rematch opened by the reader
-   * now would invite, in the order of `standings`. An older server leaves it
-   * out, and the app then takes the accepted players that are neither in
-   * `rematchLeftOut` nor in `rematchZoneShort`.
+   * now would invite, in the order of `standings`. The server reads it off
+   * the plan its POST acts on, so it also leaves out what the app cannot see
+   * (a deleted account, a block). An older server leaves it out, and the app
+   * then takes the accepted players that are neither in `rematchLeftOut` nor
+   * in `rematchZoneShort`.
    */
   rematchInvitees?: string[];
 }

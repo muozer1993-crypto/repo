@@ -567,11 +567,13 @@ export function dayOverByEnd(challenge: Pick<ChallengeRow, 'ends_at'>, tz: strin
  * start still counts (the row keeps no time of leaving), which at worst leaves
  * the whole window, as before. Fewer than two ever joined: it never started,
  * and the start stands.
+ *
+ * `rows` is the line-up (`participantRows`) when the caller already read it.
  */
-function playableFrom(db: Database, challenge: ChallengeRow): number {
+function playableFrom(db: Database, challenge: ChallengeRow, rows?: ParticipantRow[]): number {
   const startsAt = Date.parse(challenge.starts_at);
   if (!(Date.parse(challenge.created_at) < startsAt)) return startsAt;
-  const joined = participantRows(db, challenge.id)
+  const joined = (rows ?? participantRows(db, challenge.id))
     .filter((p) => p.joined_at !== null || p.status === 'accepted')
     .map((p) => Date.parse(p.joined_at ?? challenge.created_at))
     .filter((at) => Number.isFinite(at))
@@ -614,6 +616,12 @@ function lateJoinFloor(participant: ParticipantRow, challenge: ChallengeRow, tz:
   return addDays(joinDay, -LIMITS.MANUAL_PICKER_DAYS);
 }
 
+/** What one player of a çelınc scored per day is scored on (`scoredDays`). */
+interface ScoredDays {
+  window: string[];
+  entries: ScoreInput['entries'];
+}
+
 /**
  * One player's `scoringWindow`, and their entries without the days it left out.
  * Entries outside the full window are none of its business and stay as they were.
@@ -624,7 +632,7 @@ function scoredDays(
   tz: string,
   entries: ScoreInput['entries'],
   bar: ScoringBar | null,
-): { window: string[]; entries: ScoreInput['entries'] } {
+): ScoredDays {
   const full = challengeWindow(challenge, tz);
   const window = scoringWindow(db, challenge, tz, bar);
   if (window.length === full.length) return { window, entries };
@@ -678,6 +686,10 @@ export function unscoredEntry(
  * point. A finished çelınc's results are the stored ones (`computeStandings`),
  * and `days` is read from the days they were scored on: `scoringWindow`, which
  * keeps every day of one an older server finished.
+ *
+ * `scored` hands each player's `scoredDays` back, on the metrics that have
+ * them: the day grid marks the very days and entries that were just scored
+ * (`dayGridOf`), so it has nothing of its own to disagree with.
  */
 function rankAccepted(
   db: Database,
@@ -688,10 +700,11 @@ function rankAccepted(
   entriesByUser: Map<string, ScoreInput['entries']>,
   now: Date,
   knownBar?: ScoringBar | null,
-): { ranking: RankingResult; days: Map<string, number> } {
+): { ranking: RankingResult; days: Map<string, number>; scored: Map<string, ScoredDays> } {
   const perUserWindow = type.metricType === 'manual_lower_is_better';
   const trims = SCORED_PER_DAY.includes(type.metricType);
   const days = new Map<string, number>();
+  const scored = new Map<string, ScoredDays>();
   const playable = perUserWindow ? playableFrom(db, challenge) : 0;
   const bar = trims ? (knownBar !== undefined ? knownBar : scoringBar(db, challenge)) : null;
 
@@ -699,7 +712,11 @@ function rankAccepted(
     const tz = participantTimezone(participant, users.get(participant.user_id));
     let entries = entriesByUser.get(participant.user_id) ?? [];
     let window: string[] = [];
-    if (trims) ({ window, entries } = scoredDays(db, challenge, tz, entries, bar));
+    if (trims) {
+      const own = scoredDays(db, challenge, tz, entries, bar);
+      scored.set(participant.user_id, own);
+      ({ window, entries } = own);
+    }
     if (perUserWindow) {
       const floor = lateJoinFloor(participant, challenge, tz, playable);
       if (floor) {
@@ -735,16 +752,16 @@ function rankAccepted(
         }
       }
     }
-    const scored = computeScore(type, window, entries);
-    days.set(participant.user_id, scored.days);
+    const result = computeScore(type, window, entries);
+    days.set(participant.user_id, result.days);
     if (!perUserWindow) return { userId: participant.user_id, entries };
     // Lower-is-better is scored here (per-participant window), so one entry
     // carrying the finished score reproduces it exactly while keeping the window
     // out of `rankParticipants`. `dayKeys` is empty there, so no second averaging.
-    return { userId: participant.user_id, entries: [{ dayKey: 'total', value: scored.score, status: 'ok' }] };
+    return { userId: participant.user_id, entries: [{ dayKey: 'total', value: result.score, status: 'ok' }] };
   });
 
-  return { ranking: rankParticipants(type, [], inputs), days };
+  return { ranking: rankParticipants(type, [], inputs), days, scored };
 }
 
 /**
@@ -794,6 +811,31 @@ export function computeStandings(
   now: Date = new Date(),
   bar?: ScoringBar | null,
 ): ParticipantView[] {
+  return standingsPass(db, challenge, now, bar, false).standings;
+}
+
+/**
+ * `computeStandings`, and with it the day grid of a çelınc that has one
+ * (`dayGridOf`), read off the same pass: the line-up, the zones and, while it
+ * runs, the entries are the ones the standings were just worked out from. Only
+ * the detail asks for it; the list's cards never do.
+ */
+export function computeStandingsWithDayGrid(
+  db: Database,
+  challenge: ChallengeRow,
+  now: Date = new Date(),
+  bar?: ScoringBar | null,
+): { standings: ParticipantView[]; dayGrid: DayGrid | null } {
+  return standingsPass(db, challenge, now, bar, true);
+}
+
+function standingsPass(
+  db: Database,
+  challenge: ChallengeRow,
+  now: Date,
+  bar: ScoringBar | null | undefined,
+  withDayGrid: boolean,
+): { standings: ParticipantView[]; dayGrid: DayGrid | null } {
   const type = typeForChallenge(challenge);
   const participants = participantRows(db, challenge.id);
   const users = userMap(db, participants.map((p) => p.user_id));
@@ -870,6 +912,14 @@ export function computeStandings(
 
   views.sort((a, b) => a.rank - b.rank);
 
+  let dayGrid: DayGrid | null = null;
+  if (withDayGrid && hasDayGrid(challenge, type)) {
+    // its rows in the order just ranked, each from that player's own row
+    const rowOf = new Map(accepted.map((p) => [p.user_id, p]));
+    const ranked = views.map((view) => rowOf.get(view.user.id)).filter((p): p is ParticipantRow => p !== undefined);
+    dayGrid = dayGridOf(db, challenge, type, participants, ranked, users, scored?.scored ?? storedScoredDays(db, challenge, accepted, users, bar), now);
+  }
+
   for (const participant of participants) {
     if (participant.status === 'accepted') continue;
     const user = users.get(participant.user_id);
@@ -888,7 +938,155 @@ export function computeStandings(
     });
   }
 
-  return views;
+  return { standings: views, dayGrid };
+}
+
+// ---------------------------------------------------------------------------
+// The day grid (people × days, on the detail of a çelınc scored by days)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether this çelınc's detail carries a day grid: a check-in or yes/no one,
+ * running or finished. One that has not started has no day to show, a called
+ * off one no result to explain, and a sum or an average is not a row of days.
+ */
+function hasDayGrid(challenge: ChallengeRow, type: ChallengeType): boolean {
+  if (type.metricType !== 'checkin_deadline' && type.metricType !== 'daily_boolean') return false;
+  return challenge.status === 'active' || challenge.status === 'finished';
+}
+
+/**
+ * Each accepted player's `scoredDays` on a finished çelınc whose standings were
+ * read from what was stored (`computeStandings`), where no entry was read. The
+ * grid needs which days, so this is the one read of the entries it costs: the
+ * day, the number and the status, nothing a feed row carries. The days are
+ * worked out as `rankAccepted` worked them out when it finished.
+ */
+function storedScoredDays(
+  db: Database,
+  challenge: ChallengeRow,
+  accepted: ParticipantRow[],
+  users: Map<string, UserRow>,
+  knownBar: ScoringBar | null | undefined,
+): Map<string, ScoredDays> {
+  const rows = db
+    .prepare('SELECT user_id, day_key, value, status FROM entries WHERE challenge_id = ?')
+    .all(challenge.id) as Pick<EntryRow, 'user_id' | 'day_key' | 'value' | 'status'>[];
+  const byUser = new Map<string, ScoreInput['entries']>();
+  for (const row of rows) {
+    const list = byUser.get(row.user_id) ?? [];
+    list.push({ dayKey: row.day_key, value: Number(row.value), status: row.status as ScoreInput['entries'][number]['status'] });
+    byUser.set(row.user_id, list);
+  }
+  const bar = knownBar !== undefined ? knownBar : scoringBar(db, challenge);
+  const scored = new Map<string, ScoredDays>();
+  for (const participant of accepted) {
+    const tz = participantTimezone(participant, users.get(participant.user_id));
+    scored.set(participant.user_id, scoredDays(db, challenge, tz, byUser.get(participant.user_id) ?? [], bar));
+  }
+  return scored;
+}
+
+/**
+ * The people × days table of a check-in or yes/no çelınc: which of their days
+ * each accepted player has, lost, can still take, or never had (`DayGrid`).
+ *
+ * The app could not draw it. Day keys are each player's own zone's, the days
+ * that count are `scoringWindow`'s, which it is told for its reader only, and
+ * a day nobody wrote on has no row: "missed" and "not their day" look the same
+ * from a feed. Here all three are known.
+ *
+ * `scored` is each player's `scoredDays` (`players` are the accepted ones, in
+ * the standings' order): the window and the entries the score was counted
+ * from. A day is `y` by `computeScore`'s own test, a counted entry above 0, so
+ * the `y`s of a row are that player's score; a day with such an entry outside
+ * everybody's window (a zone repinned by hand) gets a column rather than go
+ * missing from the count.
+ *
+ * A day with nothing written is open (`o`) until it can no longer be won:
+ * a check-in day until its deadline's minute is over in the player's zone, by
+ * the entry route's own verdict (`validateAndUpsertEntry`: a tap after it is
+ * a late 0); a yes/no day while it is today or yesterday there, the days the
+ * çelınc screen offers ("Bugün", "Dün"). The route takes a typed day one day
+ * longer (`MANUAL_BACKFILL_DAYS`, for an answer parked on a phone without a
+ * connection), and such an answer turns the day's `n` into what it says; the
+ * bound is never more than the route's, so an open day is always one it takes.
+ * Once the çelınc stops taking entries (its end, or finished before it) every
+ * such day is lost (`n`).
+ *
+ * A day that had already closed, by the same two rules, when the player could
+ * first write is not theirs (`-`) unless they wrote on it anyway: the later of
+ * their yes and the moment the çelınc became playable (`playableFrom`). A
+ * friend who said yes on day three did not miss days one and two, and nobody
+ * missed the mornings of a çelınc that waited two days for its second yes.
+ */
+function dayGridOf(
+  db: Database,
+  challenge: ChallengeRow,
+  type: ChallengeType,
+  lineUp: ParticipantRow[],
+  players: ParticipantRow[],
+  users: Map<string, UserRow>,
+  scored: Map<string, ScoredDays>,
+  now: Date,
+): DayGrid {
+  const deadline = type.metricType === 'checkin_deadline' ? effectiveDeadline(type, challenge.deadline_time) : null;
+  const openDaysBack = Math.min(LIMITS.MANUAL_PICKER_DAYS, backfillDaysFor(type.metricType, 'manual'));
+  const takesEntries = challenge.status === 'active' && now.getTime() < Date.parse(challenge.ends_at);
+  const playable = playableFrom(db, challenge, lineUp);
+
+  // most of a group shares a zone and the moment it could first write
+  const clocks = new Map<string, { day: string; time: string }>();
+  const clockAt = (ms: number, zone: string): { day: string; time: string } => {
+    const key = `${zone} ${ms}`;
+    let clock = clocks.get(key);
+    if (!clock) {
+      const at = new Date(ms);
+      clock = { day: dayKeyInTz(at, zone), time: localTimeHHmm(at, zone) };
+      clocks.set(key, clock);
+    }
+    return clock;
+  };
+  /** Whether a day with nothing written on it could no longer be won at that clock. */
+  const closedBy = (day: string, clock: { day: string; time: string }): boolean => {
+    if (deadline === null) return compareDayKeys(day, addDays(clock.day, -openDaysBack)) < 0;
+    const order = compareDayKeys(day, clock.day);
+    return order < 0 || (order === 0 && !isBeforeOrEqualHHmm(clock.time, deadline));
+  };
+
+  const days = new Set<string>();
+  const rows = players.map((participant) => {
+    const zone = readableZone(participantTimezone(participant, users.get(participant.user_id)));
+    const own = scored.get(participant.user_id) ?? { window: [], entries: [] };
+    const written = new Map<string, 'y' | 'n'>();
+    for (const entry of own.entries) {
+      if (isCountedEntry(entry) && entry.value > 0) written.set(entry.dayKey, 'y');
+      else if (!written.has(entry.dayKey)) written.set(entry.dayKey, 'n');
+    }
+    for (const day of own.window) days.add(day);
+    for (const [day, mark] of written) if (mark === 'y') days.add(day);
+
+    // a row from before `joined_at` was always set counts as in from the start
+    const joined = Date.parse(participant.joined_at ?? challenge.created_at);
+    const from = clockAt(Number.isFinite(joined) ? Math.max(joined, playable) : playable, zone);
+    const today = clockAt(now.getTime(), zone);
+    const window = new Set(own.window);
+    const mark = (day: string): string => {
+      const has = written.get(day);
+      if (has === 'y') return 'y';
+      if (!window.has(day)) return '-';
+      if (has === 'n') return 'n';
+      if (closedBy(day, from)) return '-';
+      return !takesEntries || closedBy(day, today) ? 'n' : 'o';
+    };
+    return { userId: participant.user_id, mark };
+  });
+
+  const ordered = [...days].sort(compareDayKeys);
+  return {
+    days: ordered,
+    rows: rows.map((row) => ({ userId: row.userId, marks: ordered.map(row.mark).join('') })),
+  };
 }
 
 // ---------------------------------------------------------------------------

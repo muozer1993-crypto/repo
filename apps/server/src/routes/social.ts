@@ -64,7 +64,7 @@ import {
   requireMembership,
   tauntsForUser,
 } from '../services/challengeViews.js';
-import { areFriends, assertNotBlocked, isBlockedBetween } from '../services/friends.js';
+import { assertNotBlocked, isBlockedBetween, refusedBy } from '../services/friends.js';
 import {
   sendPoke,
   sendTaunt,
@@ -142,39 +142,51 @@ function tauntModeFor(db: Database, challenge: ChallengeRow, me: ParticipantRow,
 
 /**
  * Who a rematch of `challenge` opened by `meId` invites, and who of the old
- * line-up it leaves out for not being friends.
+ * line-up it leaves out because they said no to `meId`.
  *
- * The old line-up is not a licence to invite: a rematch goes through the same
- * gate as POST /challenges, so somebody who blocked me (or is no longer a friend)
- * cannot be dragged into a brand-new challenge — and pushed at — from here.
- * `notFriends` feeds the results screen's "rövanşa çağrılmaz" note; a deleted
- * account or a block (either way) is left out of it, since neither can be fixed
- * by adding the person, and a block placed on me must not show.
+ * Everybody who played is asked, the opener's friend or not. It used to be the
+ * opener's friends only, the gate of POST /challenges: Ali was kanka with Veli
+ * and with Can, who had only met in Ali's çelınc, so Veli's rematch asked Ali
+ * alone. Can, who had won it, was left out without a word and could open a
+ * second rematch next to Veli's. Having played it together is the reason to be
+ * asked again. POST /challenges and "Kanka çağır" still take friends only:
+ * there nothing links the two.
+ *
+ * Three kinds of player are not asked. A deleted account, and anybody with a
+ * block between them and the opener, either way: neither is named anywhere,
+ * since a block placed on me must not show. And a player who said no to the
+ * opener and has not taken it back (`refusedBy`: they ended the friendship,
+ * turned the opener's request down, or blocked them, which a lifted block
+ * leaves standing). An explicit no is still a no, or ending a friendship would
+ * not keep the other one's çelınclar, and their pushes, away. Only these are
+ * `refused`, the results screen's "rövanşa çağrılmaz" note; the no is over once
+ * that player asks the opener to be kanka or accepts them (`forgetRefusal`).
+ * The opener's own no to somebody does not count here: asking is theirs to do.
  */
 function rematchLineUp(
   db: Database,
   challenge: ChallengeRow,
   meId: string,
-): { invitees: UserRow[]; notFriends: string[] } {
+): { invitees: UserRow[]; refused: string[] } {
   const previous = db
     .prepare("SELECT user_id FROM challenge_participants WHERE challenge_id = ? AND status = 'accepted' ORDER BY user_id ASC")
     .all(challenge.id) as { user_id: string }[];
 
   const invitees: UserRow[] = [];
-  const notFriends: string[] = [];
+  const refused: string[] = [];
   for (const row of previous) {
     if (row.user_id === meId) continue;
     const user = db.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').get(row.user_id) as
       | UserRow
       | undefined;
     if (!user || isBlockedBetween(db, meId, user.id)) continue;
-    if (!areFriends(db, meId, user.id)) {
-      notFriends.push(user.id);
+    if (refusedBy(db, user.id, meId)) {
+      refused.push(user.id);
       continue;
     }
     invitees.push(user);
   }
-  return { invitees, notFriends };
+  return { invitees, refused };
 }
 
 /**
@@ -182,11 +194,12 @@ function rematchLineUp(
  * own first, else the newest somebody else opened.
  *
  * Both players get a big "Rövanş" button, and when both tapped it the same
- * friends were invited twice and the group split across two identical
+ * players were invited twice and the group split across two identical
  * çelınclar. With this the second tap leads to the first one instead. A
  * rematch nobody can join does not count: one turned down (and so cancelled),
- * one I declined or walked out of, or one I was never invited to because I am
- * not its creator's friend. Then I may still open my own. Neither does an
+ * one I declined or walked out of, or one I was never invited to (I said no
+ * to its creator, a block, a zone short of its deadlines: `rematchLineUp`,
+ * `rematchPlan`). Then I may still open my own. Neither does an
  * invite I can no longer take, the accept route's own refusals: past its
  * `acceptClosesAt` or over (I never played it, so I could not rematch from its
  * result either), or one a block came between since, with its creator, with
@@ -233,10 +246,10 @@ function findRematch(db: Database, challengeId: string, meId: string, now: Date)
 }
 
 /**
- * 400 `checkin_days_short` for a rematch whose every friend `rematchPlan` left
+ * 400 `checkin_days_short` for a rematch whose every player `rematchPlan` left
  * out. The wizard's "Eksik günle eklenemez" read as if the finished çelınc,
  * where they had all their days, was short, and as if nothing could be done:
- * the friend can open it, with their own days the bar. No suffix after the
+ * that player can open it, with their own days the bar. No suffix after the
  * name (`invitedShortError`).
  */
 function rematchShortError(first: ShortInvitee): HttpError {
@@ -294,25 +307,26 @@ function rematchEndsAt(challenge: ChallengeRow, originalTz: string, zone: string
 
 /**
  * The rematch `me` would open from `challenge` at `now`: when it runs and who
- * it invites. The results screen's count (`rematchInvitable`) and the POST
- * read the same plan, so the button never promises an invite the tap leaves
- * out.
+ * it invites. The results screen's list and count (`rematchInvitees`,
+ * `rematchInvitable`) and the POST read the same plan, so the button never
+ * promises an invite the tap leaves out, nor leaves out one it promised.
  *
- * Its start is `rematchStartsAt`'s, unless that window would give a friend in
+ * Its start is `rematchStartsAt`'s, unless that window would give a player in
  * another zone fewer check-in deadlines than the creator (`checkinDaysShort`,
  * as accept checks it): an Istanbul erken_yat asked for at 14:00 ends at 15:59
  * on its last day in New York, six evenings there to seven. Then it starts at
  * the creator's next local midnight, whose whole days give every zone as many
  * deadlines, and Mert is asked into Ali's rematch instead of opening a second
- * one that splits the group. Only a friend still short there (a clock change
- * inside the window) is left out (`short`); they can open their own.
+ * one that splits the group. Only a player still short there (a clock change
+ * inside the window) is left out (`short`); they can open their own. Somebody
+ * `rematchLineUp` already left out is in neither list and moves no start.
  */
 function rematchPlan(
   db: Database,
   challenge: ChallengeRow,
   me: UserRow,
   now: Date,
-): { startsAt: Date; endsAt: string; invitees: UserRow[]; notFriends: string[]; short: ShortInvitee[] } {
+): { startsAt: Date; endsAt: string; invitees: UserRow[]; refused: string[]; short: ShortInvitee[] } {
   const lineUp = rematchLineUp(db, challenge, me.id);
   const type = typeForChallenge(challenge);
   const originalTz = creatorTimezone(db, challenge);
@@ -338,11 +352,11 @@ function rematchPlan(
   return {
     ...chosen,
     invitees: lineUp.invitees.filter((user) => !left.has(user.id)),
-    notFriends: lineUp.notFriends,
+    refused: lineUp.refused,
   };
 }
 
-/** A friend a check-in rematch leaves out: their deadlines in its window next to the creator's. */
+/** A player a check-in rematch leaves out: their deadlines in its window next to the creator's. */
 interface ShortInvitee {
   user: UserRow;
   days: number;
@@ -457,7 +471,7 @@ export default async function socialRoutes(app: FastifyInstance): Promise<void> 
     }
 
     // One rematch per group: when a rival already opened one I am in or invited
-    // to, a second would invite the same friends twice. The results screen
+    // to, a second would invite the same players twice. The results screen
     // links to it; this is for a tap that raced the other side's.
     const existing = findRematch(db, challenge.id, me.id, now);
     if (existing && existing.creatorId !== me.id) {
@@ -485,7 +499,7 @@ export default async function socialRoutes(app: FastifyInstance): Promise<void> 
     if (duplicate) throw conflict('already_rematched', 'Bu çelınc için zaten rövanş açtın.');
 
     // Same settings, same number of days; only the calendar moves, to a start
-    // that gives every friend as many check-in deadlines as me (`rematchPlan`).
+    // that gives every player as many check-in deadlines as me (`rematchPlan`).
     const plan = rematchPlan(db, challenge, me.row, now);
     const startsAt = plan.startsAt.toISOString();
     const endsAt = plan.endsAt;
@@ -590,12 +604,19 @@ export default async function socialRoutes(app: FastifyInstance): Promise<void> 
       results.tauntContexts = tauntContextsForWinner(db, challenge, me.id, summary.participants);
     }
     if (challenge.status === 'finished' && summary.me?.status === 'accepted') {
+      // The plan the POST would act on at this moment, so what the screen draws
+      // (who is asked, who is not and why) is what a tap does. Each list in
+      // the order of the standings: the plan's own is by user id, random UUIDs.
       const plan = rematchPlan(db, challenge, me.row, app.now());
-      results.rematchLeftOut = plan.notFriends;
-      results.rematchZoneShort = plan.short.map((entry) => entry.user.id);
+      const place = new Map(summary.participants.map((p, index) => [p.user.id, index]));
+      const inStandingsOrder = (ids: string[]): string[] =>
+        [...ids].sort((a, b) => (place.get(a) ?? place.size) - (place.get(b) ?? place.size));
+      results.rematchLeftOut = inStandingsOrder(plan.refused);
+      results.rematchZoneShort = inStandingsOrder(plan.short.map((entry) => entry.user.id));
+      results.rematchInvitees = inStandingsOrder(plan.invitees.map((user) => user.id));
       // nobody to invite: the button would only earn a 400 `no_participants`
       // or `checkin_days_short`
-      results.rematchInvitable = plan.invitees.length;
+      results.rematchInvitable = results.rematchInvitees.length;
       results.rematch = findRematch(db, challenge.id, me.id, app.now());
     }
 
