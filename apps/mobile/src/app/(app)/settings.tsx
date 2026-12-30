@@ -1375,7 +1375,10 @@ export default function SettingsScreen() {
                   : steps.approximate
                     ? steps.upgrade === 'play-services'
                       ? 'Adımlar şimdilik uygulama açıkken sayılıyor (yaklaşık). Google Play hizmetlerini Play Store’dan güncellersen telefon, uygulama kapalıyken de sayar.'
-                      : 'Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur.'
+                      : stepAsk === 'health-connect'
+                        ? // it is on the phone: the line and the button below say what to do with it
+                          'Adımlar uygulama açıkken sayılıyor (yaklaşık).'
+                        : 'Adımlar uygulama açıkken sayılıyor (yaklaşık). Kesin sonuç için Health Connect kur.'
                     : 'Adımlarını telefon kendisi sayıyor, uygulama kapalıyken de. Günlük toplam kendiliğinden gelir.'
               : STEP_REASONS[steps.reason] + (steps.detail ? ` (${steps.detail})` : '')}
         </Text>

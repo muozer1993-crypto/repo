@@ -987,7 +987,7 @@ describe('the offline strip', () => {
 
     mockConnection.longOffline = true;
     tree = render();
-    expect(wordsOf(tree).props.children).toMatch(/^Önce Wi-Fi’ye bak.*adres değişmiş olabilir/);
+    expect(wordsOf(tree).props.children).toMatch(/^Önce Wi-Fi’ye bak.*sunucu kapalı ya da adresi değişmiş olabilir/);
     act(() => tree.unmount());
   });
 

@@ -306,7 +306,7 @@ describe('a reply that is not from our server', () => {
       throw new TypeError('Network request failed');
     });
     const home = (await new ApiClient({ baseUrl: 'http://192.168.1.5:4000' }).me().catch((e: unknown) => e)) as ApiError;
-    expect(home.message).toMatch(/Önce Wi-Fi’ye bak, sunucuyla aynı ağda/);
+    expect(home.message).toMatch(/Önce Wi-Fi’ye bak, sunucuyla aynı ağda.*sunucu kapalı olabilir/);
 
     const tunnel = (await new ApiClient({ baseUrl: 'https://x.trycloudflare.com' }).me().catch((e: unknown) => e)) as ApiError;
     expect(tunnel.isNetwork).toBe(true);

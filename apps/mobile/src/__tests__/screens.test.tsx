@@ -8064,6 +8064,22 @@ describe('a permission the phone said no to', () => {
     }
   });
 
+  it('does not say "kur" above "Health Connect’i bağla": it is on the phone already', async () => {
+    const stepsModule = require('@/services/steps') as { getStepAvailability: jest.Mock };
+    stepsModule.getStepAvailability.mockResolvedValue({ available: true, source: 'pedometer', approximate: true });
+    steps().stepPermissionToAsk.mockResolvedValue('health-connect');
+    try {
+      const SettingsScreen = require('@/app/(app)/settings').default;
+      const tree = renderScreen(<SettingsScreen />);
+      await settle();
+      expect(rendered(tree)).toContain('uygulama açıkken sayılıyor (yaklaşık).');
+      expect(rendered(tree)).not.toContain('Health Connect kur');
+    } finally {
+      steps().stepPermissionToAsk.mockResolvedValue(null);
+      stepsModule.getStepAvailability.mockResolvedValue({ available: false, reason: 'web' });
+    }
+  });
+
   it('so does one refused from the home screen’s step card', async () => {
     const stepsModule = require('@/services/steps') as { getStepAvailability: jest.Mock };
     stepsModule.getStepAvailability.mockResolvedValue({ available: false, reason: 'denied' });

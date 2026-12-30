@@ -170,7 +170,7 @@ export class ApiClient {
       // so there the PC or its changed address is the suspect.
       const home = needsSameNetwork(this.baseUrl);
       const unreachable = home
-        ? 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan adresi kontrol et.'
+        ? 'Sunucuya ulaşamadım. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Aynı ağdaysan sunucu kapalı olabilir, adresi de kontrol et.'
         : 'Sunucuya ulaşamadım. İnternetin açık mı? Açıksa sunucu kapalı ya da adresi değişmiş olabilir; kankandan yeni bağlantıyı iste.';
       throw new ApiError(
         aborted ? 'timeout' : 'network',

@@ -1315,7 +1315,9 @@ olabilir. Sunucu adresini elle yazıp "Bağlantıyı test et" ile dene.
 
 **Üstte "Önce Wi-Fi'ye bak" yazıyor.**
 Sunucunun adresi evdeki ağın adresi (`192.168.x.x`), ona ancak aynı Wi-Fi'dan ulaşılıyor. Telefon
-mobil veriye ya da başka bir Wi-Fi'a geçmiştir; ev ağına bağlanınca kendiliğinden düzelir.
+büyük ihtimalle mobil veriye ya da başka bir Wi-Fi'a geçmiştir; ev ağına bağlanınca kendiliğinden
+düzelir. Telefon zaten ev ağındaysa sunucunun çalıştığı bilgisayar kapalıdır, uyuyordur ya da sunucu
+penceresi kapanmıştır; `npm run server` yeniden çalışınca düzelir.
 
 **Üstte "adres değişmiş olabilir" yazıyor.**
 Uygulama iki dakikadır sunucuya ulaşamıyor. Telefonun interneti varsa çoğu zaman `npm run internet` kapanıp yeniden

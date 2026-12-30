@@ -82,7 +82,8 @@ export function OfflineFrame({ children }: { children: ReactNode }) {
  * to a friend whose phone had only dropped off the home Wi-Fi: the address was
  * fine and there was no new link to ask for.
  *
- *  - a home address: the Wi-Fi, since nothing outside that network reaches it;
+ *  - a home address: the Wi-Fi, since nothing outside that network reaches it,
+ *    then the server itself: at home it is mostly a PC somebody switched off;
  *  - a tunnel nobody answered for: the phone's own internet;
  *  - a tunnel something answered for (`answered`): the phone is online, so the
  *    server or its address is all that is left.
@@ -97,8 +98,8 @@ function stripWords(at: { home: boolean; answered: boolean; moved: boolean; edit
   if (at.home && !at.answered) {
     return at.moved
       ? {
-          text: 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan adres değişmiş olabilir, kankandan yeni bağlantıyı iste →',
-          label: 'Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak, aynı ağdaysan yeni adresi yaz',
+          text: 'Önce Wi-Fi’ye bak, sunucuyla aynı ağda mısın? Aynı ağdaysan sunucu kapalı ya da adresi değişmiş olabilir, sunucuyu açan kankana sor →',
+          label: 'Sunucuya ulaşılamıyor. Önce Wi-Fi’ye bak, aynı ağdaysan sunucu kapalı olabilir, adresi değiştiyse yenisini yaz',
         }
       : {
           text: 'Sunucuya bağlanamıyorum. Önce Wi-Fi’ye bak, sunucuyla aynı ağda olman lazım. Girdiklerin duruyor, bağlanınca gider.',
@@ -110,7 +111,9 @@ function stripWords(at: { home: boolean; answered: boolean; moved: boolean; edit
       text: at.answered
         ? 'Adres değişmiş olabilir. Kankandan yeni bağlantıyı iste →'
         : 'Önce internetine bak. İnternetin varsa adres değişmiş olabilir, kankandan yeni bağlantıyı iste →',
-      label: 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz',
+      label: at.answered
+        ? 'Sunucunun adresi değişmiş olabilir, yeni adresi yaz'
+        : 'Sunucuya ulaşılamıyor. Önce internetine bak, internetin varsa yeni adresi yaz',
     };
   }
   const lead = at.answered ? 'Sunucuya bağlanamıyorum.' : 'Sunucuya bağlanamıyorum, internetin var mı?';

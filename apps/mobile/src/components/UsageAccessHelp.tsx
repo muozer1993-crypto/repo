@@ -64,7 +64,8 @@ export function UsageAccessHelp({ onOpenAccess, onOpenInfo }: UsageAccessHelpPro
             </Text>
             <View style={styles.stepBody}>
               <Text variant="small">{step.text}</Text>
-              <Button title={step.action} variant="secondary" size="sm" style={styles.open} onPress={step.onPress} />
+              {/* ghost has a border: secondary is the very colour of this card */}
+              <Button title={step.action} variant="ghost" size="sm" style={styles.open} onPress={step.onPress} />
             </View>
           </View>
         ))}
